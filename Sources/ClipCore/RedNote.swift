@@ -16,7 +16,7 @@ struct RedNote {
     let more: Bool
     let comments: [Comment]
 
-    init?(_ doc: Document, id: String, source: String?, includeComments: Bool) {
+    init?(_ doc: Document, id: String, source: String?, includeComments: Bool, preferLarge:Bool = false) {
         let marker = "window.__SETUP_SERVER_STATE__"
         guard let scripts = try? doc.select("script:not([src])") else { return nil }
         var pair: (JSON, JSON)?
@@ -47,7 +47,35 @@ struct RedNote {
         published = time(note.int("time"))
         let modified = time(note.int("lastUpdateTime"))
         edited = modified == published ? nil : modified
-        images = (note["imageList"] as? [JSON] ?? []).compactMap { $0.str("url").blankNil }
+        // Only accept variants explicitly attached to the same image. Never
+        // reconstruct a URL, strip signed query fields, or assume original quality.
+        var widths:[String:(Int,String)] = [:]
+        if preferLarge, let tags = try? doc.select("img[src][srcset]") {
+            for image in tags {
+                guard let src = image.field("src"), let candidates = image.field("srcset") else { continue }
+                for entry in candidates.split(separator:",") {
+                    let parts = entry.split(whereSeparator:\.isWhitespace)
+                    guard parts.count == 2, parts[1].last == "w", let w = Int(parts[1].dropLast()),
+                          (1...32000).contains(w), w > (widths[src]?.0 ?? 0),
+                          let url = URL(string:String(parts[0])), PublicWeb.allowed(url) else { continue }
+                    widths[src] = (w,url.absoluteString)
+                }
+            }
+        }
+        images = (note["imageList"] as? [JSON] ?? []).compactMap { image in
+            let base = image.str("url").blankNil ?? image.str("urlDefault").blankNil
+            guard preferLarge else { return base }
+            var choice = base
+            var best = max(0,image.int("width") ?? 0)
+            if let base, let (width,url) = widths[base], width > best { best = width; choice = url }
+            for variant in image["infoList"] as? [JSON] ?? [] {
+                guard let width = variant.int("width"), width > best, width <= 32_000,
+                      let address = URL(string:variant.str("url")), PublicWeb.allowed(address) else { continue }
+                best = width
+                choice = address.absoluteString
+            }
+            return choice
+        }
         let block = page["commentData"] as? JSON ?? [:]
         let count = block.int("commentCount") ?? (note["interactInfo"] as? JSON)?.int("commentCount")
         total = count.flatMap { $0 >= 0 ? $0 : nil }

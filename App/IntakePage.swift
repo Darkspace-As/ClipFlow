@@ -38,11 +38,14 @@ struct CaptureList:View {
                     }.disabled(store.busy)
                     Spacer()
                     Button("收录",systemImage:"arrow.up.circle.fill") {
-                        do { try store.add(text,destination:folder,onlyLink:onlyLink); text = ""; typing = false }
+                        do { try submit(); text = ""; typing = false }
                         catch { store.alert = error.localizedDescription }
                     }.buttonStyle(.borderedProminent)
                         .disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("capture.add")
+                }
+                if text.hasPrefix("/") {
+                    Text("可用命令　/搜索 关键词　/星标　/回顾　/随机　/任务　/设置　/链接 网址").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("存入 · " + folder) {
                     TextField("默认文件夹",text:$folder)
@@ -105,6 +108,24 @@ struct CaptureList:View {
                     store.resume()
                 } catch { store.alert = error.localizedDescription }
             }.ignoresSafeArea()
+        }
+    }
+    private func submit() throws {
+        let parts = text.split(maxSplits:1,whereSeparator:\.isWhitespace)
+        let argument = parts.count == 2 ? String(parts[1]).trimmingCharacters(in:.whitespacesAndNewlines) : ""
+        switch parts.first {
+        case "/搜索": store.query = argument; store.go(.search)
+        case "/星标" where argument.isEmpty: store.go(.starred)
+        case "/回顾" where argument.isEmpty: store.go(.review)
+        case "/任务" where argument.isEmpty: store.go(.tasks)
+        case "/设置" where argument.isEmpty: store.go(.settings)
+        case "/随机" where argument.isEmpty:
+            guard let item = store.items.filter({ !$0.isArchived }).randomElement() else { throw Problem("暂无可随机阅读的收藏。") }
+            store.open(item)
+        case "/链接":
+            guard !Inbox.links(argument).isEmpty else { throw Problem("请在 /链接 后面输入网址。") }
+            try store.add(argument,destination:folder,onlyLink:true)
+        default: try store.add(text,destination:folder,onlyLink:onlyLink)
         }
     }
     func choose(ocr:Bool = false,links:Bool = false) {

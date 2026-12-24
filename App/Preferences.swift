@@ -20,7 +20,7 @@ private enum Feature:String,CaseIterable,Identifiable {
         case .magic: return "魔法 悬浮 手势 触感"
         case .contexts: return "低电量 自动 低数据 耳机 投屏 遮挡"
         case .widgets: return "相框 足迹 回顾 桌面 刷新"
-        case .urls: return "令牌 操作按钮 轻点背面 辅助触控"
+        case .urls: return "令牌 操作按钮 轻点背面 辅助触控 控制中心 命令"
         case .drive: return "上传 下载 网盘 连接 授权 取回"
         case .files: return "iCloud Drive 文件夹 Markdown 导出"
         case .backups: return "自动备份 ZIP 还原 导入"
@@ -131,6 +131,9 @@ private struct IntakePreferences:View {
             }
             Section("采集设置") {
                 Toggle("保存页面图片",isOn:$store.options.pictures)
+                Toggle("小红书优先较大尺寸",isOn:Binding(get:{ store.options.preferLargeRedImages == true },set:{ store.options.preferLargeRedImages = $0 }))
+                    .disabled(!store.options.pictures)
+                Text("仅在同一图片有明确尺寸和可用候选地址时选择较大版本。图片清晰度由来源决定。").font(.footnote)
                 Picker("评论",selection:$store.options.mode) {
                     ForEach(CommentMode.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }

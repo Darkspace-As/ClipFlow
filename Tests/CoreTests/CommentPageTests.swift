@@ -282,7 +282,7 @@ final class CommentPageTests: XCTestCase {
         XCTAssertNil(edited.publishedText)
         XCTAssertNil(edited.published)
         XCTAssertEqual(edited.modifiedText,"编辑于 03-19")
-        XCTAssertTrue(BundleIO.article(edited).contains("编辑于 03-19"))
+        XCTAssertTrue(try BundleIO.article(edited).contains("编辑于 03-19"))
         let photo = URL(string:"http://imgheybox1.max-c.com/2.jpg?auth_key=test")!
         let request = PublicWeb.pictureRequest(photo,page:url)
         XCTAssertEqual(request.url?.scheme,"https")

@@ -102,7 +102,7 @@ struct SaveToInboxIntent: AppIntent {
         processor = Task {
             defer { processor = nil }
             while !Task.isCancelled, !paused, let input = queue.last(where:{ previews[$0.id] == nil && failed[$0.id] == nil }) {
-                do { try await prepare(input,options:options) }
+                do { try await prepare(input,options:options,explicit:false) }
                 catch { if !Task.isCancelled { failed[input.id] = error.localizedDescription } }
             }
         }
@@ -113,14 +113,14 @@ struct SaveToInboxIntent: AppIntent {
         paused = false
         process()
     }
-    func prepare(_ input: Input, options: Options) async throws {
+    func prepare(_ input: Input, options: Options,explicit:Bool = true) async throws {
         guard current == nil else { throw Problem("正在处理其他任务，请稍后重试。") }
         current = input.id
         failed[input.id] = nil
         defer { current = nil }
         var active = options
         if context.mode == .economy && input.repair == nil { active.pictures = false }
-        previews[input.id] = try await library.prepare(input,options:active,recognize:{ try LocalRecognition.text($0) })
+        previews[input.id] = try await library.prepare(input,options:active,explicit:explicit,recognize:{ try LocalRecognition.text($0) })
     }
     func add(_ text:String, destination:String? = nil, onlyLink:Bool = false, bookmarks:Bool = false) throws {
         let links = bookmarks ? try LinkList.parse(text,bookmarks:true) : Inbox.links(text)

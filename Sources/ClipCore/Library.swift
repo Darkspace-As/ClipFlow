@@ -118,6 +118,7 @@ public struct PublicWeb: WebClient {
 
 public struct Options: Codable {
     public var pictures = true
+    public var preferLargeRedImages:Bool?
     public var mode: CommentMode = .none
     public var limit = 50
     private var pageLimit: Int?
@@ -241,7 +242,7 @@ public actor Library {
         return try receipt.commit()
     }
 
-    public func prepare(_ input: Input, options: Options = Options(),
+    public func prepare(_ input: Input, options: Options = Options(), explicit:Bool = false,
                         recognize: (@Sendable (URL) throws -> String)? = nil) async throws -> Clip {
         guard working.insert(input.id).inserted else { throw Problem("正在处理，请稍后再试。") }
         defer { working.remove(input.id) }
@@ -257,8 +258,10 @@ public actor Library {
             return try finish(result,temp:temp)
         }
         var options = options
-        if input.sourceOnly == true { options.sourceOnly = true }
-        else if !options.sourceOnly, try captureAsLinkOnly(input) { options.sourceOnly = true }
+        if !explicit {
+            if input.sourceOnly == true { options.sourceOnly = true }
+            else if !options.sourceOnly, try captureAsLinkOnly(input) { options.sourceOnly = true }
+        }
         var c = Clip()
         let link = input.link.flatMap { URL(string:$0) }
         c.original = input.link

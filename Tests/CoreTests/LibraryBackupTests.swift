@@ -205,7 +205,9 @@ final class LibraryBackupTests: XCTestCase {
             XCTAssertEqual(recovered.id,clip.id)
             let article = try String(contentsOf:folder.at("article.md"),encoding:.utf8)
             XCTAssertTrue(article.contains(clip.markdown))
-            XCTAssertTrue(article.contains(latest.personal.notes))
+            let personal = try String(contentsOf:folder.at("personal.md"),encoding:.utf8)
+            XCTAssertTrue(personal.contains(latest.personal.notes))
+            XCTAssertTrue(article.contains("](personal.md)"))
             XCTAssertEqual(try Data(contentsOf:folder.at("assets/0.png")),photo)
         }
         XCTAssertFalse(archive.contains { $0.path.hasPrefix("3-") })

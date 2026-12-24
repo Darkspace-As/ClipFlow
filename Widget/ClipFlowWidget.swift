@@ -2,6 +2,7 @@ import SwiftUI
 import WidgetKit
 import UIKit
 import Intake
+import AppIntents
 
 @main
 struct ClipFlowWidgets: WidgetBundle {
@@ -13,6 +14,7 @@ struct ClipFlowWidgets: WidgetBundle {
         CollectionWidget(kind: .latest)
         CollectionWidget(kind: .covers)
         CollectionWidget(kind: .random)
+        if #available(iOS 18.0, *) { QuickCaptureControl() }
     }
 }
 
@@ -203,5 +205,18 @@ private struct CollectionTile: View {
         } else {
             Text("请在摘存中更新图片").font(.caption)
         }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct QuickCaptureControl:ControlWidget {
+    var body:some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind:"ClipFlow.capture") {
+            ControlWidgetButton(action:OpenClipFlowArea(.capture)) {
+                Label("收录",systemImage:"bookmark.circle")
+            }
+        }
+        .displayName("摘存收录")
+        .description("打开摘存的收录页面。")
     }
 }

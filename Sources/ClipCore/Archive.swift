@@ -49,7 +49,7 @@ struct Record: Codable, Equatable {
 }
 
 struct Manifest: Codable {
-    var version = 1
+    var version = 2
     var snapshot: UUID
     var source: String?
     var scope: Coverage
@@ -59,7 +59,8 @@ struct Manifest: Codable {
 }
 
 public enum BundleIO {
-    static let fixed: Set<String> = ["metadata.json","comments.json","article.md","comments.md","manifest.json"]
+    static let legacy: Set<String> = ["metadata.json","comments.json","article.md","comments.md","manifest.json"]
+    static let fixed = legacy.union(["personal.md"])
     static let invalid = Problem("归档不完整、已损坏或格式不受支持，请重新导出。")
     static func valid(_ path: String) -> Bool {
         if fixed.contains(path) { return true }
@@ -98,8 +99,24 @@ public enum BundleIO {
         }
     }
 
-    static func article(_ c: Clip) -> String {
-        var lines = ["# " + c.displayTitle]
+    static func article(_ c: Clip) throws -> String {
+        // JSON-quoted scalars are valid YAML and cannot terminate the header
+        // with an embedded newline in an untrusted page title or author name.
+        func scalar<T:Encodable>(_ value:T) throws -> String {
+            let data = try JSONEncoder().encode(value)
+            return String(decoding:data,as:UTF8.self).replacingOccurrences(of:"\u{2028}",with:"\\u2028")
+                .replacingOccurrences(of:"\u{2029}",with:"\\u2029").replacingOccurrences(of:"\u{85}",with:"\\u0085")
+        }
+        let iso = ISO8601DateFormatter()
+        var head = try ["---","title: " + scalar(c.displayTitle),"clipflow: " + scalar(c.item),
+                        "snapshot: " + scalar(c.id),"platform: " + scalar(c.platform),
+                        "tags: " + scalar(c.tagNames),"folder: " + scalar(c.personal.collection),
+                        "collected: " + scalar(iso.string(from:c.firstSaved))]
+        if let author = c.displayAuthor { head.append("author: " + (try scalar(author))) }
+        if let source = c.original { head.append("source: " + (try scalar(source))) }
+        if let published = c.published { head.append("published: " + (try scalar(iso.string(from:published)))) }
+        head.append("---")
+        var lines = [head.joined(separator:"\n"), "# " + c.displayTitle]
         if let author = c.displayAuthor { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }
         if let date = c.modifiedText { lines.append("编辑信息 · \(date)") }
@@ -123,7 +140,7 @@ public enum BundleIO {
                 lines.append("\(prefix)[\(a.caption ?? a.role.rawValue)](\(path))")
             }
         }
-        lines += ["## 个人笔记", c.personal.notes, c.personal.highlights, "[评论](comments.md)"]
+        lines += ["[个人笔记与摘录](personal.md) · [原评论](comments.md)"]
         return lines.joined(separator:"\n\n")
     }
 
@@ -142,6 +159,8 @@ public enum BundleIO {
         try meta.persist(to: folder.at("metadata.json"))
         try c.comments.persist(to: folder.at("comments.json"))
         try Data(article(c).utf8).write(to: folder.at("article.md"))
+        let annotations = ["# 个人笔记",c.personal.notes,"## 摘录",c.personal.highlights,"[返回正文](article.md)"]
+        try Data(annotations.joined(separator:"\n\n").utf8).write(to:folder.at("personal.md"))
         var text = ["# 原评论 · 实取 \(c.comments.count) 条"]
         if let total = c.coverage.total { text.append("来源显示 \(total) 条") }
         text.append(c.coverage.scope + " · " + c.coverage.sort + " · " + c.coverage.stop)
@@ -192,7 +211,7 @@ public enum BundleIO {
                 let name = dir + url.lastPathComponent
                 if name == "assets" { continue }
                 let size = try url.bytes
-                guard valid(name), size <= limit(name), files.count < 261 else { throw invalid }
+                guard valid(name), size <= limit(name), files.count < 262 else { throw invalid }
                 total += size
                 guard total <= 850 << 20 else { throw invalid }
                 files.append(name)
@@ -204,9 +223,10 @@ public enum BundleIO {
     public static func check(_ folder: URL) throws -> Clip {
         let paths = try inventory(folder)
         let manifest = try folder.at("manifest.json").read(Manifest.self)
-        guard manifest.version == 1, manifest.files.count + 1 == paths.count,
+        let required = manifest.version == 1 ? legacy : fixed
+        guard [1,2].contains(manifest.version), manifest.files.count + 1 == paths.count,
               Set(manifest.files.map(\.path)) == Set(paths).subtracting(["manifest.json"]),
-              fixed.isSubset(of:paths) else { throw invalid }
+              required.isSubset(of:paths) else { throw invalid }
         for file in manifest.files {
             guard try Record(file.path,in:folder) == file else { throw invalid }
         }
@@ -215,7 +235,7 @@ public enum BundleIO {
         try validate(c)
         guard c.id == manifest.snapshot, c.original == manifest.source, c.results == manifest.results,
               manifest.scope.fetched == c.comments.count,
-              Set(paths) == fixed.union(c.assets.compactMap(\.path)),
+              Set(paths) == required.union(c.assets.compactMap(\.path)),
               try c.assets.allSatisfy({ a in
                   guard let path = a.path else { return true }
                   return try folder.at(path).bytes == a.size
@@ -239,7 +259,7 @@ public enum BundleIO {
         var names = Set<String>(), total = 0
         for entry in archive {
             let name = entry.path
-            guard names.count < 261, valid(name), names.insert(name).inserted, entry.type == .file,
+            guard names.count < 262, valid(name), names.insert(name).inserted, entry.type == .file,
                   entry.uncompressedSize <= UInt64(limit(name)) else { throw invalid }
             let target = folder.at(name)
             guard fm.createFile(atPath:target.path,contents:nil) else { throw invalid }

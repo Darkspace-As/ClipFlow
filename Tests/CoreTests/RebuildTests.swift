@@ -26,6 +26,15 @@ final class RebuildTests:XCTestCase {
         v1.bodyResult = .saved
         let root = library.saved(v1.id)
         try BundleIO.write(v1,files:path,to:root)
+        let manifestPath = root.at("manifest.json")
+        var legacy = try manifestPath.read(Manifest.self)
+        legacy.files.removeAll { $0.path == "personal.md" }
+        legacy.version = 1
+        try FileManager.default.removeItem(at:root.at("personal.md"))
+        try Data("# 标题\n\n早期内容".utf8).write(to:root.at("article.md"))
+        legacy.files = try legacy.files.map { try Record($0.path,in:root) }
+        try legacy.persist(to:manifestPath)
+        XCTAssertEqual(try BundleIO.check(root).markdown,v1.markdown)
         let meta = root.appendingPathComponent("metadata.json")
         let original = try Data(contentsOf:meta)
         let old = Data(#"{"notes":"个人笔记","highlights":"摘录","tags":"历史/摘录","collection":"书架/上层"}"#.utf8)
@@ -59,7 +68,14 @@ final class RebuildTests:XCTestCase {
         let export = try await library.export(first,zipped:false)
         defer { try? FileManager.default.removeItem(at:export.deletingLastPathComponent()) }
         let article = try String(contentsOf:export.appendingPathComponent("article.md"),encoding:.utf8)
-        XCTAssertTrue(article.contains("批注重写的正文") && article.contains("早期内容") && article.contains("个人笔记"))
+        XCTAssertTrue(article.contains("批注重写的正文") && article.contains("早期内容") && article.contains("](personal.md)"))
+        let personal = try String(contentsOf:export.at("personal.md"),encoding:.utf8)
+        XCTAssertTrue(personal.contains("个人笔记") && personal.contains("摘录"))
+        XCTAssertTrue(article.hasPrefix("---\ntitle: "))
+        XCTAssertFalse(article.contains("published: "))
+        XCTAssertEqual(try export.at("manifest.json").read(Manifest.self).version,2)
+        try Data("edited".utf8).write(to:export.at("personal.md"))
+        XCTAssertThrowsError(try BundleIO.check(export))
     }
 
     func testDuplicateChoicesSurviveRelaunchAndNoTruncation() async throws {
@@ -88,6 +104,16 @@ final class RebuildTests:XCTestCase {
         let exported = try await lib.export(saved,zipped:false)
         defer { try? FileManager.default.removeItem(at:exported.deletingLastPathComponent()) }
         XCTAssertTrue(try String(contentsOf:exported.at("article.md"),encoding:.utf8).contains("尾部校验"))
+    }
+
+    func testManualRetryOfLinkOnlyReceipt() async throws {
+        let lib = Library(inbox:Inbox(root:path))
+        let initial = try await preview(lib,sourceOnly:true)
+        XCTAssertEqual(initial.bodyResult,.skipped)
+        let input = try XCTUnwrap(lib.inbox.list().first)
+        let version = try await lib.prepare(input,explicit:true)
+        XCTAssertTrue(version.markdown.contains("尾部校验"))
+        XCTAssertEqual(initial.id,version.id)
     }
 
     func testConcurrentPreviewAndTrash() async throws {

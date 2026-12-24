@@ -88,6 +88,7 @@ struct Home:View {
             }
         }
         .modifier(WidgetSharing())
+        .onReceive(NotificationCenter.default.publisher(for:OpenClipFlowArea.notification)) { _ in if !locked { consumeLaunch() } }
         .onReceive(NotificationCenter.default.publisher(for:.inboxUpdated)) { _ in if !locked { store.showInbox() } }
         .onChange(of:phase) { _,p in if p == .background { unlocked = false } }
         .onChange(of:protect) { _,enabled in
@@ -111,7 +112,13 @@ struct Home:View {
         .tint(effectiveTheme.tint(hue:hue,cover:cover))
     }
     private var effectiveTheme:Palette { context.mode == .night ? .dark : theme }
+    private func consumeLaunch() {
+        guard let value = OpenClipFlowArea.defaults.string(forKey:OpenClipFlowArea.key), let area = LaunchArea(rawValue:value) else { return }
+        OpenClipFlowArea.defaults.removeObject(forKey:OpenClipFlowArea.key)
+        store.go(area == .capture ? .inbox : .search)
+    }
     private func activate() {
+        consumeLaunch()
         store.resume()
         if let url = nextURL { nextURL = nil; store.route(url) }
         if paste && phase == .active {

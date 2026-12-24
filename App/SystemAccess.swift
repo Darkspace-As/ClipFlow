@@ -78,6 +78,7 @@ struct SchemePreferences:View {
     var body:some View {
         Form {
             Section("快捷指令") {
+                Text("iOS 18 及以上可在控制中心添加「摘存收录」。收录框输入 / 可查看命令。")
                 Text("「将链接或文字加入摘存」先存入共享队列，下次打开处理。「打开摘存并收录」会让应用进入前台。两者都需要可用的 App Group。")
                 Text("可在系统支持的操作按钮、轻点背面或辅助触控中选择运行你创建的快捷指令。")
             }

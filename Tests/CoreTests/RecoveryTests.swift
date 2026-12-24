@@ -147,6 +147,16 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(c.modified?.timeIntervalSince1970,1796640219)
         XCTAssertEqual(c.assets.map(\.role),[.image,.image])
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(c),as:UTF8.self).contains("excluded"))
+        let variants = html.replacingOccurrences(of:#""url":"/one.jpg","stream":"excluded""#,with:
+            #""url":"/one.jpg","width":800,"infoList":[{"url":"https://images.example.org/high.jpg?size=1600","width":1600},{"url":"file:///bad.jpg","width":2000}]"#)
+        let normal = try await read(variants,mode:.none)
+        XCTAssertTrue(normal.assets.first?.source?.hasSuffix("/one.jpg") == true)
+        var adapter = PageAdapter.forURL(url)
+        adapter.largeRedImages = true
+        let large = try await adapter.parse(html:variants,url:url,original:url.absoluteString,mode:.none,limit:10)
+        XCTAssertEqual(large.assets.first?.source,"https://images.example.org/high.jpg?size=1600")
+        XCTAssertEqual(large.assets.last?.source,normal.assets.last?.source)
+        XCTAssertEqual(large.assets.map(\.role),[.image,.image])
         let limited = try await read(html,mode:.first,limit:2)
         XCTAssertEqual(limited.comments.count,2)
         let visible = try await read(html,mode:.visible)

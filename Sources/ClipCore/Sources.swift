@@ -14,11 +14,12 @@ public protocol SourceAdapter {
 
 struct PageAdapter: SourceAdapter {
     let name: String
+    var largeRedImages = false
     let hosts: [String]
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { domestic ? "dom/2.3" : "dom/1.2" }
+    var version: String { name == "小红书" ? "dom/2.4" : domestic ? "dom/2.3" : "dom/1.2" }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
          "评论":.partial, "回复":.partial, "分页":supportsCommentPages ? .partial : .unavailable, "授权":.permission,
@@ -90,7 +91,7 @@ struct PageAdapter: SourceAdapter {
                 // Do not persist per-redirect identity and access parameters.
                 c.canonical = "https://" + host + url.path
             }
-            red = RedNote(doc,id:id,source:c.canonical,includeComments:structured)
+            red = RedNote(doc,id:id,source:c.canonical,includeComments:structured,preferLarge:largeRedImages)
         }
         var douyin: DouyinShare?
         if name == "抖音", let id = c.sourceID, let source = c.canonical.flatMap({ URL(string:$0) }) {

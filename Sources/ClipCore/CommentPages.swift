@@ -80,7 +80,8 @@ extension PageAdapter {
 
 extension Library {
     func parsePage(_ page:RenderedPage, original:String?, options:Options, network:Bool) async throws -> Clip {
-        let site = PageAdapter.forURL(page.url)
+        var site = PageAdapter.forURL(page.url)
+        site.largeRedImages = options.preferLargeRedImages == true
         var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:options.limit)
         guard network, site.supportsCommentPages, options.mode == .first || options.mode == .authorized,
               clip.sourceID != nil, clip.bodyResult != .failed,
