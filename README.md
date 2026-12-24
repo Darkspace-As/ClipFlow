@@ -24,6 +24,8 @@
 
 ```sh
 git switch refactor/clipflow-liquid-glass
+# 本机检查模拟器 build-for-testing 和无签名设备 Release，报告保留在临时目录
+bash Scripts/check-apple.sh
 xcodebuild -list -project ClipFlow.xcodeproj
 xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -46,6 +48,17 @@ DRIVE_APP_ID =
 - 共享空间不可用时主应用会提示仅本机运行，仍可测试粘贴、文件及恢复。分享与快捷指令需要正确配置共享空间。修改标识前先导出已有资料。
 - 115 需要[正式接入条件](docs/STORAGE_115.md)。应用不需要 AppSecret 或 Python。不要把账号、令牌或签名文件放进仓库。
 
+### 选用 iCloud 同步
+
+默认构建不申请云盘权限。本机收录、播放和 ZIP 恢复均可独立使用。要验证跨设备同步，请为主应用注册并启用 iCloud Documents，关联已授权的容器及描述文件。在 `Config/Local.xcconfig` 增加下面两行，将第一行改成自己的实际容器标识，保留原 App Group。
+
+```xcconfig
+CLIPFLOW_ICLOUD_CONTAINER = iCloud.<已注册的容器标识>
+CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow-iCloud.entitlements
+```
+
+使用相同账号和容器的设备分别在「设置 → 数据连接 → iCloud 云盘同步」确认开启。先用独立测试库，确认历史版本、私人笔记、导入照片和其他附件都允许传输。网页图片需另行开启。账号变化后需重新同意。云端写入、系统上传确认与另一设备取回分别核对。真实签名和双设备验收尚未执行。
+
 ## 第一次剪藏
 
 1. 从分享面板选择「摘存」，或点独立加号，在收录框粘贴 [W3C 测试文章](https://www.w3.org/Provider/Style/URI.html)。Safari 可同时提供当前页面和选中文字。普通分享链接不会携带登录状态。主应用支持一次加入多条链接。快捷指令可搜索「将链接或文字加入摘存」。
@@ -56,10 +69,14 @@ DRIVE_APP_ID =
 
 ### 新界面与归档
 
+- 「分类 → 管理分类」可建立空文件夹、标签组和智能筛选。各分类的布局与排序可单独设置，也能恢复默认值。删除分类定义保留原收藏及标签。
+- 「阅读 → 更多」可朗读正文或加入播放队列。打开本机视频后点播放。设置中的「阅读与播放」可调整声线、语速、进度环及恢复开关。恢复条目不会自动播放。
+- 「设置 → 情景模式」显示摘存专注过滤器和自动条件。系统专注模式添加过滤器后，可指定遮挡、夜间、节省流量或参与条件组合。手动情景优先。
+
 - 侧栏进入回顾、统计、星标、图库、摘录、回收站、自动化和设置。长按收藏即可整理，详情页用浮动工具条切换目录、排版、摘录和沉浸。收录框输入 `/` 可查看命令。支持同一收藏的个人编辑保护和版本切换。
 - 设置按外观浏览、阅读播放、收录整理、快捷自动化、数据连接、帮助关于分组。剪贴板主动检查、系统搜索、组件共享、自动备份和 URL 调用默认关闭。允许 URL 调用后，存入操作仍需要本机钥匙串令牌。
 - 单条和批量导出含 Markdown、真实本地附件和校验清单。新版单条格式为 v2，仍可读 v1。整库备份另含全部版本、回收站和个人资料。**备份是明文 ZIP，请妥善保管。** 恢复保留已有数据。更多边界见[格式说明](docs/ARCHIVE_FORMAT.md)。
-- Obsidian 文件夹与 iCloud Drive 需要本次选择可写目录。Notion 需要自行授权，flomo、备忘录、飞书仅交接给目标应用。连接验收状态见[状态表](docs/rebuild/STATUS.md)。
+- 通过文件选择器手动写入 Obsidian 或 iCloud Drive 副本需要可写目录，独立于上述同步。Notion 需要自行授权，flomo、备忘录、飞书仅交接给目标应用。连接验收状态见[状态表](docs/rebuild/STATUS.md)。
 
 ### 国内分享链接
 
