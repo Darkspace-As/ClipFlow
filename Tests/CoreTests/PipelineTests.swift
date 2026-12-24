@@ -44,6 +44,31 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testFileProviderTransfer() async throws {
+        let receipt = try inbox.start()
+        let plan = try receipt.nextCopy()
+        let temp = base.at("provider")
+        let data = Data("contents".utf8)
+        try data.write(to:temp)
+        let file = try await Task.detached {
+            let attachment = try plan.copy(temp,fallback:"TXT")
+            try FileManager.default.removeItem(at:temp)
+            return attachment
+        }.value
+        XCTAssertFalse(fm.fileExists(atPath:temp.path))
+        receipt.input.text = "附件"
+        XCTAssertThrowsError(try receipt.commit())
+        XCTAssertTrue(try inbox.list().isEmpty)
+        let other = try inbox.start()
+        XCTAssertThrowsError(try other.accept(file))
+        try receipt.accept(file)
+        XCTAssertThrowsError(try receipt.accept(file))
+        let id = try receipt.commit()
+        XCTAssertThrowsError(try receipt.nextCopy())
+        XCTAssertEqual(try Data(contentsOf:inbox.folder(id).at("0.txt")),data)
+        XCTAssertEqual(try inbox.list().first?.files,["0.txt"])
+    }
+
     func testReceiptsAndImages() async throws {
         let png = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
         let receipt = try inbox.start()

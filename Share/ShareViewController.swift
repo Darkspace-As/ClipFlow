@@ -71,16 +71,19 @@ final class ShareViewController: UIViewController {
     }
 
     private func copy(_ provider:NSItemProvider, _ type:UTType, _ receipt:Receipt) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void,Error>) in
+        let plan = try receipt.nextCopy()
+        let fallback = type.preferredFilenameExtension
+        let file: Receipt.Attachment = try await withCheckedThrowingContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier:type.identifier) { url,error in
                 // The file can be deleted as soon as this completion returns.
                 do {
                     guard let url else { throw error ?? Problem("附件失效，请重新分享。") }
-                    try receipt.copy(url,fallback:type.preferredFilenameExtension)
-                    continuation.resume()
+                    continuation.resume(returning:try plan.copy(url,fallback:fallback))
                 } catch { continuation.resume(throwing:error) }
             }
         }
+        try Task.checkCancellation()
+        try receipt.accept(file)
     }
     @objc private func cancel() { extensionContext?.cancelRequest(withError:CancellationError()) }
 }

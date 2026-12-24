@@ -12,6 +12,8 @@ public struct Input: Codable, Identifiable {
     public var text = ""
     public var link: String?
     public var html: String?
+    public var suppliedPage: Bool?
+    public var resolvedPostID: String?
     public var selection: String?
     public var files: [String] = []
     public var screenshots = false
@@ -92,17 +94,55 @@ public final class Receipt {
     }
     deinit { if !committed { try? FileManager.default.removeItem(at: staging) } }
 
+    /// Pass only this immutable snapshot to NSItemProvider's completion queue.
+    public struct CopyPlan: Sendable {
+        fileprivate let folder: URL
+        fileprivate let index: Int
+        fileprivate let remaining: Int
+        public func copy(_ source: URL, fallback: String? = nil) throws -> Attachment {
+            let ext = (source.pathExtension.isEmpty ? fallback ?? "" : source.pathExtension).lowercased()
+            let fm = FileManager.default
+            func size(_ url: URL) throws -> Int {
+                let facts = try fm.attributesOfItem(atPath:url.path)
+                guard facts[.type] as? FileAttributeType == .typeRegular,
+                      let n = (facts[.size] as? NSNumber)?.intValue, n > 0, n <= 512 << 20, n <= remaining
+                else { throw Problem("文件无效或超出限制，请分批导入。") }
+                return n
+            }
+            guard source.isFileURL, Receipt.allowed.contains(ext) else { throw Problem("不支持此附件类型。") }
+            let expected = try size(source)
+            let destination = folder.appendingPathComponent("\(index)." + ext)
+            try fm.copyItem(at:source,to:destination)
+            do {
+                guard try size(destination) == expected else { throw Problem("复制时文件发生变化，请重试。") }
+                return Attachment(plan:self,url:destination,size:expected)
+            } catch {
+                try? fm.removeItem(at:destination)
+                throw error
+            }
+        }
+    }
+
+    public struct Attachment: Sendable {
+        fileprivate let plan: CopyPlan
+        fileprivate let url: URL
+        fileprivate let size: Int
+    }
+
+    public func nextCopy() throws -> CopyPlan {
+        guard !committed, input.files.count < 80 else { throw Problem("接收已结束或附件过多，请分批分享。") }
+        return CopyPlan(folder:staging,index:input.files.count,remaining:(768 << 20) - total)
+    }
+
+    public func accept(_ file: Attachment) throws {
+        guard !committed, file.plan.folder == staging, file.plan.index == input.files.count,
+              file.size <= (768 << 20) - total else { throw Problem("附件顺序已变化，请重新分享。") }
+        input.files.append(file.url.lastPathComponent)
+        total += file.size
+    }
+
     public func copy(_ source: URL, fallback: String? = nil) throws {
-        let ext = source.pathExtension.isEmpty ? fallback ?? "" : source.pathExtension.lowercased()
-        let facts = try FileManager.default.attributesOfItem(atPath:source.path)
-        guard facts[.type] as? FileAttributeType == .typeRegular,
-              let size = (facts[.size] as? NSNumber)?.intValue, size > 0, size <= 512 << 20, total + size <= 768 << 20,
-              input.files.count < 80, Self.allowed.contains(ext)
-        else { throw Problem("不支持此文件或超出限制，请分批导入图片、文档或本地视频。") }
-        let path = "\(input.files.count)." + ext
-        try FileManager.default.copyItem(at: source, to: staging.appendingPathComponent(path))
-        input.files.append(path)
-        total += size
+        try accept(nextCopy().copy(source,fallback:fallback))
     }
 
     @discardableResult public func commit() throws -> UUID {
@@ -110,6 +150,10 @@ public final class Receipt {
               input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
               input.link.map({ URL(string: $0)?.web == true }) ?? true
         else { throw Problem("未收到可用内容或网页过大，请分享链接或选中文字。") }
+        let files = try FileManager.default.contentsOfDirectory(atPath:staging.path).filter { $0 != "input.json" }
+        guard files.count == input.files.count, Set(files) == Set(input.files) else {
+            throw Problem("仍有附件未登记，请重新分享。")
+        }
         try input.persist(to: staging.appendingPathComponent("input.json"))
         try FileManager.default.moveItem(at: staging, to: inbox.folder(input.id))
         committed = true
