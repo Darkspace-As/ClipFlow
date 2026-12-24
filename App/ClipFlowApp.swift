@@ -204,7 +204,10 @@ struct ClipRow:View {
 struct Shelf:View {
     @EnvironmentObject var store:Store
     @State private var query = ""
-    @State private var source = "", tag = "", folder = "", category = ""
+    @State private var source = ""
+    @State private var tag = ""
+    @State private var folder = ""
+    @State private var category = ""
     private var matches:[Clip] {
         store.clips.filter { c in
             (source.isEmpty || source == c.platform) && (folder.isEmpty || folder == c.personal.collection) &&

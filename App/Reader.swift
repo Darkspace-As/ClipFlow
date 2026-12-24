@@ -51,7 +51,7 @@ struct Preview:View {
                     if upload { cloud.enqueue(clip,store:store) }
                 }
             } label: { Label("保存到本机",systemImage:"tray.and.arrow.down.fill").frame(maxWidth:.infinity) }
-            .buttonStyle(.borderedProminent).controlSize(.large).padding()
+            .modifier(SaveButtonStyle()).controlSize(.large).padding()
             .disabled(saving || store.current != nil || clip.title.isEmpty)
         }
     }
@@ -221,4 +221,19 @@ private struct Activity:UIViewControllerRepresentable {
         UIActivityViewController(activityItems:[url],applicationActivities:nil)
     }
     func updateUIViewController(_ controller:UIActivityViewController,context:Context) {}
+}
+
+private struct SaveButtonStyle:ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduce
+    @ViewBuilder func body(content:Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !reduce {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
+        #else
+        content.buttonStyle(.borderedProminent)
+        #endif
+    }
 }
