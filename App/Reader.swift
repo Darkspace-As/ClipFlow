@@ -399,6 +399,8 @@ private struct LivePageSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var browser: PostBrowser?
     @State private var batch: VisibleReplies?
+    @State private var captureTask: Task<Void,Never>?
+    @State private var loadingStatus: String?
     @State private var issue: String?
     @State private var busy = false
     var body: some View {
@@ -406,7 +408,14 @@ private struct LivePageSheet: View {
             VStack(spacing:8) {
                 Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                if let loadingStatus { ProgressView(loadingStatus).font(.footnote) }
                 if let issue { Text(issue).foregroundStyle(.orange).padding(.horizontal) }
+                if let browser, clip.platform == "小黑盒", !busy {
+                    Button("重新加载原帖",systemImage:"arrow.clockwise") {
+                        issue = nil
+                        browser.reloadOriginal()
+                    }.font(.footnote)
+                }
                 if let browser {
                     PostView(browser:browser)
                     if clip.sourceID != nil {
@@ -431,6 +440,7 @@ private struct LivePageSheet: View {
                 else { Spacer() }
             }
             .navigationTitle(clip.platform).navigationBarTitleDisplayMode(.inline)
+            .onDisappear { captureTask?.cancel(); browser?.stop() }
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) {
@@ -474,10 +484,18 @@ private struct LivePageSheet: View {
     private func capture(images:Bool = false) {
         guard let browser else { return }
         busy = true
-        Task {
-            defer { busy = false }
+        issue = nil
+        if !images && clip.platform == "小黑盒" { loadingStatus = "正在等候原帖正文…" }
+        captureTask = Task {
+            defer { busy = false; loadingStatus = nil }
             do {
-                let page = try await browser.snapshot()
+                let page:RenderedPage
+                if images {
+                    page = try await browser.snapshot()
+                } else {
+                    page = try await browser.articleSnapshot { loadingStatus = $0 }
+                }
+                try Task.checkCancellation()
                 if images {
                     try await store.library.enqueueRepair(clip,kind:.images,page:page)
                 } else {

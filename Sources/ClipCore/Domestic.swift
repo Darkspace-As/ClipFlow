@@ -57,6 +57,18 @@ extension PageAdapter {
     }
 
     func postBody(_ scope: Element) throws -> Element? {
+        if name == "小黑盒" {
+            // Keep sibling sections of a single post, never combine distinct posts.
+            let wrappers = try scope.select(".post__container .post__content, .bbs-link-article-content")
+            if wrappers.size() == 1, let content = wrappers.first() {
+                let sections = try content.select(".hb-article")
+                if sections.size() == 1 { return sections.first() }
+                let blocks = try content.select("p, blockquote, h2, pre, figure, li")
+                if sections.size() > 1 || !blocks.isEmpty() {
+                    return content
+                }
+            }
+        }
         // A specific descendant takes priority over its surrounding title, controls and comments.
         for selector in body.components(separatedBy:", ") {
             let candidates = try scope.select(selector)

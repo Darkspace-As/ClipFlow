@@ -18,7 +18,7 @@ struct PageAdapter: SourceAdapter {
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { domestic ? "dom/2.2" : "dom/1.2" }
+    var version: String { domestic ? "dom/2.3" : "dom/1.2" }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
          "评论":.partial, "回复":.partial, "分页":supportsCommentPages ? .partial : .unavailable, "授权":.permission,
@@ -152,7 +152,7 @@ struct PageAdapter: SourceAdapter {
                try doc.select(".hb-bbs-link__content, .hb-article, .image-text__content").isEmpty() {
                 return unavailable()
             }
-            try doc.select(".com-game-card, .com-card-placeholder, .link-section-tags, .hb-bbs-link__reply-target").remove()
+            try doc.select(".com-game-card, .com-card-placeholder, .link-section-tags, .hb-bbs-link__reply-target, .post__actions, .link-section-link-data .link-data__ip").remove()
         }
         if domestic {
             try doc.select(".recommend-list, .related-posts, .recommend-container, .related-recommend-card, .swiper-slide-duplicate, [data-e2e=related-video-list]").remove()

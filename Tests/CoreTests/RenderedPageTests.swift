@@ -19,31 +19,21 @@ final class RenderedPageTests: XCTestCase {
         let inbox = Inbox(root:directory)
         let library = Library(inbox:inbox)
         var verified = 0
-        for id in ["104629720", "7b35719116f7", "65ea71f5262c","981772cbd935","1c6072b69a17"] {
+        let original = ["104629720", "7b35719116f7", "65ea71f5262c","981772cbd935","1c6072b69a17"]
+        let additional = ["869072aeae04","7218728742c8","9ed3728e0ba2"]
+        for id in original + additional {
             var source = Clip()
             source.original = "https://www.xiaoheihe.cn/bbs/post_share?link_id=" + id
             source.sourceID = id
             source.platform = "小黑盒"
             let browser = try await PostBrowser(clip:source,scriptURL:script)
-            defer { browser.view.stopLoading() }
-            var received: UUID?
-            var length = 0, article = false, unavailable = false
-            for _ in 0..<10 {
-                try await Task.sleep(for:.seconds(2))
-
-                guard let page = try? await browser.snapshot() else { continue }
-                length = page.html.utf8.count
-                article = page.html.contains("bbs-link-article-content") || page.html.contains("hb-article") || page.html.contains("image-text__content")
-                unavailable = page.html.contains("post-unavailable")
-                if unavailable { break }
-                guard article else { continue }
-                // Exercise public lazy loading just as a reader scrolling through the post would.
-                for step in 0...6 {
-                    _ = try? await browser.view.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight * \(step) / 6)")
-                    try await Task.sleep(for:.milliseconds(350))
-                }
-                guard let loaded = try? await browser.snapshot() else { continue }
-                // Report only presence/shape of the fields needed for compatibility checks.
+            defer { browser.stop() }
+            let received:UUID
+            do {
+                let loaded = try await browser.articleSnapshot()
+                let metrics = browser.diagnostics
+                print("HeyBox DOM",id,"bytes",loaded.html.utf8.count,"samples",metrics.samples,
+                      "reloads",metrics.reloads,"initial",metrics.initialIssue?.rawValue ?? "-")
                 let diagnostics = #"""
                 (() => {
                   const list = q => Array.from(document.querySelectorAll(q))
@@ -62,11 +52,14 @@ final class RenderedPageTests: XCTestCase {
                 if let hints = try? await browser.view.evaluateJavaScript(diagnostics) as? String {
                     print("HeyBox fields",id,hints)
                 }
-                received = try? await library.enqueuePage(loaded,for:source)
-                if received != nil { break }
+                received = try await library.enqueuePage(loaded,for:source)
+            } catch let issue as PostFailure {
+                let metrics = browser.diagnostics
+                print("HeyBox DOM",id,"stopped",issue.rawValue,"samples",metrics.samples,
+                      "reloads",metrics.reloads,"initial",metrics.initialIssue?.rawValue ?? "-")
+                continue
             }
-            print("HeyBox DOM",id,"bytes",length,"article",article,"unavailable",unavailable)
-            guard let received, let input = try inbox.list().first(where:{ $0.id == received }) else { continue }
+            let input = try XCTUnwrap(inbox.list().first(where:{ $0.id == received }))
             var options = Options()
             options.pictures = true
             options.mode = .visible
@@ -100,6 +93,54 @@ final class RenderedPageTests: XCTestCase {
             verified += 1
         }
         if verified == 0 { throw XCTSkip("公开页面未提供可核实的小黑盒正文，仍待授权页面验收") }
+    }
+
+    @MainActor func testPublicReplyPages() async throws {
+        guard ProcessInfo.processInfo.environment["CLIPFLOW_WEBKIT_LIVE"] == "1" else {
+            throw XCTSkip("公开评论页面复测未开启")
+        }
+        _ = NSApplication.shared
+        let script = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Share/Preprocess.js")
+        let links = ["https://www.coolapk.com/feed/75606989","https://www.coolapk.com/feed/60219117",
+                     "https://www.coolapk.com/feed/65399983","https://xhslink.com/o/3XsMXiGpArk"]
+        for (index,raw) in links.enumerated() {
+            var clip = Clip()
+            let url = try XCTUnwrap(URL(string:raw))
+            let site = PageAdapter.forURL(url)
+            clip.original = raw
+            clip.platform = site.name
+            clip.sourceID = site.contentID(url)
+            let browser = try await PostBrowser(clip:clip,scriptURL:script)
+            defer { browser.stop() }
+            var unique = Set<String>(), sizes = [Int]()
+            var hasNext = false, total = -1, identified = false
+            var issue = "-"
+            for step in 0..<3 {
+                try await Task.sleep(for:.seconds(4))
+                do {
+                    let page = try await browser.snapshot()
+                    let c = try await site.parse(html:page.html,url:page.url,original:raw,mode:.visible,limit:100)
+                    if let id = c.sourceID {
+                        if let expected = clip.sourceID, expected != id { throw PostFailure.wrongPost }
+                        clip.sourceID = id
+                    }
+                    identified = identified || c.bodyResult == .saved
+                    total = c.coverage.total ?? total
+                    let slice = try site.commentSlice(page,source:c.canonical,links:true)
+                    sizes.append(slice.items.count)
+                    unique.formUnion(slice.items.map(\.id))
+                    hasNext = hasNext || slice.next != nil
+                    if step < 2 {
+                        _ = try? await browser.view.evaluateJavaScript("window.scrollTo(0,document.body.scrollHeight)")
+                    }
+                } catch let failure as PostFailure {
+                    issue = failure.rawValue
+                    if !failure.retryable { break }
+                } catch { issue = "unavailable"; break }
+            }
+            print("Public replies",index,"body",identified,"total",total,"screens",sizes,"distinct",unique.count,"next",hasNext,"issue",issue)
+        }
     }
 }
 #endif

@@ -23,6 +23,26 @@ var ExtensionPreprocessingJS = {
           cloned[i].setAttribute("data-src", element.currentSrc)
         }
       }
+      // Some image posts use pre-wrapped text nodes instead of paragraph tags.
+      // Split lines after walking the paired lists. Never parse text as markup.
+      root.querySelectorAll(".image-text__content, .post__content .hb-article").forEach(body => {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+        const lines = []
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (node.data.includes("\n") && node.data.trim() && !node.parentElement.closest("pre,code,script,style")) {
+            lines.push(node)
+          }
+        }
+        for (const node of lines) {
+          const fragment = document.createDocumentFragment()
+          node.data.split(/\r?\n/).forEach((part, index) => {
+            if (index) fragment.appendChild(document.createElement("br"))
+            fragment.appendChild(document.createTextNode(part))
+          })
+          node.replaceWith(fragment)
+        }
+      })
       root.querySelectorAll("script,style,iframe,noscript,object,embed,input,textarea,select,form,template,[hidden],[aria-hidden=true],[contenteditable]").forEach(n => n.remove())
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",

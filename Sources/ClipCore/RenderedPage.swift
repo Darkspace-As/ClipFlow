@@ -17,9 +17,9 @@ public struct RenderedPage {
 
     func validate(for clip: Clip) throws {
         let site = PageAdapter.forURL(url)
-        guard Self.canOpen(clip), url.web, url.scheme == "https", site.name == clip.platform,
+        guard Self.canOpen(clip), url.web, url.scheme == "https", url.port == nil, site.name == clip.platform,
               let id = site.contentID(url), clip.sourceID == nil || id == clip.sourceID else {
-            throw Problem("当前页面不是原帖子，请返回原文或用 Safari 重新分享。")
+            throw PostFailure.wrongPost
         }
     }
 }
@@ -33,6 +33,10 @@ extension Library {
         guard !preview.markdown.isEmpty, preview.bodyResult != .failed else {
             throw Problem("尚未识别到正文，请等页面加载、展开原文后再试。也可以用 Safari 分享选区。")
         }
+        if clip.platform == "小黑盒", preview.bodyResult != .saved {
+            throw Problem("目前只取得摘要或折叠内容，请展开原文后再提取。")
+        }
+        try Task.checkCancellation()
         let receipt = try inbox.start()
         receipt.input.link = clip.original
         receipt.input.text = clip.sharedText ?? ""
@@ -53,6 +57,11 @@ import WebKit
     public let view: WKWebView
     private let original: Clip
     private let script: String
+    private let entry:URL
+    private var navigationIssue:PostFailure?
+    private var loading: WKNavigation?
+    private var stopped = false
+    private(set) var diagnostics = PostCapture()
 
     public init(clip: Clip, scriptURL: URL) async throws {
         guard RenderedPage.canOpen(clip), let raw = clip.original, let source = URL(string:raw) else {
@@ -76,11 +85,43 @@ import WebKit
         else { throw Problem("无法载入阅读限制，请从 Safari 分享。") }
         config.userContentController.add(rules)
         original = clip
+        entry = PageAdapter.pageRequest(source)
         script = try String(contentsOf:scriptURL,encoding:.utf8)
         view = WKWebView(frame:CGRect(x:0,y:0,width:390,height:810),configuration:config)
         super.init()
         view.navigationDelegate = self
-        view.load(URLRequest(url:PageAdapter.pageRequest(source),timeoutInterval:25))
+        reloadOriginal()
+    }
+
+    public func stop() {
+        stopped = true
+        view.stopLoading()
+    }
+
+    public func reloadOriginal() {
+        guard !stopped else { return }
+        navigationIssue = nil
+        loading = view.load(URLRequest(url:entry,timeoutInterval:22))
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation:WKNavigation!, withError error:Error) {
+        if navigation === loading, (error as? URLError)?.code != .cancelled { navigationIssue = .navigation }
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation:WKNavigation!, withError error:Error) {
+        if navigation === loading, (error as? URLError)?.code != .cancelled { navigationIssue = .navigation }
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        navigationIssue = .interrupted
+    }
+
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        guard navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse else { return .allow }
+        if (400...499).contains(http.statusCode) { navigationIssue = .gate }
+        else if (500...599).contains(http.statusCode) { navigationIssue = .navigation }
+        else { navigationIssue = nil }
+        return .allow
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -94,8 +135,23 @@ import WebKit
         return .allow
     }
 
+    public func articleSnapshot(progress:@escaping (String) -> Void = { _ in }) async throws -> RenderedPage {
+        guard original.platform == "小黑盒" else { return try await snapshot() }
+        var capture = PostCapture()
+        defer { diagnostics = capture }
+        let result = try await capture.run(for:original,read:{ try await self.snapshot() },
+                                           reload:{ self.reloadOriginal() },progress:progress)
+        guard !stopped, let last = view.url, PageAdapter.forURL(last).name == original.platform,
+              PageAdapter.forURL(last).contentID(last) == PageAdapter.forURL(result.url).contentID(result.url)
+        else { throw PostFailure.moved }
+        return result
+    }
+
     public func snapshot() async throws -> RenderedPage {
-        guard let current = view.url else { throw Problem("网页还未就绪，请稍后重试。") }
+        try Task.checkCancellation()
+        if stopped { throw CancellationError() }
+        if let navigationIssue { throw navigationIssue }
+        guard let current = view.url else { throw PostFailure.stillLoading }
         let body = script + """
 
         let result;
@@ -105,18 +161,16 @@ import WebKit
         let values: [String:String] = try await withCheckedThrowingContinuation { continuation in
             view.callAsyncJavaScript(body,arguments:[:],in:nil,in:.defaultClient) { result in
                 guard case .success(let value) = result, let fields = value as? [String:String] else {
-                    continuation.resume(throwing:Problem("读取当前页面失败，请稍后重试。"))
+                    continuation.resume(throwing:PostFailure.unreadable)
                     return
                 }
                 continuation.resume(returning:fields)
             }
         }
-        guard let html = values["html"], let raw = values["url"], URL(string:raw) == current, view.url == current else {
-            throw Problem("网页已跳转或内容过大，请在原文加载完成后重试。")
-        }
-        let page = RenderedPage(url:current,html:html,selection:values["selection"]?.blankNil)
-        try page.validate(for:original)
-        return page
+        try Task.checkCancellation()
+        if stopped { throw CancellationError() }
+        if let navigationIssue { throw navigationIssue }
+        return try RenderedPage.checked(values,before:current,after:view.url,clip:original)
     }
 }
 #endif

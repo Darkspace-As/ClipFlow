@@ -6,6 +6,8 @@
 <title>网页预处理测试（合成输入）</title>
 <script src="../../Share/Preprocess.js"></script>
 </head><body>
+<div class="image-text__content">第一段
+第二段 &lt;strong&gt;</div>
 <article><h1>测试正文</h1><p id="selected">选中文本</p><a href="https://example.org/post">来源链接</a>
 <img alt="媒体" data-src="https://example.org/test.png">
 <form><input value="omit-me"></form>
@@ -26,6 +28,7 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     result.url === location.href,
     result.selection === "选中文本",
     result.html.includes("预处理样本"),
+    result.html.includes("第一段<br>第二段 &lt;strong&gt;"),
     result.html.includes("https://example.org/test.png"),
     result.html.includes('data-parent-id="41"'),
     result.html.includes('data-note-id="abc"'),
