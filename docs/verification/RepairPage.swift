@@ -40,7 +40,8 @@ private struct ExpiredPictures: WebClient {
     static func verify() async throws {
         let args = CommandLine.arguments
         let rotated = args.count == 5 && args[2] == "rotated"
-        guard args.count == 5, let kind = RepairKind(rawValue:rotated ? "images" : args[2]),
+        let fromFile = args.count == 5 && args[2] == "html"
+        guard args.count == 5, let kind = RepairKind(rawValue:rotated ? "images" : (fromFile ? "comments" : args[2])),
               let source = URL(string:args[3]), source.web, source.scheme == "https" else {
             throw Problem("需要补采类型、公开 HTTPS 页面及新测试目录。")
         }
@@ -60,7 +61,16 @@ private struct ExpiredPictures: WebClient {
             guard clip.bodyResult == .saved else { throw Problem("此时没有可用的公开正文。") }
             clip.personal.notes = "verification"
             let frozen = try await first.save(clip)
-            try await first.enqueueRepair(frozen,kind:kind)
+            if fromFile {
+                let page = try await PublicWeb().get(source,image:false)
+                let file = root.appendingPathComponent("sample.html")
+                try page.data.write(to:file)
+                options.mode = .first
+                try await first.enqueueReplyFiles([file],for:frozen,options:options)
+                try FileManager.default.removeItem(at:file)
+            } else {
+                try await first.enqueueRepair(frozen,kind:kind)
+            }
             print("baseline",frozen.markdown.count,"saved",frozen.pictures.filter { $0.path != nil }.count,
                   "failed",frozen.failedPictures.count,"comments",frozen.comments.count)
         case "repair":
@@ -71,6 +81,12 @@ private struct ExpiredPictures: WebClient {
             let previousImages = Set(old.pictures.filter { $0.role == .image }.compactMap(\.source))
             let service = rotated ? Library(inbox:inbox,web:ExpiredPictures(old:previousImages)) : library
             let preview = try await service.prepare(job,options:options)
+            if fromFile {
+                precondition(preview.coverage.requests == 0 && preview.coverage.scope.contains("HTML"))
+                precondition(!preview.canContinueComments)
+                print("HTML only · displayed",preview.coverage.total ?? -1,"max depth",
+                      preview.commentRows.map(\.depth).max() ?? 0,"page requests",preview.coverage.requests)
+            }
             if rotated {
                 let gallery = preview.pictures.filter { $0.role == .image }
                 let refreshed = gallery.filter { $0.path != nil && !previousImages.contains($0.source ?? "") }

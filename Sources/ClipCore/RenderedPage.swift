@@ -59,6 +59,7 @@ import WebKit
     private let script: String
     private let entry:URL
     private var navigationIssue:PostFailure?
+    private(set) var navigationCode:Int?
     private var loading: WKNavigation?
     private var stopped = false
     private(set) var diagnostics = PostCapture()
@@ -101,15 +102,23 @@ import WebKit
     public func reloadOriginal() {
         guard !stopped else { return }
         navigationIssue = nil
+        navigationCode = nil
         loading = view.load(URLRequest(url:entry,timeoutInterval:22))
     }
 
+    // Never persist a failure URL, error description, request or response.
+    private func failed(_ navigation:WKNavigation?,_ error:Error) {
+        guard navigation === loading, (error as? URLError)?.code != .cancelled, navigationIssue != .gate else { return }
+        navigationCode = (error as NSError).code
+        navigationIssue = .navigation
+    }
+
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation:WKNavigation!, withError error:Error) {
-        if navigation === loading, (error as? URLError)?.code != .cancelled { navigationIssue = .navigation }
+        failed(navigation,error)
     }
 
     public func webView(_ webView: WKWebView, didFail navigation:WKNavigation!, withError error:Error) {
-        if navigation === loading, (error as? URLError)?.code != .cancelled { navigationIssue = .navigation }
+        failed(navigation,error)
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -118,6 +127,7 @@ import WebKit
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse else { return .allow }
+        navigationCode = http.statusCode
         if (400...499).contains(http.statusCode) { navigationIssue = .gate }
         else if (500...599).contains(http.statusCode) { navigationIssue = .navigation }
         else { navigationIssue = nil }

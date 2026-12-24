@@ -523,4 +523,125 @@ final class CommentPageTests: XCTestCase {
         let requests = await server.history
         XCTAssertEqual(requests,[cool,"https://image.coolapk.com/reply.jpg"])
     }
+
+    func testImportedNoteWithOnlyServerIdentityHonorsVisibilityAndDoesNotRequestCursor() async throws {
+        let server = PageServer([red:"<div data-note-id='abc'><div id='detail-desc'>原文</div></div>"])
+        let service = Library(inbox:inbox,web:server)
+        try inbox.enqueue(red)
+        let old = try await service.prepare(inbox.list()[0],options:options)
+        let file = root.at("note.html")
+        let html = """
+        <script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{
+        "noteData":{"noteId":"abc"},"commentData":{"hasMore":true,"commentCount":20,"cursor":"untrusted",
+        "comments":[{"noteId":"abc","id":"1","content":"主楼","status":0,"subComments":[
+        {"noteId":"abc","id":"2","content":"第一层","status":0},
+        {"noteId":"abc","id":"3","content":"第二层","status":0,"targetComment":{"id":"2"}}]}]}}};</script>
+        """
+        var visible = options
+        visible.mode = .visible
+        for (source,settings) in [(html,visible),(html.replacingOccurrences(of:"abc",with:"other"),options),
+                                  ("<meta property='og:url' content='https://www.coolapk.com/feed/42'>" + html,options)] {
+            try Data(source.utf8).write(to:file)
+            do {
+                try await service.enqueueReplyFiles([file],for:old,options:settings)
+                XCTFail("拒绝超出可见范围或身份冲突的输入")
+            } catch {}
+        }
+        try Data(html.utf8).write(to:file)
+        let id = try await service.enqueueReplyFiles([file],for:old,options:options)
+        let job = try XCTUnwrap(inbox.list().first { $0.id == id })
+        XCTAssertFalse(String(decoding:job.visibleReplies ?? Data(),as:UTF8.self).contains("untrusted"))
+        try fm.removeItem(at:file)
+        let next = try await Library(inbox:inbox,web:server).prepare(job,options:options)
+        XCTAssertEqual(next.comments.map(\.parent),[nil,"1","2"])
+        XCTAssertEqual(next.markdown,old.markdown)
+        XCTAssertEqual(next.coverage.mode,.first)
+        XCTAssertEqual(next.coverage.total,20)
+        XCTAssertEqual(next.coverage.requests,0)
+        XCTAssertNil(next.coverage.cursor)
+        XCTAssertTrue(next.coverage.stop.contains("还有更多"))
+        let history = await server.history
+        XCTAssertEqual(history,[red])
+    }
+
+    func testFileRequiresPostEvidenceIndependentOfBaseURL() throws {
+        let base = URL(string:cool)!
+        let site = PageAdapter.forURL(base)
+        let row = "<p class='reply-item' data-reply-id='9'><span class='reply-text'>评论</span></p>"
+        func ids(_ page:String) throws -> [String] {
+            try site.commentSlice(RenderedPage(url:base,html:page,selection:nil),source:cool,links:false,fileMode:.visible).items.map(\.id)
+        }
+        XCTAssertThrowsError(try ids("<link rel='canonical' href='?page=2'>" + row))
+        XCTAssertThrowsError(try ids("<div data-feed-id='55'>\(row)</div>"))
+        XCTAssertThrowsError(try ids("<div class='feed-hot-reply'><div class='hot-reply-footer'>打开 App</div></div>"))
+        XCTAssertEqual(try ids("<div data-feed-id='42'>\(row)</div>"),["9"])
+    }
+
+    func testRefreshingAReplyPictureRequiresTheOriginalOwnerAndScope() async throws {
+        let old = "https://image.coolapk.com/photo.jpg?token=old"
+        let new = "https://image.coolapk.com/photo.jpg?token=new"
+        func page(_ url:String) -> String {
+            """
+            <div data-feed-id="42"><div class="feed-message">文章</div>
+              <div class="reply-list"><div class="reply-item" data-id="11"><div class="reply-text">主楼</div>
+              <div class="reply-images"><img src="\(url)"></div></div></div>
+            </div>
+            """
+        }
+        let server = PageServer([cool:page(new)],goodPicture:new)
+        let store = Library(inbox:inbox,web:server)
+        let receipt = try inbox.start()
+        receipt.input.link = cool
+        receipt.input.html = page(old)
+        try receipt.commit()
+        var opt = options
+        opt.pictures = true
+        let c = try await store.prepare(receipt.input,options:opt)
+        let picture = try XCTUnwrap(c.failedPictures.first)
+        var refresh = c
+        refresh.assets[0].source = new
+        XCTAssertEqual(c.replacementURLs(from:refresh)[picture.id],new)
+        refresh.comments[0].id = "12"
+        XCTAssertTrue(c.replacementURLs(from:refresh).isEmpty)
+        let saved = try await store.save(c)
+        let repair = try await store.enqueueRepair(saved,kind:.images)
+        let task = try XCTUnwrap(inbox.list().first { $0.id == repair })
+        let repaired = try await store.prepare(task,options:opt)
+        XCTAssertEqual(repaired.assets.first?.source,new)
+        XCTAssertEqual(repaired.assets.first?.id,picture.id)
+        XCTAssertEqual(repaired.assets.first?.result,.saved)
+        XCTAssertEqual(repaired.comments.first?.assets,[picture.id])
+        XCTAssertEqual(repaired.markdown,saved.markdown)
+        let next = try await store.enqueueRepair(saved,kind:.images)
+        opt.mode = .none
+        let limited = try await store.prepare(inbox.list().first { $0.id == next }!,options:opt)
+        XCTAssertEqual(limited.assets.first?.source,old)
+        XCTAssertEqual(limited.assets.first?.result,.failed)
+    }
+
+    func testNextPublicHTMLPageWithEmbeddedRepliesStopsAtOpaqueCursor() async throws {
+        let head = """
+        <div data-note-id="abc"><div id="detail-desc">文章</div>
+         <div class="comments-container"><div id="comment-main" class="comment-item"><span class="content">主楼</span></div>
+         <a rel="next" href="?commentPage=2">下一页</a></div></div>
+        """
+        let tail = """
+        <script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{"noteData":{"noteId":"abc"},
+        "commentData":{"hasMore":true,"cursor":"private","commentCount":42,"comments":[
+        {"id":"main","status":0,"noteId":"abc","content":"重复","subComments":[
+        {"id":"q","noteId":"abc","status":0,"content":"回复"},
+        {"id":"r","noteId":"abc","status":0,"content":"嵌套","targetComment":{"id":"q"}}]}]}}};</script>
+        """
+        let server = PageServer([red:head,red+"?commentPage=2":tail])
+        try inbox.enqueue(red)
+        let library = Library(inbox:inbox,web:server)
+        let clip = try await library.prepare(inbox.list()[0],options:options)
+        XCTAssertEqual(clip.comments.map(\.content),["主楼","回复","嵌套"])
+        XCTAssertEqual(clip.comments.map(\.parent),[nil,"main","q"])
+        XCTAssertEqual(clip.coverage.total,42)
+        XCTAssertTrue(clip.coverage.stop.contains("未提供公开翻页链接"))
+        XCTAssertNil(clip.coverage.cursor)
+        let actual = await server.history
+        XCTAssertEqual(actual,[red,red+"?commentPage=2"])
+    }
 }

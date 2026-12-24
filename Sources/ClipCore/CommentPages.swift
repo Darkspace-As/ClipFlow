@@ -21,22 +21,48 @@ extension PageAdapter {
 
     /// A separate comment page need not repeat the post body. Bind its visible
     /// comments to the same post and omit any links embedded in comment text.
-    func commentSlice(_ page:RenderedPage, source:String?, links:Bool) throws -> (items:[Comment],next:URL?) {
+    func commentSlice(_ page:RenderedPage, source:String?, links:Bool, fileMode:CommentMode? = nil) throws
+        -> (items:[Comment],next:URL?,structured:Bool,total:Int?,more:Bool) {
         guard supportsCommentPages, let id = contentID(page.url), page.html.utf8.count <= 5 << 20 else {
             throw Problem("缺少可核验的帖子编号。")
         }
         let doc = try SwiftSoup.parse(page.html)
+        let allowEmbedded = links || fileMode == .first || fileMode == .authorized
+        let note = name == "小红书" && (links || fileMode != nil)
+            ? RedNote(doc,id:id,source:source,includeComments:allowEmbedded) : nil
+        var attributed = note != nil
+        for node in try doc.select("head link[rel=canonical], head meta[property=og:url]") {
+            guard let raw = node.field("href") ?? node.field("content"),
+                  raw.hasPrefix("/") || URL(string:raw)?.host != nil,
+                  let link = URL(string:raw,relativeTo:page.url)?.absoluteURL,
+                  let other = PageAdapter.forURL(link).contentID(link) else { continue }
+            guard link.web, PageAdapter.forURL(link).name == name, other == id else {
+                throw Problem("评论页标注的来源不同。")
+            }
+            attributed = true
+        }
         try doc.select("script,style,noscript,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true],.recommend-list,.related-posts,.recommend-container,.related-recommend-card").remove()
         let text = try doc.body()?.text() ?? ""
-        if let declared = try doc.select("head link[rel=canonical]").first()?.field("href"),
-           let link = URL(string:declared,relativeTo:page.url)?.absoluteURL,
-           let other = PageAdapter.forURL(link).contentID(link),
-           PageAdapter.forURL(link).name != name || other != id { throw Problem("评论页标注的来源不同。") }
         guard !["登录","安全验证","验证码","请先登录"].contains(try doc.title()),
               !["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains(where:text.contains),
               let scope = try postScope(doc,id:id) else { throw Problem("评论页面不可读或与原帖不符。") }
-        let rows = try extractComments(scope,source:source,enabled:true)
-        guard links else { return (rows,nil) }
+        if fileMode != nil, name == "酷安", try !scope.select(".hot-reply-footer").isEmpty(),
+           try scope.select(".feed-hot-reply .hot-reply-item, .reply-item, [data-reply-id], [data-comment-id], .sub-reply-item").isEmpty() {
+            throw Problem("这个酷安页面只提供打开 App 的入口。请选已展开原评论的网页。")
+        }
+        if fileMode != nil, !attributed {
+            let key = name == "小红书" ? "data-note-id" : "data-feed-id"
+            guard scope.field(key) == id else {
+                throw Problem("未核实同帖编号。请选含原帖规范链接或帖子编号的 HTML。")
+            }
+        }
+        let visible = try extractComments(scope,source:source,enabled:true)
+        let embedded = note?.comments ?? []
+        let rows = visible + embedded
+        if rows.isEmpty, fileMode == .visible, note != nil {
+            throw Problem("没有带编号的可见评论。如需读取网页附带的原评论，请在设置中选择前 N 条。")
+        }
+        guard links else { return (rows,nil,!embedded.isEmpty,note?.total,note?.more == true) }
         let boxes = try scope.select(".comments-container, .comment-list, .feed-hot-reply, .reply-list, .feed-replies, .comment-pagination, .reply-pagination")
         var urls = Set<URL>()
         for link in try boxes.select("a[href]") {
@@ -48,7 +74,7 @@ extension PageAdapter {
                   accepts(url,from:page.url) else { continue }
             urls.insert(url)
         }
-        return (rows,urls.count == 1 ? urls.first : nil)
+        return (rows,urls.count == 1 ? urls.first : nil,!embedded.isEmpty,note?.total,note?.more == true)
     }
 }
 
@@ -98,6 +124,7 @@ extension Library {
                 guard fetch.finalURL == next, let html = String(data:fetch.data,encoding:.utf8) else { throw BundleIO.invalid }
                 let slice = try site.commentSlice(RenderedPage(url:next,html:html,selection:nil),source:next.absoluteString,links:true)
                 clip.coverage.cursor = nil
+                clip.coverage.total = slice.total ?? clip.coverage.total
                 guard !slice.items.isEmpty else { clip.coverage.stop = "后续页无可核验评论"; break }
                 let combined = Comments.merging(clip.comments,with:slice.items)
                 if combined.detached { clip.warnings.append("部分回复关系异常，已解除无效关联。") }
@@ -119,7 +146,7 @@ extension Library {
                     }
                     break
                 }
-                guard let following = slice.next else { clip.coverage.stop = "没有后续可靠分页链接"; break }
+                guard let following = slice.next else { clip.coverage.stop = slice.more ? "来源还有更多，未提供公开翻页链接" : "没有后续可靠分页链接"; break }
                 next = following
             } catch {
                 try Task.checkCancellation()
@@ -152,6 +179,9 @@ public struct VisibleReplies: Codable {
     private(set) var items: [Comment] = []
     public private(set) var pages = 0
     var imported: Bool?
+    var embeddedMode: CommentMode?
+    var displayed: Int?
+    var hasMore: Bool?
     public var count: Int { items.count }
     public init(_ clip:Clip) { identity = clip.identity }
 
@@ -161,7 +191,9 @@ public struct VisibleReplies: Codable {
             throw Problem("请核对原帖，并在设置中开启评论。")
         }
         guard pages < options.commentPageBudget, count < options.limit else { throw Problem("已达到本次采集上限，请提交已选评论。") }
-        let rows = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:false).items
+        let slice = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:false,
+                                                                  fileMode:imported == true ? options.mode : nil)
+        let rows = slice.items
         guard !rows.isEmpty else { throw Problem("未识别到带编号的原评论，请展开后重试。") }
         let combined = Comments.merging(items,with:rows)
         let enriched = zip(items,combined.items).contains { old,new in
@@ -172,6 +204,9 @@ public struct VisibleReplies: Codable {
         guard combined.items.count > count || enriched else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }
         let updated = Array(combined.items.prefix(options.limit))
         guard try JSONEncoder().encode(updated).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
+        if slice.structured { embeddedMode = options.mode }
+        displayed = slice.total ?? displayed
+        if slice.more { hasMore = true }
         items = updated
         pages += 1
     }
@@ -193,8 +228,10 @@ extension Library {
                 throw Problem("每份评论页必须是 5 MiB 以内的 HTML 文件。")
             }
             let html = try String(contentsOf:file,encoding:.utf8)
-            guard let url = try PageAdapter.importedPostURL(html) else {
-                throw Problem("评论页缺少可核验的原帖链接，请选择包含规范网址或分享网址的网页。")
+            // Use the saved post only as a base URL. The file must independently
+            // name the same post, even if it has no canonical URL.
+            guard let url = clip.canonical.flatMap({ URL(string:$0) }) else {
+                throw Problem("原条目缺少可核验的帖子链接。")
             }
             try batch.append(RenderedPage(url:url,html:html,selection:nil),for:clip,options:options)
         }

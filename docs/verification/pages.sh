@@ -11,7 +11,7 @@ bin=$(swift build --scratch-path "$build" --show-bin-path)
 grep -v '/[^/]*Tests[^/]*\.build/' "$bin/ClipFlowKitPackageTests.product/Objects.LinkFileList" > "$build/pages.objects"
 probe=SamplePages
 if [[ -n "${CLIPFLOW_REPAIR:-}" ]]; then
-    [[ "$#" == 1 && ("$CLIPFLOW_REPAIR" == images || "$CLIPFLOW_REPAIR" == comments || "$CLIPFLOW_REPAIR" == rotated) ]] || exit 2
+    [[ "$#" == 1 && ("$CLIPFLOW_REPAIR" == images || "$CLIPFLOW_REPAIR" == comments || "$CLIPFLOW_REPAIR" == html || "$CLIPFLOW_REPAIR" == rotated) ]] || exit 2
     probe=RepairPage
 fi
 swiftc -parse-as-library -I "$bin/Modules" -I "$build/checkouts/ZIPFoundation/Sources/CZLib" \

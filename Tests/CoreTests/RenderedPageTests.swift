@@ -56,7 +56,7 @@ final class RenderedPageTests: XCTestCase {
             } catch let issue as PostFailure {
                 let metrics = browser.diagnostics
                 print("HeyBox DOM",id,"stopped",issue.rawValue,"samples",metrics.samples,
-                      "reloads",metrics.reloads,"initial",metrics.initialIssue?.rawValue ?? "-")
+                      "reloads",metrics.reloads,"initial",metrics.initialIssue?.rawValue ?? "-","code",browser.navigationCode ?? 0)
                 continue
             }
             let input = try XCTUnwrap(inbox.list().first(where:{ $0.id == received }))
@@ -104,6 +104,7 @@ final class RenderedPageTests: XCTestCase {
             .deletingLastPathComponent().appendingPathComponent("Share/Preprocess.js")
         let links = ["https://www.coolapk.com/feed/75606989","https://www.coolapk.com/feed/60219117",
                      "https://www.coolapk.com/feed/65399983","https://xhslink.com/o/3XsMXiGpArk"]
+        var inspected = 0, distinctCount = 0, nextEvidence = 0
         for (index,raw) in links.enumerated() {
             var clip = Clip()
             let url = try XCTUnwrap(URL(string:raw))
@@ -139,7 +140,34 @@ final class RenderedPageTests: XCTestCase {
                     if !failure.retryable { break }
                 } catch { issue = "unavailable"; break }
             }
-            print("Public replies",index,"body",identified,"total",total,"screens",sizes,"distinct",unique.count,"next",hasNext,"issue",issue)
+            if !sizes.isEmpty { inspected += 1 }
+            if !unique.isEmpty { distinctCount += 1 }
+            if hasNext { nextEvidence += 1 }
+            print("Public replies",index,"body",identified,"total",total,"screens",sizes,"distinct",unique.count,"next",hasNext,
+                  "issue",issue,"code",browser.navigationCode ?? 0)
+            // The ordinary URL import uses a separate transport. Keep evidence
+            // from its page and continuation strictly separate from WebKit.
+            do {
+                let fetch = try await PublicWeb().get(url,image:false)
+                guard let html = String(data:fetch.data,encoding:.utf8) else { continue }
+                var options = Options()
+                options.mode = .first
+                options.pictures = false
+                let temporary = FileManager.default.temporaryDirectory.at(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at:temporary) }
+                let library = Library(inbox:Inbox(root:temporary))
+                let page = RenderedPage(url:fetch.finalURL,html:html,selection:nil)
+                let saved = try await library.parsePage(page,original:raw,options:options,network:true)
+                if let expected = clip.sourceID { XCTAssertTrue(saved.sourceID == expected) }
+                print("Public HTTP",index,"body",saved.bodyResult.rawValue,"total",saved.coverage.total ?? -1,
+                      "comments",saved.comments.count,"requests",saved.coverage.requests,"next",saved.canContinueComments)
+            } catch {
+                print("Public HTTP",index,"unavailable", (error as NSError).code)
+            }
+        }
+        print("Public replies summary pages",inspected,"with comments",distinctCount,"with next links",nextEvidence)
+        if distinctCount == 0 {
+            throw XCTSkip("没有可核验的公开 WebKit 评论，本轮未能验证真实翻页。")
         }
     }
 }

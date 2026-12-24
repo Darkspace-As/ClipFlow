@@ -373,7 +373,7 @@ private struct RepairControls: View {
                     Button("打开原网页并提取已加载内容") { showBrowser = true }
                 }
             } header: { Text("补采") } footer: {
-                Text("另建收件箱预览，原资料保留。网页需手动确认提取。导入评论页须包含同一帖子的规范链接，页数与条数按设置执行。")
+                Text("另建收件箱预览，原资料保留。网页需手动确认提取。导入评论页须能核对同帖编号或规范链接。前 N 条和授权内继续也读取所选文件附带的笔记评论。")
             }
             .disabled(busy || store.current != nil)
             .fileImporter(isPresented:$showReplyFiles,allowedContentTypes:[.html],allowsMultipleSelection:true) { result in

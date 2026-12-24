@@ -77,8 +77,8 @@ extension Library {
             if !result.failedPictures.isEmpty, result.sourceID != nil,
                ["小红书","酷安","小黑盒","抖音"].contains(result.platform) {
                 do {
-                    let includeReplyImages = result.failedPictures.contains { $0.role == .comment }
-                    var page = try await readPost(includeReplyImages ? .first : .none)
+                    let includeReplyImages = options.mode != .none && result.failedPictures.contains { $0.role == .comment }
+                    var page = try await readPost(includeReplyImages ? options.mode : .none)
                     if includeReplyImages {
                         let ids = Set(result.comments.map(\.id))
                         page.comments.removeAll { !ids.contains($0.id) }
@@ -116,11 +116,17 @@ extension Library {
             } else if let data = input.visibleReplies {
                 let batch = try JSONDecoder().decode(VisibleReplies.self,from:data)
                 guard batch.identity == result.identity, batch.count > 0 else { throw BundleIO.invalid }
+                if batch.embeddedMode != nil, options.mode == .visible {
+                    result.warnings.append("设置已改为只取可见评论，未导入网页附带的评论。请恢复原设置后重试。")
+                    return result
+                }
                 var slice = Clip()
                 slice.comments = Array(batch.items.prefix(options.limit))
-                slice.coverage = Coverage(mode:.visible,limit:options.limit,requests:0,fetched:slice.comments.count,cursor:result.coverage.cursor,
-                                          scope:batch.imported == true ? "用户导入的 \(batch.pages) 份同帖 HTML" : "用户选取的 \(batch.pages) 个已加载页面",
-                                          stop:batch.count >= options.limit ? "达到条数上限" : "仅用户选取的可见评论")
+                let scope = batch.imported == true ? "用户导入的 \(batch.pages) 份同帖 HTML" : "用户选取的 \(batch.pages) 个已加载页面"
+                let reason = batch.hasMore == true ? "来源还有更多，仅导入所选页面" : "仅用户选取的页面"
+                slice.coverage = Coverage(mode:batch.embeddedMode ?? .visible,limit:options.limit,requests:0,
+                                          fetched:slice.comments.count,total:batch.displayed,cursor:result.coverage.cursor,
+                                          scope:scope,stop:batch.count >= options.limit ? "达到条数上限" : reason)
                 refreshed = slice
             } else {
                 refreshed = try await readPost(options.mode)
@@ -228,9 +234,15 @@ extension Clip {
         for asset in failedPictures {
             guard let id = key(asset), original.filter({ $0 == id }).count == 1 else { continue }
             let matches = page.pictures.filter { key($0) == id }
-            if matches.count == 1, let link = matches.first?.source, link != asset.source {
-                changes[asset.id] = link
+            guard matches.count == 1, let fresh = matches.first, let link = fresh.source, link != asset.source else { continue }
+            if asset.role == .comment {
+                // A path may be reused by another reply. Rebind only if every
+                // reference in the stored archive can be confirmed on this page.
+                let owners = Set(comments.filter { $0.assets.contains(asset.id) }.map(\.id))
+                let refreshed = Set(page.comments.filter { $0.assets.contains(fresh.id) }.map(\.id))
+                guard !owners.isEmpty, owners.isSubset(of:refreshed) else { continue }
             }
+            changes[asset.id] = link
         }
         return changes
     }
