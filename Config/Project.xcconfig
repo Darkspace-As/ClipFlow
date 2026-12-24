@@ -1,6 +1,9 @@
 BASE_BUNDLE_ID = org.example.clipflow
 CLIP_GROUP = group.$(BASE_BUNDLE_ID)
 DRIVE_APP_ID =
+// Local.xcconfig can opt the main app into its own iCloud Documents container.
+CLIPFLOW_ICLOUD_CONTAINER =
+CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow.entitlements
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
 TARGETED_DEVICE_FAMILY = 1,2
 SDKROOT = iphoneos

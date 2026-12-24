@@ -58,6 +58,11 @@ private final class WidgetPublishing: ObservableObject {
         var snapshots: [UUID]
         var scheme: Bool
     }
+    private struct ThumbnailRequest: Sendable {
+        let id: UUID
+        let base: URL
+        let paths: [String]
+    }
     private var pending: InputSet?
 
     private init() {
@@ -125,25 +130,32 @@ private final class WidgetPublishing: ObservableObject {
             return
         }
 
+        // Keep full Clip models and unpublished user metadata on the main actor.
+        let requests: [ThumbnailRequest] = current.images ? chosen.map { clip in
+            ThumbnailRequest(id: clip.item, base: library.saved(clip.id),
+                             paths: clip.localImages.prefix(3).compactMap(\.path))
+        } : []
+        let limit = WidgetProjection.maxThumbnails
         job = Task {
             let builder = Task.detached(priority: .utility) {
-                let byID = Dictionary(uniqueKeysWithValues: chosen.map { ($0.item, $0) })
-                try Task.checkCancellation()
-                return try WidgetProjection(options: current, candidates: candidates, locked: false,
-                                            schemeEnabled: scheme) { id in
+                var images: [UUID: Data] = [:]
+                for request in requests {
                     try Task.checkCancellation()
-                    guard let clip = byID[id] else { return nil }
-                    return Self.thumbnail(for: clip, in: library.saved(clip.id))
+                    images[request.id] = Self.thumbnail(request)
+                    if images.count >= limit { break }
                 }
+                return images
             }
             do {
-                let snapshot = try await withTaskCancellationHandler {
+                let images = try await withTaskCancellationHandler {
                     try await builder.value
                 } onCancel: {
                     builder.cancel()
                 }
                 try Task.checkCancellation()
                 guard !UserDefaults.standard.bool(forKey: "lockEnabled") else { return stop(store) }
+                let snapshot = WidgetProjection(options: current, candidates: candidates, locked: false,
+                                                schemeEnabled: scheme) { images[$0] }
                 try shared.publish(snapshot)
                 let count = snapshot?.cards.count ?? 0
                 let photos = snapshot?.cards.compactMap(\.thumbnail).count ?? 0
@@ -166,18 +178,18 @@ private final class WidgetPublishing: ObservableObject {
     }
 
     /// Decode only local saved assets. Re-encode a small image without original EXIF.
-    private nonisolated static func thumbnail(for clip: Clip, in base: URL) -> Data? {
+    private nonisolated static func thumbnail(_ request: ThumbnailRequest) -> Data? {
+        let base = request.base
         let assets = base.appendingPathComponent("assets").resolvingSymlinksInPath()
         guard assets.deletingLastPathComponent().standardizedFileURL.path == base.resolvingSymlinksInPath().path else { return nil }
-        for image in clip.localImages.prefix(3) {
-            guard let relative = image.path else { continue }
+        for relative in request.paths {
             let file = base.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
             guard file.path.hasPrefix(assets.path + "/"),
                   let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { continue }
-            let params = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                          kCGImageSourceCreateThumbnailWithTransform: true,
-                          kCGImageSourceThumbnailMaxPixelSize: 420] as CFDictionary
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, params) else { continue }
+            let params: [String: Any] = [kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+                                         kCGImageSourceCreateThumbnailWithTransform as String: true,
+                                         kCGImageSourceThumbnailMaxPixelSize as String: 420]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, params as CFDictionary) else { continue }
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
             else { continue }

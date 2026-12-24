@@ -1,9 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import AVKit
 import Photos
 import ImageIO
-import Combine
 import WebKit
 import ClipCore
 import Intake
@@ -71,7 +69,7 @@ struct Preview:View {
                 if let s = clip.selection { Text("选中 · "+s) }
                 if let s = clip.sharedText { Text("分享附文\n" + s).foregroundStyle(.secondary) }
             }
-            Media(clip:clip,root:store.library.draft(clip.id))
+            Media(clip:clip,root:store.library.draft(clip.id),preview:true)
             if !clip.pictures.isEmpty { Section("图片文字识别 · 可修正") { TextEditor(text:$clip.ocr).frame(minHeight:100) } }
             ThreadView(clip:clip,root:store.library.draft(clip.id))
         }
@@ -150,7 +148,7 @@ struct Reader: View {
 }
 
 private enum ReaderPanel: String, Identifiable {
-    case connections, outline, appearance, source, notes, edit, comments, attachments, translate, selection
+    case playback, connections, outline, appearance, source, notes, edit, comments, attachments, translate, selection
     var id: String { rawValue }
     var editing: Bool { self == .notes || self == .edit }
 }
@@ -169,7 +167,7 @@ private struct ReadingLinks: ViewModifier {
                 if internalBrowser { destination = WebDestination(id: url); return .handled }
                 return .systemAction
             })
-            .sheet(item: $destination) { target in ReaderWebPage(url: target.id) }
+            .sheet(item: $destination) { target in ReaderWebPage(url: target.id).modifier(ContextShield()) }
     }
 }
 
@@ -220,10 +218,10 @@ private struct ReadingPage: View {
                                 }
                             }
                         }
-                }
+                }.modifier(ContextShield())
             }
             .fullScreenCover(item: $gallery) { asset in
-                PhotoDeck(clip: clip, root: root, selected: asset)
+                PhotoDeck(clip: clip, root: root, selected: asset).modifier(ContextShield())
             }
             .confirmationDialog("将此收藏及全部版本移到回收站？", isPresented: $confirmTrash, titleVisibility: .visible) {
                 Button("移到回收站", role: .destructive) { store.moveToTrash(clip) }
@@ -310,7 +308,7 @@ private struct ReadingPage: View {
                 if let first = clip.pictures.first(where: { $0.path != nil }), let path = first.path {
                     picture(first, path: path)
                 } else if let video = clip.assets.first(where: { $0.role == .video && $0.path != nil }), let path = video.path {
-                    SavedVideo(url: root.appending(path: path), id: video.id)
+                    PlaybackMovieButton(clip: clip, id: video.id, url: root.appending(path: path))
                 }
             }
         }
@@ -404,7 +402,8 @@ private struct ReadingPage: View {
             .disabled(exporting != nil)
             Menu("更多", systemImage: "ellipsis") {
                 Button("编辑收藏", systemImage: "pencil") { edit(notes: false) }
-                Button("选择摘录与系统朗读", systemImage: "text.quote") { panel = .selection }
+                ReaderPlaybackActions(clip: clip) { panel = .playback }
+                Button("跨段选择与摘录", systemImage: "text.quote") { panel = .selection }
                     .disabled(document.blocks.isEmpty)
                 Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
                 Button("原评论", systemImage: "bubble.left") { panel = .comments }
@@ -437,6 +436,7 @@ private struct ReadingPage: View {
                     Button("取消") { exporting.cancel() }
                 }.padding(12).flowGlass()
             }
+            if !immersive { PlaybackBar() }
             if immersive {
                 Button("退出沉浸", systemImage: "arrow.down.right.and.arrow.up.left") { immersive = false }
                     .labelStyle(.iconOnly).frame(width: 44, height: 44).flowGlass()
@@ -479,6 +479,7 @@ private struct ReadingPage: View {
                 panel = nil
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { position = index }
             }
+        case .playback: PlaybackCenter()
         case .appearance: ReadingPreferences()
         case .source: sourceDetails
         case .notes, .edit:
@@ -685,6 +686,7 @@ private extension ClipCore.Role {
 struct Media:View {
     let clip:Clip
     let root:URL
+    var preview = false
     @State private var selected: Asset?
     var body:some View {
         if !clip.assets.isEmpty {
@@ -709,7 +711,8 @@ struct Media:View {
                                 }
                             }
                         } else if asset.role == .video {
-                            SavedVideo(url: file, id: asset.id)
+                            if preview { DraftMovieButton(file: file, root: root) }
+                            else { PlaybackMovieButton(clip: clip, id: asset.id, url: file) }
                         } else { ShareLink(item:file) { Label(path,systemImage:"doc") } }
                     } else {
                         VStack(alignment:.leading,spacing:3) {
@@ -722,7 +725,7 @@ struct Media:View {
                     }
                 }
             }.fullScreenCover(item: $selected) { image in
-                PhotoDeck(clip: clip, root: root, selected: image)
+                PhotoDeck(clip: clip, root: root, selected: image).modifier(ContextShield())
             }
         }
     }
@@ -837,63 +840,6 @@ private struct ZoomPhoto: View {
         }
         .accessibilityAction(named: "缩放") { scale = scale == 1 ? 2 : 1 }
         .onChange(of: active) { _, selected in if !selected { scale = 1 } }
-    }
-}
-
-/// Only a saved local file is handed to AVPlayer. Restore the position without
-/// calling play(), including when returning to a previously viewed item.
-struct SavedVideo: View {
-    let url: URL
-    let id: UUID
-    @State private var player: AVPlayer?
-    @State private var unavailable = false
-    @Environment(\.scenePhase) private var scene
-    @AppStorage("reading.resumeVideo") private var resume = true
-    @AppStorage("reading.lastVideo") private var lastVideo = ""
-    private var key: String { "reading.video." + id.uuidString }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if unavailable {
-                Text("无法播放这份本地视频，可尝试用其他应用打开。").font(.callout)
-            } else if let player {
-                VideoPlayer(player: player).frame(minHeight: 210)
-                    .onReceive(player.publisher(for: \.timeControlStatus)) { status in
-                        if resume && status == .playing { lastVideo = id.uuidString }
-                    }
-            } else {
-                ProgressView("载入视频")
-            }
-            ShareLink(item: url) { Label("分享原文件", systemImage: "square.and.arrow.up") }
-        }
-        .task(id: url) {
-            unavailable = false
-            guard url.isFileURL else { unavailable = true; return }
-            let asset = AVURLAsset(url: url)
-            do {
-                guard try await asset.load(.isPlayable) else { unavailable = true; return }
-                try Task.checkCancellation()
-                let local = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-                let start = UserDefaults.standard.double(forKey: key)
-                if resume && start > 0 && start.isFinite {
-                    _ = await local.seek(to: CMTime(seconds: start, preferredTimescale: 600))
-                }
-                try Task.checkCancellation()
-                player = local
-            } catch {
-                if !Task.isCancelled { unavailable = true }
-            }
-        }
-        .onChange(of: scene) { _, phase in if phase != .active { pause() } }
-        .onDisappear { pause(); player = nil }
-    }
-    private func pause() {
-        guard let player else { return }
-        player.pause()
-        let time = player.currentTime().seconds
-        if resume && time.isFinite {
-            let end = player.currentItem?.duration.seconds ?? .infinity
-            UserDefaults.standard.set(time >= end - 1 ? 0 : time, forKey: key)
-        }
     }
 }
 
@@ -1034,7 +980,7 @@ private struct RepairControls: View {
                 }
             }
             .sheet(isPresented:$showBrowser) {
-                LivePageSheet(clip:clip) { showBrowser = false; finish() }
+                LivePageSheet(clip:clip) { showBrowser = false; finish() }.modifier(ContextShield())
             }
         }
     }

@@ -43,8 +43,6 @@ struct ReaderTypography: DynamicProperty {
     @AppStorage("reading.safari") var safari = true
     @AppStorage("reading.copyLinks") var copyLinks = true
     @AppStorage("reading.copySource") var copySource = true
-    @AppStorage("reading.resumeVideo") var resumeVideo = true
-    @AppStorage("reading.lastVideo") var lastVideo = ""
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     var font: Font {
         let design: Font.Design = format == .markdown ? .monospaced : (serif ? .serif : .default)
@@ -53,7 +51,6 @@ struct ReaderTypography: DynamicProperty {
 }
 
 struct ReadingPreferences: View {
-    @EnvironmentObject private var store: Store
     private var style = ReaderTypography()
     var body: some View {
         Form {
@@ -91,24 +88,8 @@ struct ReadingPreferences: View {
                 Toggle("阅读时保持亮屏", isOn: style.$awake)
                 Toggle("从列表阅读时，归档后自动读下一篇", isOn: style.$nextAfterArchive)
                 Toggle("应用内打开网页", isOn: style.$safari)
-                Toggle("本地视频恢复上次进度", isOn: style.$resumeVideo)
-                Text("恢复进度后仍需点播放。").font(.caption).foregroundStyle(.secondary)
-                if style.resumeVideo, let id = UUID(uuidString: style.lastVideo),
-                   let clip = store.clips.first(where: { clip in
-                       !clip.isTrashed && clip.personal.hidden != true &&
-                         clip.assets.contains { $0.id == id && $0.role == .video && $0.path != nil }
-                   }), let path = clip.assets.first(where: { $0.id == id })?.path {
-                    NavigationLink {
-                        SavedVideo(url: store.library.saved(clip.id).appending(path: path), id: id)
-                            .padding().navigationTitle(clip.displayTitle)
-                    } label: {
-                        Label("上次播放 · " + clip.displayTitle, systemImage: "play.rectangle").lineLimit(2)
-                    }
-                    Button("清除上次播放记录") {
-                        UserDefaults.standard.removeObject(forKey: "reading.video." + id.uuidString)
-                        style.lastVideo = ""
-                    }
-                }
+                NavigationLink("播放器与队列") { PlaybackCenter() }
+                NavigationLink("声线、速度与播放设置") { PlaybackSettings() }
             }
             Section("复制") {
                 Toggle("附带来源", isOn: style.$copySource)
@@ -186,8 +167,20 @@ struct ReadingIndex: View {
     }
 }
 
-struct ReadingEditor: View {
-    let clip: Clip
+@MainActor struct ReadingEditor: View {
+    // A scene lock removes the sheet hierarchy. Preserve a pending edit only
+    // in this process, scoped to the window and original immutable snapshot.
+    // Retain its baseline so a later save still checks for intervening edits.
+    private struct Draft {
+        let original: Clip
+        let values: ReadingEdits
+    }
+    @MainActor private static var interrupted: [String: Draft] = [:]
+    @SceneStorage("reading.editorWindow") private var window = ""
+    @State private var clip: Clip
+    @State private var recovered = false
+    @State private var closed = false
+    private var memoryKey: String { window + "/" + clip.id.uuidString }
     let noteFirst: Bool
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -197,7 +190,7 @@ struct ReadingEditor: View {
     @State private var failure: String?
     private var changed: Bool { edits != ReadingEdits(clip) }
     init(clip: Clip, noteFirst: Bool, excerpt: String? = nil) {
-        self.clip = clip
+        _clip = State(initialValue: clip)
         self.noteFirst = noteFirst
         var draft = ReadingEdits(clip)
         if let excerpt {
@@ -209,6 +202,9 @@ struct ReadingEditor: View {
 
     var body: some View {
         Form {
+            if recovered {
+                Text("已恢复本窗口上次中断的修改。保存前请核对，取消可放弃草稿。").font(.footnote)
+            }
             if noteFirst { notes }
             Section("资料") {
                 TextField("标题", text: $edits.title, axis: .vertical)
@@ -238,13 +234,19 @@ struct ReadingEditor: View {
         .navigationTitle(noteFirst ? "笔记与摘录" : "编辑收藏")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(changed || saving)
+        .onAppear { recover() }
+        .onDisappear {
+            if changed && !closed && !window.isEmpty {
+                Self.interrupted[memoryKey] = Draft(original: clip, values: edits)
+            }
+        }
         .disabled(saving)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") { if changed { confirmDiscard = true } else { dismiss() } }
                     .disabled(saving)
                     .confirmationDialog("放弃未保存的修改？", isPresented: $confirmDiscard) {
-                        Button("放弃修改", role: .destructive) { dismiss() }
+                        Button("放弃修改", role: .destructive) { closed = true; dismiss() }
                     }
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -268,16 +270,36 @@ struct ReadingEditor: View {
         }
     }
 
+    private func recover() {
+        if window.isEmpty { window = UUID().uuidString }
+        guard !recovered, let pending = Self.interrupted.removeValue(forKey: memoryKey),
+              pending.original.item == clip.item else { return }
+        let oldHighlights = clip.personal.highlights
+        let additional = edits.highlights == oldHighlights ? "" :
+            String(edits.highlights.dropFirst(oldHighlights.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        clip = pending.original
+        edits = pending.values
+        if !additional.isEmpty, !edits.highlights.hasSuffix(additional) {
+            if !edits.highlights.isEmpty { edits.highlights += "\n\n" }
+            edits.highlights += additional
+        }
+        recovered = true
+    }
+
     private func save() {
         saving = true
-        let draft = edits, original = clip
+        let draft = edits, original = clip, key = memoryKey
         Task {
             defer { saving = false }
             do {
                 try await store.library.updatePersonal(original.item) { value in
+                    guard value.trashedAt == nil else { throw Problem("此收藏已被移到回收站，请恢复后再编辑。") }
                     try draft.apply(to: &value, original: original)
                 }
-                try await store.refresh()
+                closed = true
+                if Self.interrupted[key]?.values == draft { Self.interrupted[key] = nil }
+                do { try await store.refresh() }
+                catch { store.alert = "修改已写入本机，刷新失败，请重新打开收藏。" }
                 dismiss()
             } catch { failure = error.localizedDescription }
         }
@@ -411,8 +433,10 @@ struct ReadingSelection: View {
                     info.highlights += passage
                     info.editedAt = Date()
                 }
-                try await store.refresh()
-                notice = "已保存到本条收藏的摘录中。"
+                do {
+                    try await store.refresh()
+                    notice = "已保存到本条收藏的摘录中。"
+                } catch { notice = "摘录已保存，刷新失败。请重新打开收藏。" }
             } catch { notice = error.localizedDescription }
         }
     }

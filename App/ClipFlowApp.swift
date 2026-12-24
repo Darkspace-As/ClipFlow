@@ -19,11 +19,18 @@ struct SaveToInboxIntent: AppIntent {
     }
 }
 
-@main struct ClipFlowApp: App {
+@main @MainActor struct ClipFlowApp: App {
     @StateObject private var store = Store()
     @StateObject private var cloud = Cloud()
+    @StateObject private var playback = PlaybackController()
     var body: some Scene {
-        WindowGroup { Home().modifier(ContextModifier(state:store.context)).environmentObject(store).environmentObject(cloud) }
+        WindowGroup {
+            Home()
+                .modifier(ContextModifier(state:store.context))
+                .environmentObject(store)
+                .environmentObject(cloud)
+                .environmentObject(playback)
+        }
     }
 }
 
@@ -41,6 +48,9 @@ struct SaveToInboxIntent: AppIntent {
     @Published var selected:UUID?
     @Published var sidebar = false
     @Published var group:Grouping?
+    @Published var definition:OrganizationEntry?
+    @Published var organization = OrganizationBook()
+    @Published var organizationError:String?
     @Published var selectedItems:Set<UUID> = []
     @Published var selecting = false
     @Published var organizing:[Clip] = []
@@ -81,6 +91,10 @@ struct SaveToInboxIntent: AppIntent {
     }
     func refresh() async throws {
         clips = try await library.entries()
+        do {
+            organization = try await library.organizationBook()
+            organizationError = nil
+        } catch { organizationError = error.localizedDescription }
         queue = try library.inbox.list()
         var saved: [UUID:Clip] = [:]
         for input in queue { saved[input.id] = try await library.preview(input.id) }
@@ -152,19 +166,19 @@ struct SaveToInboxIntent: AppIntent {
     @discardableResult func savePreview(_ clip:Clip,forceVersion:Bool = false) async throws -> Clip {
         let input = queue.first { $0.id == clip.id }
         let policy = input?.duplicatePolicy.flatMap(DuplicatePolicy.init(rawValue:)) ?? .version
-        let force = forceVersion || input?.forceVersion == true || input?.repair != nil
-        let saved = try await library.save(clip,duplicates:force ? .version : policy,applyRules:true,platformTag:UserDefaults.standard.bool(forKey:"autoPlatform"))
+        let saved = try await library.save(clip,duplicates:forceVersion ? .version : policy,applyRules:true,platformTag:UserDefaults.standard.bool(forKey:"autoPlatform"))
         try await refresh()
         go(.favorites)
         notice = saved.id == clip.id ? "已保存到本机" : "已收藏 · " + policy.rawValue
         if UserDefaults.standard.bool(forKey:"openAfterSave") { open(saved) }
         return saved
     }
-    func go(_ area:Area,group:Grouping? = nil) {
+    func go(_ area:Area,group:Grouping? = nil,definition:OrganizationEntry? = nil) {
         sidebar = false
         endSelection()
         closeReader()
         pathID = UUID()
+        self.definition = definition
         self.group = group
         self.area = area
     }

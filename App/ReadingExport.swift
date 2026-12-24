@@ -122,6 +122,22 @@ enum ReadingExport {
         }
     }
 
+    private static func pictureURL(_ asset: Asset, root: URL) throws -> URL {
+        guard root.isFileURL, asset.result == .saved, let path = asset.path,
+              path.wholeMatch(of: #/assets/[0-9]{1,4}\.[a-z0-9]{1,6}/#) != nil else {
+            throw Problem("图片引用无效，已停止导出。")
+        }
+        let file = root.appending(path: path)
+        let folder = root.resolvingSymlinksInPath().appending(path: "assets")
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard file.resolvingSymlinksInPath().deletingLastPathComponent().path == folder.path,
+              info.isRegularFile == true, info.isSymbolicLink != true,
+              let expected = asset.size, expected > 0, info.fileSize == expected else {
+            throw Problem("图片缺失或大小与归档不符，请检查原件或从备份恢复。")
+        }
+        return file
+    }
+
     static func make(_ clip: Clip, root: URL, format: Format) async throws -> URL {
         let pictures = clip.pictures.filter { $0.path != nil && $0.role != .comment && $0.role != .icon && $0.role != .avatar }
         let image = format == .image
@@ -137,7 +153,7 @@ enum ReadingExport {
         for block in ReadingDocument(clip.displayBody).blocks {
             try Task.checkCancellation()
             if let path = block.imagePath, let asset = pictures.first(where: { $0.path == path }) {
-                try layout.append(root.appending(path: path))
+                try layout.append(pictureURL(asset, root: root))
                 try layout.append(asset.caption ?? block.plain(links: false), font: caption, spacing: 6)
                 printed.insert(path)
             } else {
@@ -147,7 +163,7 @@ enum ReadingExport {
         }
         for asset in pictures.sorted(by: { $0.order < $1.order }) {
             if let path = asset.path, printed.insert(path).inserted {
-                try layout.append(root.appending(path: path))
+                try layout.append(pictureURL(asset, root: root))
                 if let captionText = asset.caption { try layout.append(captionText, font: caption, spacing: 6) }
             }
         }
@@ -178,6 +194,9 @@ enum ReadingExport {
                     } catch { failure = error }
                 }
                 if let failure { throw failure }
+                guard let pdf = CGPDFDocument(url as CFURL), pdf.numberOfPages == layout.pages.count else {
+                    throw Problem("PDF 页数不完整，已停止分享。请检查可用空间。")
+                }
                 return url
             }
             var parts: [URL] = []
@@ -198,6 +217,11 @@ enum ReadingExport {
                         catch { failure = error }
                     }
                     if let failure { throw failure }
+                    guard let encoded = CGImageSourceCreateWithData(output as CFData, nil),
+                          CGImageSourceGetStatus(encoded) == .statusComplete,
+                          CGImageSourceGetCount(encoded) == 1 else {
+                        throw Problem("长图生成不完整，请改用 PDF 或 ZIP。")
+                    }
                     try output.write(to: url, options: .atomic)
                 }
                 parts.append(url)

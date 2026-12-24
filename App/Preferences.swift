@@ -8,19 +8,21 @@ private enum Feature:String,CaseIterable,Identifiable {
     case capture = "收录、评论与重复保护", rules = "自动化规则"
     case magic = "Magic Button", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
     case notes = "笔记与文本连接", drive = "115 网盘", files = "Obsidian 与文件副本", backups = "整库备份与恢复", lock = "应用锁"
+    case sync = "iCloud 云盘同步"
     case diagnostics = "帮助与诊断"
     var id:Self { self }
     var keywords:String {
         switch self {
         case .appearance: return "浅色 深色 封面 画廊 文件夹 瀑布流 颜色"
         case .indexing: return "语义 识别 索引 系统 归档"
-        case .reading: return "目录 朗读 字号 视频 排版 翻译 图集 复制 常亮"
+        case .reading: return "目录 朗读 声线 播放器 语速 队列 进度 字号 视频 排版 翻译 图集 复制 常亮"
         case .capture: return "链接 剪贴板 图片 配图 文件夹 保存 去重 标签"
         case .rules: return "试运行 配方 优先级 历史 恢复"
         case .magic: return "魔法 悬浮 手势 触感"
-        case .contexts: return "低电量 自动 低数据 耳机 投屏 遮挡"
+        case .contexts: return "专注 过滤器 Focus 低电量 自动 低数据 耳机 投屏 录屏 遮挡"
         case .widgets: return "相框 足迹 回顾 桌面 刷新"
         case .urls: return "令牌 操作按钮 轻点背面 辅助触控 控制中心 命令"
+        case .sync: return "苹果云盘 同步 冲突 网页图片 空间"
         case .notes: return "Notion flomo 飞书 备忘录"
         case .drive: return "上传 下载 网盘 连接 授权 取回"
         case .files: return "iCloud Drive 文件夹 Markdown 导出"
@@ -48,6 +50,7 @@ private struct FeatureLink:View {
             case .widgets: WidgetSettings()
             case .urls: SchemePreferences()
             case .notes: NoteSettings()
+            case .sync: ICloudSyncPanel()
             case .drive: CloudSettings()
             case .files: FileConnections()
             case .backups: BackupPanel()
@@ -83,7 +86,7 @@ struct Preferences:View {
             section("阅读播放",[.reading])
             section("收录整理",[.capture])
             section("快捷自动化",[.magic,.rules,.contexts,.widgets,.urls])
-            section("数据连接",[.drive,.files,.notes,.backups,.lock])
+            section("数据连接",[.sync,.drive,.files,.notes,.backups,.lock])
             section("帮助关于",[.diagnostics])
         }.searchable(text:$search,prompt:"搜索设置和功能")
             .overlay { if !Feature.allCases.contains(where:{ $0.matches(search) }) { ContentUnavailableView.search(text:search) } }

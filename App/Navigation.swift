@@ -46,7 +46,7 @@ struct Home:View {
     @Environment(\.horizontalSizeClass) private var size
     @AppStorage("theme") var theme = Palette.neutral
     @AppStorage("magic.leading") var leading = false
-    @AppStorage("layout") var arrangement = LayoutStyle.cards
+
     @AppStorage("customHue") var hue = 0.51
     @AppStorage("automaticPaste") var paste = false
     @AppStorage("lastPasteChange") var previous = -1
@@ -89,18 +89,12 @@ struct Home:View {
                 libraryWindow
             }
         }
-        .overlay {
-            if !locked && context.mode == .privacy && !context.reveal {
-                ZStack {
-                    Color(uiColor:.systemBackground).ignoresSafeArea()
-                    ContentUnavailableView { Label("已遮挡收藏",systemImage:"eye.slash") } description: { Text("情景模式已启用") } actions:{ Button("临时显示") { context.reveal = true } }
-                }
-            }
-        }
+        .modifier(ContextShield(enabled:!locked))
     }
 
     private var libraryWindow:some View {
         layout
+            .modifier(PlaybackHost())
             .sheet(isPresented:$store.sidebar) {
                 NavigationStack {
                     Sidebar().toolbar {
@@ -110,13 +104,14 @@ struct Home:View {
                 .presentationDetents([.medium,.large])
             }
             .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
-                OrganizeSheet(rows:store.organizing)
+                OrganizeSheet(rows:store.organizing).modifier(ContextShield())
             }
             .fullScreenCover(isPresented:showingReader) {
-                NavigationStack { detail }.modifier(Feedback())
+                NavigationStack { detail }.modifier(Feedback()).modifier(ContextShield())
             }
             .modifier(Feedback(active:!showingReader.wrappedValue))
             .modifier(AutomaticLibraryBackup())
+            .modifier(ICloudLibrarySync())
             .task { activate() }
             .onChange(of:phase) { _,p in if p == .active { activate() } }
     }
@@ -170,6 +165,7 @@ struct Home:View {
                             }
                             .foregroundStyle(store.area == choice ? Color.accentColor : Color.primary)
                             .background(store.area == choice ? Color.accentColor.opacity(0.12) : Color.clear,in:Capsule())
+                            .accessibilityLabel(choice.rawValue)
                             .accessibilityAddTraits(store.area == choice ? .isSelected : [])
                         }
                     }.padding(4).flowGlass()
@@ -188,8 +184,9 @@ struct Home:View {
         }
     }
     private var magic:some View {
-        MagicButton(context:store.selecting ? .selection : store.area == .search ? .search :
-                        store.area == .inbox ? .editing : arrangement == .covers ? .coverFlow : .list,clip:nil)
+        let group = store.group ?? store.area.filter
+        let key = Shelf.scope(store.area,group,store.definition)
+        return ShelfMagic(area:store.area,group:group,selection:store.selecting,key:key).id(key)
     }
     @ViewBuilder private var detail:some View {
         if let clip = store.selection { Reader(initial:clip).id(clip.id) }
@@ -206,14 +203,14 @@ struct Home:View {
                 case .rules: RulePage()
                 case .tasks: Jobs()
                 case .settings: Preferences()
-                default: Shelf(group:store.group ?? store.area.filter)
+                default: Shelf(group:store.group ?? store.area.filter,area:store.area,definition:store.definition)
                 }
             }
-            .navigationTitle(store.group?.title ?? store.area.rawValue)
+            .navigationTitle(store.definition?.name ?? store.group?.title ?? store.area.rawValue)
             .toolbar {
-                if compact || store.group != nil {
+                if compact || store.group != nil || store.definition != nil {
                     ToolbarItem(placement:.topBarLeading) {
-                        if store.group != nil {
+                        if store.group != nil || store.definition != nil {
                             Button("返回分类",systemImage:"chevron.backward") { store.go(.categories) }
                         } else {
                             Button("侧栏",systemImage:"sidebar.left") { store.sidebar = true }
@@ -294,6 +291,27 @@ struct Feedback:ViewModifier {
         if UUID(uuidString:dir.lastPathComponent) != nil,
            dir.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path {
             try? FileManager.default.removeItem(at:dir)
+        }
+    }
+}
+struct ContextShield:ViewModifier {
+    @EnvironmentObject var context:ContextState
+    var enabled = true
+    func body(content:Content) -> some View {
+        let covered = enabled && context.mode == .privacy && !context.reveal
+        content.accessibilityHidden(covered).allowsHitTesting(!covered).overlay {
+            if covered {
+                ZStack {
+                    Color(uiColor:.systemBackground).ignoresSafeArea()
+                    ContentUnavailableView {
+                        Label("已遮挡收藏",systemImage:"eye.slash")
+                    } description: {
+                        Text("情景模式已启用")
+                    } actions: {
+                        Button("临时显示") { context.reveal = true }
+                    }
+                }
+            }
         }
     }
 }

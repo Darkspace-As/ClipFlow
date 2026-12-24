@@ -2,7 +2,7 @@ import SwiftUI
 import Combine
 import ClipCore
 
-struct ReviewPage: View {
+@MainActor struct ReviewPage: View {
     @EnvironmentObject private var store: Store
     @AppStorage("review.includeArchived") private var includeArchived = true
     @State private var suggestion: UUID?
@@ -50,7 +50,7 @@ struct ReviewPage: View {
     }
 }
 
-private struct RevisitCard: View {
+@MainActor private struct RevisitCard: View {
     @EnvironmentObject private var store: Store
     let clip: Clip
     let expanded: Bool
@@ -61,7 +61,7 @@ private struct RevisitCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(clip.firstSaved.formatted(date: .abbreviated, time: .omitted) + " · " + clip.platform)
                     .font(.caption).foregroundStyle(.secondary)
-                Text(clip.displayTitle).font(expanded ? .title2.weight(.semibold) : .headline)
+                Text(clip.displayTitle).font(expanded ? Font.title2.weight(.semibold) : Font.headline)
                     .foregroundStyle(.primary).lineLimit(3)
                 if expanded, !clip.displayBody.isEmpty {
                     Text(String(clip.displayBody.prefix(240)))
@@ -75,7 +75,7 @@ private struct RevisitCard: View {
     }
 }
 
-struct StatisticsPage: View {
+@MainActor struct StatisticsPage: View {
     @EnvironmentObject private var store: Store
     @AppStorage("review.includeArchived") private var includeArchived = true
     @State private var year: Int?

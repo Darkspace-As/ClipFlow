@@ -41,6 +41,12 @@ scheme = ElementTree.parse(project / "xcshareddata/xcschemes/ClipFlow.xcscheme")
 for ref in scheme.findall(".//BuildableReference"):
     require(field(ref.get("BlueprintIdentifier"), "name") == ref.get("BlueprintName"), "invalid scheme reference")
 source_settings()
+cloud = plistlib.loads((ROOT / "Config/ClipFlow-iCloud.entitlements").read_bytes())
+require(cloud.get("com.apple.security.application-groups") == ["$(CLIP_GROUP)"], "iCloud App Group")
+require(cloud.get("com.apple.developer.icloud-services") == ["CloudDocuments"], "iCloud service")
+for suffix in ("icloud", "ubiquity"):
+    key = f"com.apple.developer.{suffix}-container-identifiers"
+    require(cloud.get(key) == ["$(CLIPFLOW_ICLOUD_CONTAINER)"], "missing iCloud configuration")
 for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
                           ("ClipFlowWidget", "Widget"), ("ClipFlowUITests", "UITests")]:
     expected = {p.relative_to(ROOT).as_posix() for p in (ROOT / directory).rglob("*.swift")}
@@ -50,6 +56,8 @@ for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
     require(actual == expected, f"{target} membership differs: {actual ^ expected}")
     if directory != "UITests":
         info = plistlib.loads((ROOT / directory / "Info.plist").read_bytes())
+        if directory == "App":
+            require(info.get("ClipFlowICloudContainer") == "$(CLIPFLOW_ICLOUD_CONTAINER)", "app iCloud key")
         require(info["GroupIdentifier"] == "$(CLIP_GROUP)", target + " app group mismatch")
     print(f"{target} · {len(actual)} Swift files")
 require(phases("ClipFlow", "PBXCopyFilesBuildPhase") == {"ClipFlowShare.appex", "ClipFlowWidget.appex"},

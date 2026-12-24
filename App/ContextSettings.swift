@@ -1,4 +1,7 @@
 import SwiftUI
+import UIKit
+import Combine
+import AppIntents
 import Network
 import AVFAudio
 import ClipCore
@@ -11,13 +14,16 @@ import ClipCore
     }
     @Published var signals:Set<ContextRules.Signal> = []
     @Published var reveal = false
-    var mode:ContextRules.Mode { rules.resolve(signals) }
+    @Published private(set) var focus = FocusSession()
+    var mode:ContextRules.Mode { rules.resolve(signals,focus:focus.selection) }
     private let monitor = NWPathMonitor()
+    private var focusQuery:Task<Void,Never>?
+    private var capturedScenes:Set<UUID> = []
     init() {
         rules = UserDefaults.standard.data(forKey:"contextRules").flatMap { try? JSONDecoder().decode(ContextRules.self,from:$0) } ?? ContextRules()
         monitor.pathUpdateHandler = { [weak self] path in
             let cell = path.usesInterfaceType(.cellular), limited = path.isConstrained
-            Task { @MainActor in self?.mark(.cellular,cell); self?.mark(.limited,limited) }
+            Task { @MainActor [weak self] in self?.mark(.cellular,cell); self?.mark(.limited,limited) }
         }
         monitor.start(queue:DispatchQueue(label:"ClipFlow.NetworkMode"))
         update()
@@ -28,31 +34,62 @@ import ClipCore
         if present { signals.insert(key) } else { signals.remove(key) }
         reveal = false
     }
+    func capture(_ scene:UUID, active:Bool) {
+        if active { capturedScenes.insert(scene) } else { capturedScenes.remove(scene) }
+        mark(.capture,!capturedScenes.isEmpty)
+    }
+    func refreshFocus() {
+        focusQuery?.cancel()
+        let request = focus.start()
+        focusQuery = Task { [weak self] in
+            do {
+                let current = try await ClipFlowFocusFilter.current
+                self?.focus.receive(current.action?.selection,request:request)
+            } catch {
+                self?.focus.failed(request)
+            }
+        }
+    }
+    func receiveFocus(_ selection:ContextRules.Focus?) {
+        focusQuery?.cancel()
+        focus.receive(selection)
+        reveal = false
+    }
     func update() {
-        mark(.capture,UIScreen.main.isCaptured)
         mark(.power,ProcessInfo.processInfo.isLowPowerModeEnabled)
         let ports:[AVAudioSession.Port] = [.headphones,.bluetoothA2DP,.bluetoothHFP,.bluetoothLE]
         mark(.earphones,AVAudioSession.sharedInstance().currentRoute.outputs.contains { ports.contains($0.portType) })
-        let dark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        // Read the display's system style. A temporary night theme must not feed
+        // its own dark style back into the automatic-mode conditions.
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where:{ $0.activationState == .foregroundActive }) ?? scenes.first else { return }
+        let dark = scene.screen.traitCollection.userInterfaceStyle == .dark
         mark(.dark,dark)
         mark(.light,!dark)
     }
 }
-struct ContextModifier:ViewModifier {
+@MainActor struct ContextModifier:ViewModifier {
     @ObservedObject var state:ContextState
     @Environment(\.scenePhase) var phase
     @Environment(\.colorScheme) var appearance
+    @Environment(\.isSceneCaptured) private var captured
+    @State private var sceneID = UUID()
     func body(content:Content) -> some View {
         content.environmentObject(state)
             .onChange(of:phase,initial:true) { _,p in
                 state.update()
+                if p == .active { state.refreshFocus() }
                 if p == .background { state.reveal = false }
             }
             .onChange(of:state.mode) { _,_ in state.reveal = false }
             .onChange(of:appearance) { _,_ in state.update() }
-            .onReceive(NotificationCenter.default.publisher(for:UIScreen.capturedDidChangeNotification)) { _ in state.update() }
-            .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in state.update() }
-            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)) { _ in state.update() }
+            .onChange(of:captured,initial:true) { _,value in state.capture(sceneID,active:value) }
+            .onDisappear { state.capture(sceneID,active:false) }
+            .onReceive(ClipFlowFocusFilter.changes) { state.receiveFocus($0) }
+            .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)
+                .receive(on:RunLoop.main)) { _ in state.update() }
+            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)
+                .receive(on:RunLoop.main)) { _ in state.update() }
     }
 }
 struct ContextPreferences:View {
@@ -71,6 +108,7 @@ struct ContextPreferences:View {
             } footer: {
                 Text("节省流量时只停止新网页的自动配图下载。夜间临时使用深色主题。遮挡模式在主窗口隐藏内容，无法阻止截图或已经发生的录屏。")
             }
+            focusSection
             Section("自动模式 · 按顺序采用首条匹配") {
                 ForEach($state.rules.entries) { $rule in
                     Toggle(isOn:$rule.enabled) {
@@ -93,5 +131,27 @@ struct ContextPreferences:View {
                     .disabled(signals.isEmpty || signals.isSuperset(of:[.dark,.light]))
             }
         }.navigationTitle("情景模式").toolbar { EditButton() }
+    }
+
+    private var focusSection:some View {
+        Section {
+            LabeledContent("摘存过滤器",value:state.focus.selection?.rawValue ?? "未生效")
+            if state.focus.status == .loading {
+                ProgressView("读取专注过滤器")
+            } else {
+                if state.focus.status == .unavailable {
+                    Text(state.focus.selection == nil ? "暂时无法读取过滤器。" : "暂时无法读取，保留上次收到的情景。")
+                        .foregroundStyle(.secondary)
+                }
+                Button("重新读取过滤器") { state.refreshFocus() }
+            }
+            if state.rules.manual != nil {
+                Text("当前使用手动情景。改回自动后应用过滤器与条件。").font(.footnote)
+            }
+        } header: {
+            Text("系统专注模式")
+        } footer: {
+            Text("在系统设置的专注模式中选择一项，添加摘存过滤器。指定情景时优先于下方自动条件。选择“加入自动条件”后，可在下方组合专注、耳机等条件。退出后按当前条件恢复。摘存只接收自己的过滤器设置。")
+        }
     }
 }

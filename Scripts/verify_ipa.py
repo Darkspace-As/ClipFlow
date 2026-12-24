@@ -60,7 +60,12 @@ def source_settings():
     for target in ("ClipFlow", "ClipFlowShare", "ClipFlowWidget"):
         release = next(line for line in project.splitlines() if "/* " + target + "Release */" in line)
         path = "Widget/ClipFlowWidget.entitlements" if target == "ClipFlowWidget" else "Config/ClipFlow.entitlements"
-        check(f"CODE_SIGN_ENTITLEMENTS = {path};" in release, target + " entitlements")
+        expected = path
+        if target == "ClipFlow":
+            check(settings.get("CLIPFLOW_APP_ENTITLEMENTS") == path, "default app signing template")
+            check(settings.get("CLIPFLOW_ICLOUD_CONTAINER") == "", "iCloud must be opt-in")
+            expected = '"$(CLIPFLOW_APP_ENTITLEMENTS)"'
+        check(f"CODE_SIGN_ENTITLEMENTS = {expected};" in release, target + " entitlements")
         template = plistlib.loads((ROOT / path).read_bytes())
         check(template["com.apple.security.application-groups"] == ["$(CLIP_GROUP)"], target + " App Group template")
         if target == "ClipFlowWidget":

@@ -2,7 +2,7 @@ import SwiftUI
 import ClipCore
 import Intake
 
-struct RulePage: View {
+@MainActor struct RulePage: View {
     @EnvironmentObject private var store: Store
     @State private var book: RuleBook?
     @State private var draft: CaptureRule?
@@ -73,15 +73,7 @@ struct RulePage: View {
         .onDisappear { recovery?.cancel() }
         .overlay { if busy && recovery == nil { ProgressView().padding().flowGlass() } }
         .sheet(item: $draft) { rule in
-            RuleEditor(rule: rule, samples: store.items) { updated in
-                guard var next = book else { throw Problem("请重新加载规则。") }
-                if let index = next.rules.firstIndex(where: { $0.id == updated.id }) {
-                    next.rules[index] = updated
-                } else {
-                    next.rules.append(updated)
-                }
-                try await persist(next)
-            }
+            RuleEditor(rule: rule, samples: store.items, save: saveDraft)
         }
         .alert("删除这条规则？", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal
@@ -171,6 +163,15 @@ struct RulePage: View {
         error = nil
         notice = "规则已保存"
     }
+    private func saveDraft(_ updated: CaptureRule) async throws {
+        guard var next = book else { throw Problem("请重新加载规则。") }
+        if let index = next.rules.firstIndex(where: { $0.id == updated.id }) {
+            next.rules[index] = updated
+        } else {
+            next.rules.append(updated)
+        }
+        try await persist(next)
+    }
     private func write(_ next: RuleBook) {
         Task {
             do { try await persist(next) } catch { self.error = error.localizedDescription }
@@ -195,14 +196,20 @@ struct RulePage: View {
     }
 }
 
-private struct RuleEditor: View {
+@MainActor private struct RuleEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State var rule: CaptureRule
+    @State private var rule: CaptureRule
     let samples: [Clip]
-    let save: (CaptureRule) async throws -> Void
+    let save: @MainActor (CaptureRule) async throws -> Void
     @State private var busy = false
     @State private var error: String?
     @State private var trial: RulePlan?
+
+    init(rule: CaptureRule, samples: [Clip], save: @escaping @MainActor (CaptureRule) async throws -> Void) {
+        _rule = State(initialValue: rule)
+        self.samples = samples
+        self.save = save
+    }
 
     var body: some View {
         NavigationStack {
@@ -216,25 +223,7 @@ private struct RuleEditor: View {
                         Text("全部条件").tag(false)
                         Text("任一条件").tag(true)
                     }.pickerStyle(.segmented)
-                    ForEach($rule.conditions) { $condition in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Picker("判断项", selection: $condition.field) {
-                                ForEach(CaptureRule.Field.allCases, id: \.self) { field in
-                                    Text(field.rawValue).tag(field)
-                                }
-                            }
-                            if condition.field.requiresValue {
-                                TextField(condition.field == .host ? "example.org" : "匹配值", text: $condition.value)
-                                    .textInputAutocapitalization(.never)
-                            }
-                            if rule.conditions.count > 1 {
-                                Button("移除条件", role: .destructive) {
-                                    let id = condition.id
-                                    rule.conditions.removeAll { $0.id == id }
-                                }.buttonStyle(.borderless)
-                            }
-                        }
-                    }
+                    ForEach($rule.conditions) { value in conditionRow(value) }
                     Button("添加条件") { rule.conditions.append(.init(.keyword)) }
                 }
                 Section {
@@ -278,6 +267,26 @@ private struct RuleEditor: View {
             }
             .interactiveDismissDisabled(busy)
             .onChange(of: rule) { _, _ in trial = nil; error = nil }
+        }
+    }
+
+    private func conditionRow(_ condition: Binding<CaptureRule.Condition>) -> some View {
+        let current = condition.wrappedValue
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("判断项", selection: condition.field) {
+                ForEach(CaptureRule.Field.allCases, id: \.self) { field in
+                    Text(field.rawValue).tag(field)
+                }
+            }
+            if current.field.requiresValue {
+                TextField(current.field == .host ? "example.org" : "匹配值", text: condition.value)
+                    .textInputAutocapitalization(.never)
+            }
+            if rule.conditions.count > 1 {
+                Button("移除条件", role: .destructive) {
+                    rule.conditions.removeAll { $0.id == current.id }
+                }.buttonStyle(.borderless)
+            }
         }
     }
 
@@ -331,10 +340,10 @@ private struct RuleSummary: View {
     }
 }
 
-private struct HistoryRules: View {
+@MainActor private struct HistoryRules: View {
     @EnvironmentObject private var store: Store
     let book: RuleBook
-    let completed: (RuleRun) -> Void
+    let completed: @MainActor (RuleRun) -> Void
 
     enum Scope: String, CaseIterable {
         case active = "未归档", starred = "星标", noTag = "未打标签", archived = "已归档", all = "全部"

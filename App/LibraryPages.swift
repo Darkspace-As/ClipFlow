@@ -6,13 +6,46 @@ import ImageIO
 enum LayoutStyle:String,CaseIterable {
     case cards = "卡片", list = "列表", waterfall = "瀑布流", grid = "宫格", timeline = "时间线", covers = "封面流"
 }
+struct ShelfMagic:View {
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage("layout") private var defaultLayout = LayoutStyle.cards
+    @AppStorage private var contextLayout:String
+    let area:Area
+    let group:Grouping?
+    let selection:Bool
+
+    init(area:Area,group:Grouping?,selection:Bool,key:String) {
+        self.area = area
+        self.group = group
+        self.selection = selection
+        _contextLayout = AppStorage(wrappedValue:"","layout.context." + key)
+    }
+    private var action:MagicContext {
+        if selection { return .selection }
+        switch area {
+        case .search: return .search
+        case .inbox: return .editing
+        case .favorites,.starred,.excerpts,.archive,.trash:
+            let arrangement = LayoutStyle(rawValue:contextLayout) ?? defaultLayout
+            return arrangement == .covers && group != .images && !type.isAccessibilitySize ? .coverFlow : .list
+        default: return .list
+        }
+    }
+    var body:some View { MagicButton(context:action,clip:nil) }
+}
+
 struct Shelf:View {
     @EnvironmentObject var store:Store
     @Environment(\.paper) var paper
     @Environment(\.dynamicTypeSize) var type
-    @AppStorage("layout") var layout = LayoutStyle.cards
+    @AppStorage("layout") var defaultLayout = LayoutStyle.cards
+    @AppStorage private var contextLayout:String
+    @State private var savedView:OrganizationEntry?
+    @AppStorage private var contextOrder:String
+    let definition:OrganizationEntry?
+    private let scoped:Bool
     @AppStorage("galleryColumns") var columns = 3
-    @AppStorage("sort") var order = ShelfSort.recent
+    @AppStorage("sort") var defaultOrder = ShelfSort.recent
     @AppStorage("archiveSearch") var archiveSearch = false
     @AppStorage("cardLength") var length = 200
     @AppStorage("cardPictures") var pictures = 3
@@ -23,51 +56,50 @@ struct Shelf:View {
     @State private var semanticMatches:Set<UUID> = []
     @State private var searchStatus = ""
     @State private var confirmPurge:Clip?
-    @SceneStorage("shelfPosition") var position:String?
+    @SceneStorage private var position:String?
     let group:Grouping?
+    static func scope(_ area:Area,_ group:Grouping?,_ definition:OrganizationEntry?) -> String {
+        if let definition { return definition.id.uuidString }
+        if let group, let data = try? JSONEncoder().encode(group) { return data.base64EncodedString() }
+        return area.rawValue
+    }
+    init(group:Grouping?,area:Area,definition:OrganizationEntry?) {
+        self.group = group
+        self.definition = definition
+        scoped = area != .favorites || group != nil || definition != nil
+        let key = Self.scope(area,group,definition)
+        _position = SceneStorage("shelfPosition." + key)
+        _contextOrder = AppStorage(wrappedValue:"","sort.context." + key)
+        _contextLayout = AppStorage(wrappedValue:"","layout.context." + key)
+    }
+    private var layout:Binding<LayoutStyle> {
+        Binding(get:{ scoped ? LayoutStyle(rawValue:contextLayout) ?? defaultLayout : defaultLayout },
+                set:{ choice in if scoped { contextLayout = choice.rawValue } else { defaultLayout = choice } })
+    }
+    private var order:Binding<ShelfSort> {
+        Binding(get:{ scoped ? ShelfSort(rawValue:contextOrder) ?? definition?.order ?? defaultOrder : defaultOrder },
+                set:{ value in if scoped { contextOrder = value.rawValue } else { defaultOrder = value } })
+    }
     private var searching:Bool { store.area == .search }
     private var mode:LayoutStyle {
         if type.isAccessibilitySize { return .list }
-        return group == .images ? .grid : layout
+        return group == .images ? .grid : layout.wrappedValue
+    }
+    private func matchingRows(_ query:String) -> [Clip] {
+        if var view = definition {
+            view.order = order.wrappedValue
+            return view.items(in:store.clips).filter { clip in filters.allSatisfy { $0.includes(clip) } }
+        }
+        let extras = store.index.matches(query).union(semanticMatches)
+        return Clip.catalog(store.clips,folder:group,filters:Array(filters),search:query,
+                            archived:searching && archiveSearch,extra:extras,order:order.wrappedValue)
     }
     var body:some View {
         let query = searching ? store.query : ""
-        let extras = store.index.matches(query).union(semanticMatches)
-        let rows = Clip.catalog(store.clips,folder:group,filters:Array(filters),search:query,
-                                archived:searching && archiveSearch,extra:extras,order:order)
+        let rows = matchingRows(query)
         let selection = rows.filter { store.selectedItems.contains($0.item) }
         ScrollViewReader { scroll in
-            ScrollView(mode == .covers ? .horizontal : .vertical) {
-                if mode == .covers {
-                    LazyHStack(spacing:14) {
-                        ForEach(rows) { c in
-                            card(c,rows).containerRelativeFrame(.horizontal) { width,_ in min(440,width * 0.84) }
-                        }
-                    }.scrollTargetLayout().padding(16)
-                } else {
-                    LazyVStack(alignment:.leading,spacing:14) {
-                        if !filters.isEmpty {
-                            Button("清除筛选 · " + filters.map(\.title).sorted().joined(separator:"、"),systemImage:"xmark.circle") { filters = [] }
-                        }
-                        if searching && !searchStatus.isEmpty { Text(searchStatus).font(.footnote).foregroundStyle(.secondary) }
-                        if searching && !query.isEmpty { FeatureLinks(query:query) }
-                        contents(rows)
-                    }.padding(.horizontal,14).padding(.vertical,12)
-                }
-            }
-            .scrollTargetBehavior(.viewAligned)
-            .background(paper.ignoresSafeArea())
-            .overlay {
-                if rows.isEmpty && filters.isEmpty && query.isEmpty {
-                    ContentUnavailableView {
-                        Label(group?.title ?? "还没有收藏",systemImage:store.area.icon)
-                    } description: {
-                        Text(group == nil ? "从一个链接、一张照片或一句话开始。" : "这里暂时没有内容。")
-                    } actions: {
-                        if group == nil { Button("开始收录") { store.showInbox() }.buttonStyle(.borderedProminent) }
-                    }
-                }
-            }
+            collection(rows,query:query)
             .onAppear { if let position { scroll.scrollTo(position,anchor:.top) } }
             .onChange(of:store.selected) { _,key in
                 if let key { position = key.uuidString; scroll.scrollTo(key.uuidString) }
@@ -77,19 +109,8 @@ struct Shelf:View {
                 if store.selecting { actions(rows:rows,selected:selection).padding(10).flowGlass().padding(6) }
             }
             .modifier(FindBar(enabled:searching,text:$store.query))
-            .task(id:query + String(semantic)) {
-                semanticMatches = []
-                searchStatus = ""
-                if semantic && !query.isEmpty {
-                    do {
-                        try await Task.sleep(for:.milliseconds(350))
-                        let result = try await SearchIndex.similar(query,clips:store.items)
-                        try Task.checkCancellation()
-                        semanticMatches = result
-                        searchStatus = "包含 \(result.count) 条本机语义匹配"
-                    } catch { if !Task.isCancelled { searchStatus = error.localizedDescription } }
-                }
-            }
+            .task(id:query + String(semantic)) { await runSearch(query) }
+            .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization) }
             .toolbar {
                 ToolbarItemGroup(placement:.topBarTrailing) {
                     Button(store.selecting ? "完成" : "多选",systemImage:store.selecting ? "checkmark.circle.fill" : "checkmark.circle") {
@@ -117,8 +138,54 @@ struct Shelf:View {
             }
         }
     }
+    private func runSearch(_ query:String) async {
+        semanticMatches = []
+        searchStatus = ""
+        if semantic && !query.isEmpty {
+            do {
+                try await Task.sleep(for:.milliseconds(350))
+                let result = try await SearchIndex.similar(query,clips:store.items)
+                try Task.checkCancellation()
+                semanticMatches = result
+                searchStatus = "包含 \(result.count) 条本机语义匹配"
+            } catch { if !Task.isCancelled { searchStatus = error.localizedDescription } }
+        }
+    }
+    private func collection(_ rows:[Clip],query:String) -> some View {
+        ScrollView(mode == .covers ? .horizontal : .vertical) {
+            if mode == .covers {
+                LazyHStack(spacing:14) {
+                    ForEach(rows) { c in
+                        card(c,rows).containerRelativeFrame(.horizontal) { width,_ in min(440,width * 0.84) }
+                    }
+                }.scrollTargetLayout().padding(16)
+            } else {
+                LazyVStack(alignment:.leading,spacing:14) {
+                    if !filters.isEmpty {
+                        Button("清除筛选 · " + filters.map(\.title).sorted().joined(separator:"、"),systemImage:"xmark.circle") { filters = [] }
+                    }
+                    if searching && !searchStatus.isEmpty { Text(searchStatus).font(.footnote).foregroundStyle(.secondary) }
+                    if searching && !query.isEmpty { FeatureLinks(query:query) }
+                    contents(rows)
+                }.scrollTargetLayout().padding(.horizontal,14).padding(.vertical,12)
+            }
+        }
+        .scrollPosition(id:$position,anchor:mode == .covers ? .center : .top)
+        .background(paper.ignoresSafeArea())
+        .overlay {
+            if rows.isEmpty && filters.isEmpty && query.isEmpty {
+                ContentUnavailableView {
+                    Label(definition?.name ?? group?.title ?? "还没有收藏",systemImage:store.area.icon)
+                } description: {
+                    Text(group == nil && definition == nil ? "从一个链接、一张照片或一句话开始。" : "这里暂时没有符合条件的收藏。")
+                } actions: {
+                    if group == nil && definition == nil { Button("开始收录") { store.showInbox() }.buttonStyle(.borderedProminent) }
+                }
+            }
+        }
+    }
     @ViewBuilder private func contents(_ rows:[Clip]) -> some View {
-        if rows.isEmpty && (!store.query.isEmpty || !filters.isEmpty) {
+        if rows.isEmpty && ((searching && !store.query.isEmpty) || !filters.isEmpty) {
             Text("没有匹配的收藏").foregroundStyle(.secondary)
         }
         switch mode {
@@ -253,12 +320,12 @@ struct Shelf:View {
     private var filterMenu:some View {
         Menu("视图与筛选",systemImage:"slider.horizontal.3") {
             if group != .images {
-                Picker("布局",selection:$layout) {
+                Picker("布局",selection:layout) {
                     ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
             }
             if mode != .timeline {
-                Picker("排序",selection:$order) {
+                Picker("排序",selection:order) {
                     ForEach(ShelfSort.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
             }
@@ -267,6 +334,18 @@ struct Shelf:View {
                 ForEach(ShelfGroup.make(store.items)) { section in
                     Menu(section.name) { ForEach(section.groups,id:\.self) { choice($0) } }
                 }
+            }
+            if scoped && !contextLayout.isEmpty {
+                Button("恢复全局布局") { contextLayout = "" }
+            }
+            if scoped && !contextOrder.isEmpty {
+                Button(definition == nil ? "恢复全局排序" : "恢复分类默认排序") { contextOrder = "" }
+            }
+            if group == nil && definition == nil {
+                Button("保存为智能筛选",systemImage:"bookmark") {
+                    savedView = OrganizationEntry(.smart,conditions:filters,query:searching ? store.query : "",
+                                                  includeArchived:searching && archiveSearch,order:order.wrappedValue)
+                }.disabled(store.organizationError != nil)
             }
             Button("清除筛选") { filters = [] }
         }

@@ -3,13 +3,13 @@ import AppIntents
 
 enum LaunchArea:String,AppEnum {
     case capture, search
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name:"摘存页面")
-    static var caseDisplayRepresentations:[LaunchArea:DisplayRepresentation] = [
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name:"摘存页面")
+    static let caseDisplayRepresentations:[LaunchArea:DisplayRepresentation] = [
         .capture:DisplayRepresentation(title:"收录"), .search:DisplayRepresentation(title:"搜索")
     ]
 }
 struct OpenClipFlowArea:OpenIntent {
-    static var title:LocalizedStringResource = "打开摘存页面"
+    static let title:LocalizedStringResource = "打开摘存页面"
     @Parameter(title:"打开") var target:LaunchArea
     init() {}
     init(_ area:LaunchArea) { target = area }

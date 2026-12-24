@@ -39,10 +39,36 @@ struct Categories:View {
     var body:some View {
         let rows = Clip.catalog(store.clips)
         let sections = ShelfGroup.make(rows)
+        let definitions = store.organization.entries.filter { !$0.hidden && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
         ScrollView {
             LazyVStack(alignment:.leading,spacing:16) {
                 section("快捷筛选",icon:"line.3.horizontal.decrease.circle",groups:[.unread,.unsorted,.untagged,.failures,.hidden],rows:rows)
-                if rows.isEmpty {
+                if let error = store.organizationError {
+                    Text("分类定义读取失败 · " + error).foregroundStyle(.orange)
+                    Button("重试") { store.perform { try await store.refresh() } }
+                }
+                if !definitions.isEmpty {
+                    Text("我的分类").font(.headline)
+                    ForEach(definitions) { entry in
+                        Button {
+                            store.go(.favorites,definition:entry)
+                        } label: {
+                            HStack {
+                                Label(entry.name,systemImage:entry.kind.symbol).multilineTextAlignment(.leading)
+                                Spacer()
+                                Text(String(entry.items(in:store.clips).count)).foregroundStyle(.secondary)
+                                Image(systemName:"chevron.right").font(.caption)
+                            }.padding().background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(entry.name)
+                            .accessibilityValue(String(entry.items(in:store.clips).count))
+                            .dropDestination(for:String.self) { values,_ in
+                                guard let folder = entry.folder else { return false }
+                                return store.accept(values,group:folder)
+                            }
+                    }
+                }
+                if rows.isEmpty && definitions.isEmpty {
                     ContentUnavailableView("从收藏开始整理",systemImage:"folder.badge.plus",description:Text("在收藏上长按，选择整理来创建空间、文件夹和标签。"))
                 }
                 ForEach(sections) { item in
@@ -52,6 +78,9 @@ struct Categories:View {
         }.background(paper.ignoresSafeArea())
             .searchable(text:$query,prompt:"搜索文件夹、标签、平台与作者")
             .toolbar {
+                NavigationLink { OrganizationManager() } label: {
+                    Label("管理分类",systemImage:"folder.badge.gearshape")
+                }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
                 Menu("排序",systemImage:"arrow.up.arrow.down") {
                     Toggle("按收藏数排序",isOn:$byCount)
                     Picker("文件夹列数",selection:$count) {
@@ -141,7 +170,7 @@ struct OrganizeSheet:View {
                 }
                 Section("已有分类") {
                     Menu("选择文件夹") {
-                        ForEach(Set(store.items.map(\.personal.collection)).sorted(),id:\.self) { name in Button(name) { folder = name } }
+                        ForEach(Set(store.items.map(\.personal.collection) + store.organization.entries.compactMap { $0.folder?.title }).sorted(),id:\.self) { name in Button(name) { folder = name } }
                     }
                     ForEach(Set(store.items.flatMap(\.tagNames)).sorted(),id:\.self) { tag in
                         Button(tag,systemImage:"plus") { tags = merge(tags,tag) }

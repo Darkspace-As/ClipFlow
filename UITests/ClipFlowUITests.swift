@@ -34,4 +34,35 @@ final class ClipFlowUITests:XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertEqual(title.label,token)
     }
+
+    @MainActor func testEmptyFolderSurvivesRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        func tap(_ identifier:String) {
+            let control = app.descendants(matching:.any).matching(identifier:identifier).firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout:20),app.debugDescription)
+            control.tap()
+        }
+        let name = String(Int(Date().timeIntervalSince1970 * 1000))
+        app.launch()
+        tap("分类")
+        tap("organization.manage")
+        tap("organization.create.固定文件夹")
+        let field = app.textFields["organization.name"]
+        XCTAssertTrue(field.waitForExistence(timeout:10))
+        field.tap()
+        field.typeText(name)
+        tap("organization.save")
+        let closed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:field)
+        wait(for:[closed],timeout:10)
+        app.terminate()
+        app.launch()
+        tap("分类")
+        let folder = app.buttons[name]
+        XCTAssertTrue(folder.waitForExistence(timeout:20),app.debugDescription)
+        XCTAssertEqual(folder.value as? String,"0")
+        folder.tap()
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout:10))
+    }
 }

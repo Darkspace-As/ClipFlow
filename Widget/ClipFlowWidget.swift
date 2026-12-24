@@ -43,7 +43,7 @@ private struct CollectionWidget: Widget {
     }
 }
 
-private struct Entry: TimelineEntry {
+private struct ProjectionEntry: TimelineEntry {
     let kind: ClipWidgetKind
     let date: Date
     var cards: [WidgetProjection.Card] = []
@@ -55,6 +55,7 @@ private struct Entry: TimelineEntry {
 }
 
 private struct Provider: TimelineProvider {
+    typealias Entry = ProjectionEntry
     let kind: ClipWidgetKind
 
     func placeholder(in context: Context) -> Entry {
@@ -98,7 +99,7 @@ private struct Provider: TimelineProvider {
 private struct CollectionTile: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var scheme
-    let entry: Entry
+    let entry: ProjectionEntry
 
     private var accent: Color {
         switch entry.paper {
