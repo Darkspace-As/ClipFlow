@@ -9,6 +9,8 @@ struct Preview:View {
     let input:Input
     @State private var clip:Clip
     @State private var saving = false
+    @EnvironmentObject private var cloud:Cloud
+    @State private var upload = false
     init(input:Input,initial:Clip) { self.input = input; _clip = State(initialValue:initial) }
     var body:some View {
         Form {
@@ -17,6 +19,8 @@ struct Preview:View {
                 TextField("收藏夹",text:$clip.personal.collection)
                 TextField("标签，以逗号分隔",text:$clip.personal.tags)
                 Text(clip.summary)
+                Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
+                if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
                 if let url = clip.original.flatMap({ URL(string:$0) }) { Link("打开原文",destination:url) }
             }
@@ -43,7 +47,8 @@ struct Preview:View {
                     try await store.library.save(clip)
                     try await store.refresh()
                     dismiss()
-                    store.tab = 1
+                    store.tab = upload ? 2 : 1
+                    if upload { cloud.enqueue(clip,store:store) }
                 }
             } label: { Label("保存到本机",systemImage:"tray.and.arrow.down.fill").frame(maxWidth:.infinity) }
             .buttonStyle(.borderedProminent).controlSize(.large).padding()
@@ -64,6 +69,7 @@ struct Reader:View {
     @EnvironmentObject var store:Store
     @State private var clip:Clip
     @State private var share = false
+    @EnvironmentObject private var cloud:Cloud
     init(initial:Clip) { _clip = State(initialValue:initial) }
     var body:some View {
         List {
@@ -102,6 +108,7 @@ struct Reader:View {
             Menu("导出",systemImage:"square.and.arrow.up") {
                 Button("导出 Markdown 目录") { export(false) }
                 Button("导出 ZIP 归档") { export(true) }
+                Button("上传 115 归档") { cloud.enqueue(clip,store:store) }
             }
         }
         .sheet(isPresented:$share) { if let url = store.exportURL { Activity(url:url) } }

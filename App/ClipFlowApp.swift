@@ -6,8 +6,9 @@ import Intake
 
 @main struct ClipFlowApp: App {
     @StateObject private var store = Store()
+    @StateObject private var cloud = Cloud()
     var body: some Scene {
-        WindowGroup { Home().environmentObject(store) }
+        WindowGroup { Home().environmentObject(store).environmentObject(cloud) }
     }
 }
 
@@ -239,6 +240,7 @@ struct Jobs:View {
     @EnvironmentObject var store:Store
     var body:some View {
         List {
+            CloudTasks()
             Section("接收") {
                 ForEach(store.queue) { input in
                     VStack(alignment:.leading) {
@@ -267,6 +269,9 @@ struct Preferences:View {
                 }
                 Stepper("最多 \(store.options.limit) 条",value:$store.options.limit,in:1...500)
                 Text("网页仅处理本页可识别的评论。没有授权接口时不会翻页。").font(.footnote)
+            }
+            Section("115 网盘") {
+                NavigationLink("连接与归档目录") { CloudSettings() }
             }
             Section("隐私") {
                 Text("本机进行文字识别，不读取浏览器 Cookie。只保存用户导入的视频文件。")

@@ -1,0 +1,198 @@
+import SwiftUI
+import CoreImage.CIFilterBuiltins
+import Intake
+import ClipCore
+
+@MainActor final class Cloud:ObservableObject {
+    private let auth:OAuth115
+    let drive:Drive115
+    let box:Outbox
+    @Published var connected = false
+    @Published var jobs:[Job] = []
+    @Published var running:UUID?
+    @Published var qr:UIImage?
+    @Published var status = ""
+    @Published var directory:String {
+        didSet { UserDefaults.standard.set(directory,forKey:"drive.directory") }
+    }
+    private var transfer:Task<Void,Never>?
+    private var login:Task<Void,Never>?
+    init() {
+        let key = Bundle.main.object(forInfoDictionaryKey:"DriveAppID") as? String ?? ""
+        auth = OAuth115(appID:key)
+        drive = Drive115(auth:auth)
+        box = Outbox(root:URL.applicationSupportDirectory,drive:drive)
+        directory = UserDefaults.standard.string(forKey:"drive.directory") ?? "0"
+        Task { await refresh() }
+    }
+    func refresh() async {
+        do {
+            jobs = try await box.jobs()
+            connected = try await auth.connected()
+        } catch { status = "请解锁设备，检查本地空间或重新授权。" }
+    }
+    func authorize() {
+        login?.cancel()
+        status = "正在取得二维码"
+        login = Task {
+            do {
+                let challenge = try await auth.begin()
+                try Task.checkCancellation()
+                let filter = CIFilter.qrCodeGenerator()
+                filter.message = Data(challenge.qr.utf8)
+                guard let output = filter.outputImage?.transformed(by:.init(scaleX:8,y:8)),
+                      let cg = CIContext().createCGImage(output,from:output.extent) else { throw Problem("二维码生成失败，请重试。") }
+                qr = UIImage(cgImage:cg)
+                status = "请在 115 客户端扫码并确认"
+                try await auth.wait(challenge) { [weak self] in await self?.didScan() }
+                status = "已授权，请确认归档目录"
+                directory = "0"
+            } catch {
+                if !Task.isCancelled { status = (error as? Problem)?.message ?? "授权失败，请检查应用权限或重新授权。" }
+            }
+            if !Task.isCancelled { qr = nil; await refresh() }
+        }
+    }
+    private func didScan() { status = "已扫码，等待确认" }
+    func cancelLogin() { login?.cancel(); qr = nil; status = "已停止等待" }
+    func disconnect() {
+        cancelLogin()
+        pause()
+        Task {
+            do { try await auth.forget(); connected = false; directory = "0"; status = "已移除本机凭据" }
+            catch { status = "移除失败，请解锁设备后重试。" }
+        }
+    }
+    func enqueue(_ clip:Clip, store:Store) {
+        guard connected else { store.alert = "请先在设置中连接 115 并选择归档目录。"; return }
+        let target = directory
+        store.perform {
+            let url = try await store.library.export(clip,zipped:true)
+            defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
+            let job = try await self.box.enqueue(clip,archive:url,parent:target)
+            await self.refresh()
+            if self.running == nil { self.start(job,store:store) }
+            else { store.alert = "已加入 115 队列，可在任务页继续。" }
+        }
+    }
+    func pause() { transfer?.cancel() }
+    func start(_ job:Job,store:Store) {
+        guard running == nil else { return }
+        running = job.id
+        transfer = Task {
+            let monitor = Task {
+                while !Task.isCancelled {
+                    await refresh()
+                    try? await Task.sleep(for:.seconds(1))
+                }
+            }
+            defer { monitor.cancel(); running = nil }
+            do {
+                if job.state == .sent || job.state == .verified {
+                    let c = try await box.verify(job.id,into:store.library)
+                    try await store.refresh()
+                    store.alert = "取回并核验成功 · " + c.title
+                } else {
+                    try await box.run(job.id)
+                    store.alert = "已提交至 115，请在任务页取回验证。"
+                }
+            } catch {
+                if !Task.isCancelled { store.alert = (error as? Problem)?.message ?? "115 任务中断，请检查网络或重新授权后重试。" }
+            }
+            await refresh()
+        }
+    }
+}
+
+struct CloudSettings:View {
+    @EnvironmentObject private var cloud:Cloud
+    var body:some View {
+        Form {
+            Section("OAuth 2.0 · 115") {
+                if cloud.connected {
+                    NavigationLink("浏览网盘与选择目录") { Directories(id:"0",title:"115 网盘") }
+                    LabeledContent("归档目录 ID",value:cloud.directory)
+                    Button("移除本机授权",role:.destructive) { cloud.disconnect() }
+                } else {
+                    Button("开始扫码授权") { cloud.authorize() }
+                    if let qr = cloud.qr {
+                        Image(uiImage:qr).interpolation(.none).resizable().scaledToFit().padding()
+                            .background(.white).accessibilityLabel("115 授权二维码")
+                    }
+                    Button("取消等待") { cloud.cancelLogin() }
+                    Text("当前仅接入官方设备扫码流程。同一部 iPhone 上完成授权仍待实机验证。").font(.footnote)
+                }
+                if !cloud.status.isEmpty { Text(cloud.status) }
+            }
+            Section {
+                Text("仅主动选择上传的快照会发送到 115，包括附件、个人笔记及标签。移除本机凭据不会删除远端文件，请在 115 端管理授权。")
+            }
+        }.navigationTitle("115 网盘")
+        .onDisappear { if cloud.qr != nil { cloud.cancelLogin() } }
+    }
+}
+struct Directories:View {
+    let id:String
+    let title:String
+    @EnvironmentObject private var cloud:Cloud
+    @EnvironmentObject private var store:Store
+    @State private var name = ""
+    @State private var files:[Remote] = []
+    var body:some View {
+        List {
+            Section {
+                Button(cloud.directory == id ? "当前归档目录" : "设为归档目录") { cloud.directory = id }
+                TextField("新文件夹名称",text:$name)
+                Button("创建文件夹") {
+                    store.perform {
+                        _ = try await cloud.drive.create(name,in:id)
+                        name = ""
+                        try await reload()
+                    }
+                }.disabled(name.isEmpty)
+                if files.contains(where: { $0.name == "complete.json" }) {
+                    Button("取回并导入本机") {
+                        store.perform {
+                            _ = try await cloud.box.recover(folder:id,into:store.library)
+                            try await store.refresh()
+                            store.alert = "取回校验通过，已导入资料库。"
+                        }
+                    }
+                }
+            }
+            ForEach(files) { file in
+                if file.folder {
+                    NavigationLink { Directories(id:file.id,title:file.name) } label: { Label(file.name,systemImage:"folder") }
+                } else { Label(file.name,systemImage:"doc").foregroundStyle(.secondary) }
+            }
+        }.navigationTitle(title)
+        .task { store.perform { try await reload() } }
+        .refreshable { store.perform { try await reload() } }
+    }
+    private func reload() async throws { files = try await cloud.drive.list(id) }
+}
+struct CloudTasks:View {
+    @EnvironmentObject private var cloud:Cloud
+    @EnvironmentObject private var store:Store
+    var body:some View {
+        Section("115 单向归档") {
+            if cloud.jobs.isEmpty { Text("暂无网盘任务").foregroundStyle(.secondary) }
+            ForEach(cloud.jobs) { job in
+                VStack(alignment:.leading,spacing:7) {
+                    Text(job.title).font(.headline)
+                    Text(job.state.rawValue + " · \(job.count)/2 文件").font(.subheadline)
+                    if job.bytes > 0 { Text("已确认分片 \(job.bytes.formatted(.byteCount(style:.file)))").font(.caption) }
+                    if let problem = job.message { Text(problem).font(.caption).foregroundStyle(.orange) }
+                    if cloud.running == job.id {
+                        ProgressView()
+                        Button("暂停传输") { cloud.pause() }
+                    } else {
+                        Button(job.state == .sent || job.state == .verified ? "取回校验与导入" : "继续上传") {
+                            cloud.start(job,store:store)
+                        }.disabled(cloud.running != nil || !cloud.connected)
+                    }
+                }
+            }
+        }.task { await cloud.refresh() }
+    }
+}
