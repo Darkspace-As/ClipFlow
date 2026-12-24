@@ -93,6 +93,9 @@ public struct RenameRun: Codable, Identifiable {
     public fileprivate(set) var skipped = 0
     public fileprivate(set) var definitionsSkipped = false
     public var pending:Bool { phase == .applying || phase == .undoing }
+    // Persist one edit timestamp before the first write. After interruption a
+    // coincidentally matching manual destination is not proof that we moved it.
+    fileprivate var editTime: Date? = Date()
     fileprivate var appliedIDs = Set<UUID>()
     fileprivate var definitionsApplied = false
 }
@@ -122,6 +125,7 @@ extension Library {
         guard var run = try lastRename(),run.id == id else { throw Problem("改名记录已变化，请重新打开。") }
         if undo && run.phase == .applied {
             run.phase = .undoing
+            run.editTime = Date()
             try run.persist(to:renameFile)
         }
         return run.pending ? try performRename(run) : run
@@ -134,6 +138,10 @@ extension Library {
         let key:WritableKeyPath<Personal,String> = plan.kind == .folder ? \.collection : \.tags
         // Always recheck the one affected field on replay. Never restore a
         // whole Personal value from the preview, even after a power loss.
+        if run.editTime == nil {
+            run.editTime = Date()
+            try run.persist(to:renameFile)
+        }
         run.changed = 0
         run.skipped = 0
         for move in plan.moves where !undo || input.appliedIDs.contains(move.item) {
@@ -144,13 +152,14 @@ extension Library {
             let result = try updatePersonal(move.item) { p in
                 guard p.trashedAt == nil, p.hidden != true, p[keyPath:key] == old else { return }
                 p[keyPath:key] = new
-                p.editedAt = Date()
+                p.editedAt = run.editTime
             }
-            if result[keyPath:key] == new {
+            if result[keyPath:key] == new, result.editedAt == run.editTime {
                 run.appliedIDs.insert(move.item)
                 run.changed += 1
             } else { run.skipped += 1 }
         }
+        try Task.checkCancellation()
         if plan.definitions > 0 && (!undo || input.definitionsApplied) {
             var current = try organizationBook()
             let old = undo ? plan.after.entries : plan.before.entries

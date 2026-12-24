@@ -685,6 +685,9 @@ extension Library {
         guard enabled else { return ICloudReport() }
         try Task.checkCancellation()
         try authorize()
+        guard try lastRename()?.pending != true else {
+            throw Problem("分类批量改名尚未完成。请先到分类中继续改名或恢复，再同步。")
+        }
         var existing = try entries()
         let ledger = inbox.root.at(".ClipFlowSync").at(hash(Data(scope.utf8)))
         let exchange = try Exchange(container:container,local:ledger,system:system,authorize:authorize)

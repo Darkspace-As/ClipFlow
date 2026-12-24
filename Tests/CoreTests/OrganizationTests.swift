@@ -69,6 +69,38 @@ final class OrganizationTests:XCTestCase {
         XCTAssertEqual(book.entries,[rule])
     }
 
+    func testInterruptedRenameDoesNotClaimManualDestinationOrPublishPartialState() async throws {
+        let inbox = Inbox(root:base)
+        let library = Library(inbox:inbox)
+        try inbox.enqueue("临时条目")
+        let draft = try await library.prepare(inbox.list()[0])
+        let saved = try await library.save(draft)
+        try await library.updatePersonal(saved.item) { $0.collection = "原位置" }
+        let plan = try await library.previewRename(.folder,from:"原位置",to:"新位置")
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await library.applyRename(plan)
+        }
+        do { _ = try await task.value; XCTFail("应在持久化计划后停止") } catch is CancellationError {}
+        let reopened = Library(inbox:inbox)
+        let last = try await reopened.lastRename()
+        let pending = try XCTUnwrap(last)
+        XCTAssertTrue(pending.pending)
+        let cloud = base.appendingPathComponent("test-drive")
+        do {
+            _ = try await reopened.exchangeFiles(in:cloud,scope:"account",enabled:true,webImages:false,definitions:true)
+            XCTFail("未完成的改名不可同步")
+        } catch let error as Problem { XCTAssertTrue(error.message.contains("改名")) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:cloud.path))
+        try await reopened.updatePersonal(saved.item) { $0.collection = "新位置" }
+        let completed = try await reopened.resumeRename(pending.id)
+        XCTAssertEqual(completed.skipped,1)
+        let undone = try await reopened.resumeRename(pending.id,undo:true)
+        XCTAssertEqual(undone.changed,0)
+        let clips = try await reopened.entries()
+        XCTAssertEqual(clips.first?.personal.collection,"新位置")
+    }
+
     func testRenameSubtreeIncludesArchivedAndRestoresOnlyUnchangedFields() async throws {
         let inbox = Inbox(root:base)
         let library = Library(inbox:inbox)

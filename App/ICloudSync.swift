@@ -72,7 +72,8 @@ private enum SyncPreference {
 
     func run(_ store: Store, consent: String, images: Bool, resolution: ICloudResolution? = nil,
              definitionChoice:ICloudDefinitionChoice? = nil, evict: Bool = false) {
-        guard job == nil, SyncPreference.configured, !consent.isEmpty else { return }
+        guard job == nil, SyncPreference.configured, !consent.isEmpty,
+              UserDefaults.standard.string(forKey:SyncPreference.account) == consent else { return }
         debounce?.cancel()
         message = evict ? "正在核对可释放的副本…" : "正在检查 iCloud 中的版本…"
         job = Task { @MainActor in
@@ -85,9 +86,13 @@ private enum SyncPreference {
                     return
                 }
                 let before = revision(store.clips)
-                let definitions = UserDefaults.standard.string(forKey:SyncPreference.definitions) == consent
+                let defaults = UserDefaults.standard
+                guard defaults.string(forKey:SyncPreference.account) == consent else { return }
+                let definitions = defaults.string(forKey:SyncPreference.definitions) == consent
+                // A delayed notification can outlive a change to either switch.
+                let includeImages = images && defaults.bool(forKey:SyncPreference.images)
                 let result = try await store.library.syncICloud(container:SyncPreference.container,consent:consent,
-                                                                webImages:images,decision:resolution,
+                                                                webImages:includeImages,decision:resolution,
                                                                 definitions:definitions,definitionChoice:definitionChoice)
                 try Task.checkCancellation()
                 report = result
@@ -104,6 +109,8 @@ private enum SyncPreference {
             } catch let error as ICloudAccountUnavailable {
                 stop()
                 UserDefaults.standard.set("",forKey:SyncPreference.account)
+                UserDefaults.standard.set("",forKey:SyncPreference.definitions)
+                UserDefaults.standard.set(false,forKey:SyncPreference.images)
                 message = error.localizedDescription
             } catch {
                 message = "操作中断，可重试。\(error.localizedDescription)"
@@ -174,6 +181,7 @@ private enum SyncPreference {
                 if !consent.isEmpty {
                     consent = ""
                     definitionConsent = ""
+                    images = false
                     SyncSession.shared.stop()
                 }
             }
