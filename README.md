@@ -1,2 +1,64 @@
-# ClipFlow
-摘存 ClipFlow 是一款面向 iPhone 和 iPad 的内容剪藏工具。通过分享、链接、网页和文件导入，将文章、社交帖子、图片及视频资料，连同来源、作者、发布时间和可取得的评论，整理成可阅读、可搜索的 Markdown 归档，并支持保存到 115 网盘。
+# 摘存 · ClipFlow
+
+面向 iPhone 和 iPad 的原生内容剪藏工具。把分享、网页、选中文字、截图和文件整理为可搜索的本机资料与可带走的 Markdown 归档。
+
+**当前为开发版，最低 iOS / iPadOS 17。** 已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
+
+## 启动
+
+直接打开已提交的 `ClipFlow.xcodeproj`，选择共享 scheme **ClipFlow** 和 iPhone 或 iPad 模拟器。无需额外工程生成工具。需要支持 Swift 6.0 的 Xcode 和 iOS SDK。仓库 CI 实测使用 Xcode 26.6。SDK 与编译器支持时，iOS 26 的保存按钮使用原生玻璃效果，减少透明度和旧系统使用标准按钮。
+
+第一次构建需要访问 Swift Package 依赖。以下命令在 macOS 仓库根目录执行。
+
+```sh
+git switch codex/clipflow-ios-foundation
+xcodebuild -list -project ClipFlow.xcodeproj
+xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  -configuration Debug -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+swift test
+```
+
+### 签名与共享
+
+在 Apple 开发者账户为主应用、其 .Share 扩展和同一个 App Group 配置能力。复制下列格式到本地忽略的 `Config/Local.xcconfig` 并替换示例值。两个目标继承项目配置，检查 Signing & Capabilities。仓库默认标识仅用于开发。未指定团队或 115 凭据。
+
+```xcconfig
+BASE_BUNDLE_ID = org.example.clipflow
+CLIP_GROUP = group.$(BASE_BUNDLE_ID)
+DEVELOPMENT_TEAM =
+DRIVE_APP_ID =
+```
+
+- 真机将 BASE_BUNDLE_ID 换成注册的标识，DEVELOPMENT_TEAM 填入开发团队 ID。扩展自动追加 `.Share`。CLIP_GROUP 需与已注册的组完全一致。
+- 共享空间不可用时主应用会提示仅本机运行，仍可测试粘贴、文件及恢复。分享与快捷指令需要正确配置共享空间。修改标识前先导出已有资料。
+- 115 需要[正式接入条件](docs/STORAGE_115.md)。应用不需要 AppSecret 或 Python。不要把账号、令牌或签名文件放进仓库。
+
+## 第一次剪藏
+
+1. 从分享面板选择「摘存」，或在收件箱粘贴 [W3C 测试文章](https://www.w3.org/Provider/Style/URI.html)。Safari 可同时提供当前页面和选中文字。普通分享链接不会携带登录状态。主应用支持一次加入多条链接。快捷指令可搜索「将链接或文字加入摘存」。
+2. 打开摘存等待提取。设置可切换图片和评论模式。文件入口可选多图、截图、TXT、Markdown、HTML、PDF、本机视频和字幕。原始图片保留，识别结果可编辑。只导入有权保存的材料。
+3. 点入预览，核对缺失、标题、收藏夹、标签和用户补充，再保存到本机。断网重启后到资料库查找。重新采集会另存快照。
+4. 阅读页右上角可以导出 Markdown 目录或 ZIP。通过「从文件导入」选择原目录或原 ZIP 恢复。ZIP 更适合跨设备传输。
+5. 配置 115 后在设置中扫码并选定目录。在预览时勾选上传或从阅读页排队。任务页可暂停、重试与取回核验。上传会包含笔记、标签、来源参数及实际附件，请先确认范围。
+
+## 验证与开发
+
+在 macOS 或带 Swift 6.1 和 zlib 开发文件的 Linux 运行 `swift test`。实际网络测试单独启用，不将文章内容提交到仓库。
+
+```sh
+CLIPFLOW_LIVE=1 swift test
+# Linux Swift 6.1 的跨进程重启验证
+bash docs/verification/restart.sh
+```
+
+|文档|内容|
+|---|---|
+|[产品范围](docs/PRD.md)|优先级和交付标准|
+|[工程结构](docs/ARCHITECTURE.md)|数据目录、隐私与依赖版本|
+|[适配能力](docs/CAPABILITIES.md)|逐来源样本、日期和实际限制|
+|[归档格式](docs/ARCHIVE_FORMAT.md)|清单、附件与导入边界|
+|[115](docs/STORAGE_115.md)|授权、传输与验收条件|
+|[验收记录](docs/ACCEPTANCE.md)|已运行的检查和待测风险|
+|[接手说明](docs/HANDOFF.md)|分支、阻塞与下一步|
+|[第三方许可](THIRD_PARTY_NOTICES.md)|随 Apple 应用使用的 Swift Package 许可|

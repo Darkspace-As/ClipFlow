@@ -1,0 +1,31 @@
+# 验收记录 · 2026-12-24
+
+## 已执行
+
+|环境|检查与结果|证据与边界|
+|---|---|---|
+|Windows / GitHub|正式仓库仅有 main 的 2c34f49 和 README，无 AGENTS.md。克隆后从该分支建立开发分支，未重置历史|git ls-remote、git status、GitHub 仓库信息交叉核对|
+|WSL Ubuntu 24.04 / Swift 6.1.2|在 d905f2d 执行 CLIPFLOW_LIVE=1 swift test，14 项通过，零失败|5 个管线测试、5 个模拟 115 测试、4 个来源测试。默认运行跳过真实网络用例|
+|真实外网 / Linux Swift|W3C 文章解析出 17,746 个字符，两个图片引用取得一个 GIF。另一个指向 SVG，当前不保存该类型|[原始页面](https://www.w3.org/Provider/Style/URI.html)。未要求文章含原评论，未标记全量图片|
+|跨进程 / Linux Swift|六个不同 PID 分别接收、预览、保存、导出 ZIP、全新资料区恢复、重开。最后检索到 URIs、校验清单并读回在导出前加入的个人笔记|[探针源码](verification/Restart.swift)，运行 bash docs/verification/restart.sh，含真实外网请求|
+|写入中断 / Linux|给独立保存子进程设置 8 KiB 文件上限，写 metadata.json 失败。探针进程因未捕获错误退出，收件记录保留，正式快照数为 0。解除限制后用新进程重试，导出、恢复和重开均成功|模拟写入上限和进程终止，不是 iPhone 真实磁盘耗尽。App 通过 Store.perform 捕获错误|
+|图片 / 测试素材|同名 PNG 两次输入，提交前删除临时源，提交前其他读取者看不到任务，提交后按序恢复。目录与 ZIP 都可从空库导入|合成 PNG 和注入的识别函数。无用户图片，未验收 Vision 的实际识别质量|
+|DOM / 归档|DOM 表格、代码、引用、列表、未知发布时间、父子关系、评论预算和游标重复、跨平台同名、资源失效、失败更新保留笔记及原件、清单篡改和路径越界均有通过的测试|[核心测试](../Tests/CoreTests)。社交公开样本仅证明[具体观察](CAPABILITIES.md)|
+|Windows Chrome headless|[合成页面](verification/preprocess.html)得到 PASS。验选区、元数据、图片、评论父项及表单、脚本、事件、隐藏项过滤|仅测试系统预处理脚本逻辑。未在 Safari 或分享面板真机执行|
+|115 模拟传输|验证二维码请求参数与 verifier 绑定、25 个并发调用只刷新一次、终态错误停刷、小文件 PUT、9 MiB 分片断网、保留已确认 ETag、远端冲突与完成标记顺序、取回并在独立库重开|[DriveTests](../Tests/CoreTests/DriveTests.swift) 注入内存凭据、脚本 HTTP 或文件存储模拟服务。无真实 115 请求或真实 OSS 回调|
+|GitHub Actions macOS|[4d35d4a 构建步骤](https://github.com/Darkspace-As/ClipFlow/actions/runs/51583658613)使用 Xcode 26.6 为 iOS Simulator 构建 App 与嵌入的扩展，通过脚本资源检查。iPhone 17 Pro 模拟器完成安装、启动、终止|该次运行后续 Swift 测试失败。没有通过 UI 自动化或签名验收|
+
+## 已发现的问题
+
+- [首次有效编译](https://github.com/Darkspace-As/ClipFlow/actions/runs/51583390508)暴露多个变量共用一个 SwiftUI State 包装器，修正后通过编译。
+- 4d35d4a 的 macOS 分片测试中，同一 URL 小文件改写为 9 MiB 后未进入分片路径。d905f2d 改为按路径重新读取文件属性，并加上字节数断言，保留原中断与重试检查。
+- Windows 没有本机 Xcode。SwiftPM 在 Linux 提示 ZIPFoundation 的 Apple 隐私资源未处理，Linux 构建与测试可完成。Apple 资源与发布合规需在发行前另查。
+- 普通网页按语义节点转换，复杂布局、懒加载、字符编码和登录墙可能造成缺失。目录导入对多余文件严格拒绝。图集顺序取决于提供方交付的附件顺序。
+
+## 仍需验收
+
+1. 用真实开发团队签名，检查应用、扩展都能看到同一个 App Group。在保存前、接收后强退扩展，模拟低空间、大图和附件临时失效。确认提示与磁盘状态一致。
+2. iPhone 和 iPad 上从 Safari 分享已加载的正文、选区及评论。用照片、截图和多图检验 EXIF 方向、实际 Vision 中英文识别、用户校订、全屏图集、本地视频、文件选择器和导出。关闭网络后重启，检查资料库、笔记及历史版本。
+3. 按 [115 验收](STORAGE_115.md)记录同机扫码、授权撤销、Keychain 锁定与轮换、真实目录与回调、分片会话过期、断点续传和全新资料区取回。不可用模拟结果勾销。
+4. 按平台补有效且获准的真实样本，核对短链、成功页与失败页、授权范围、真实评论/回复及总数。未验证官方社交 API、真实评论翻页、数据保留与删除规则。
+5. 深浅色、VoiceOver、动态字体、减少透明度、分屏、快捷指令、后台挂起、大库与超限 ZIP 仍需设备测试。
