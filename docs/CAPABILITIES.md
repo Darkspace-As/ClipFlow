@@ -1,6 +1,6 @@
 # 采集能力与样本
 
-核对日期 2026-12-24。网页适配器 dom/1.1，本机输入 local/1。本文把实际 HTTP 观测、输入结构测试和平台授权分开。已验证只指列明的测试条件。页面缺失、访问控制与权限未开通不推断为平台整体不可用。
+核对日期 2026-12-24。网页适配器 dom/1.2，本机输入 local/1。本文把实际 HTTP 观测、输入结构测试和平台授权分开。已验证只指列明的测试条件。页面缺失、访问控制与权限未开通不推断为平台整体不可用。
 
 |来源|正文与元数据|图片与视频|评论、回复和分页|样本或限制|
 |---|---|---|---|---|
@@ -9,11 +9,15 @@
 |酷安|feed ID、feed-detail、feed-message 或结构化数据|输入页图片或封面，视频仅链接|reply-item 等带标识节点，分页未支持|[公开分享样本](https://www.coolapk.com/feed/75305814?s=YjJkYjhjYWUyYmY2ZTUwZzZiMGZhNDE4ega1673)普通请求 403，在线未通过。Schema.org 用例为合成输入|
 |小黑盒|分享详情路径或 link_id，文章和帖子节点|输入页图片或封面|仅通用标识节点，无线上分页|[样本](https://api.xiaoheihe.cn/maxnews/app/share/detail/2587132)返回维护提示，暂时失效|
 |抖音|video/note ID 和已加载说明节点|可见图集、封面或视频链接|部分 DOM 规则，回复与分页未实测|[样本](https://www.douyin.com/video/7718001160468619766)仅脚本，未取得正文|
-|YouTube|watch、youtu.be、shorts、embed 标识，说明与元数据按输入可用性|缩略图、用户提供字幕或本地文件|官方接口需项目与额度，本版未接|[样本](https://www.youtube.com/watch?v=jNQXAC9IVRw)外网 HTML 探测超时。只验证链接解析|
+|YouTube|watch、youtu.be、shorts、embed 标识，说明与元数据按输入可用性|缩略图、用户提供字幕或本地文件|官方接口需项目与额度，本版未接|[样本](https://www.youtube.com/watch?v=jNQXAC9IVRw)首次短超时探测未完成，实际 Swift 请求取得 160 字符描述、作者、时间字段和两个图片引用，未确认完整正文|
 |X/Twitter|status ID 和已加载的 tweet 节点|可见图片，视频仅链接|会话搜索需权限，未接|[样本](https://x.com/jack/status/20)在公开 HTML 中只见错误壳|
-|Instagram/Reels|p、reel、tv 路径和可见 article|输入页图片或封面|专业账号接口需授权，未接|仅合成路径与通用能力，未实测|
-|Facebook|posts、videos、reel 中的数字 ID 和已加载的消息|输入页图片或封面|Page 接口需授权，未接|仅合成路径与通用能力，未实测|
+|Instagram/Reels|p、reel、tv 路径、独立 article 或经元数据匹配的说明|输入页图片或封面|专业账号接口需授权，未接|[Instagram 帖子](https://www.instagram.com/p/DeJ28eTxo4s/)取得 1,568 字符说明、作者、时间与两个图片引用。显示 1,115 条评论，实际取得 0 条。Reels 未实测|
+|Facebook|posts、videos、reel 中的数字 ID 和已加载的消息|输入页图片或封面|Page 接口需授权，未接|[Facebook 帖子](https://www.facebook.com/NASA/posts/1637283811100322)取得 179 字符描述、页面作者及两个图片引用，时间留空|
 |用户文件|文本、Markdown、HTML、截图、PDF、字幕与本地视频|原件和顺序保留。Vision 识别待真机|支持归档原评论关系恢复|两份同名测试 PNG 验证临时原件失效后仍可导出和重新打开。没有用户图片样本|
+
+八条社交样本经 [Swift 探针](verification/SamplePages.swift)请求并保存，全部核对原始 URL。关闭图片下载时仅统计引用，含图标和封面，不能推断原图数量。评论测试只请求当前页面有明确标识的节点。小红书、小黑盒、抖音和 X 返回失败，酷安正文未取得，另外三条均标为部分取得。页面随地区、登录与时间变化，此处只记录当次观测。
+
+Instagram 样本的 main 中有 14 个时间节点。旧规则会提取 23,950 字符及 24 个图片引用。现已移除社交页面全局 main 兜底，匹配帖子说明所在的单一时间容器。视频上传时间与发布时间独立保存，缩略图与视频链接分别建模。
 
 小红书和抖音短链接只走常规 HTTPS 跳转，测试覆盖混合文本拆分，尚无真实短链成功样本。以上社交网络均未达到平台级已验证。无登录 Cookie、私有接口或签名绕过。静态页面以外优先用 Safari 当前可用内容。截图 OCR 单独标注。远程视频不会作为已下载附件。正文、图片、视频与评论各有结果。
 
