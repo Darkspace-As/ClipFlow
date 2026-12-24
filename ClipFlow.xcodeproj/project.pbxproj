@@ -11,6 +11,8 @@
     CCCCCCCCCCCCCCCCCCCCCCC5 /* Share/ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Share/ShareViewController.swift"; sourceTree = "<group>"; };
     CCCCCCCCCCCCCCCCCCCCCCC6 /* Build CCCCCCCCCCCCCCCCCCCCCCC5 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC5;  };
     CCCCCCCCCCCCCCCCCCCCCCC7 /* Share/Preprocess.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "Share/Preprocess.js"; sourceTree = "<group>"; };
+    59920F67E78A49038A314743 /* Notices */ = {isa = PBXFileReference; lastKnownFileType = text; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
+    DA25E5361482468D9F2F6B9C /* Notices in app */ = {isa = PBXBuildFile; fileRef = 59920F67E78A49038A314743; };
     F19F9632BBFD4E129B530355 /* Preprocess.js in app */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC7; };
     CCCCCCCCCCCCCCCCCCCCCCC8 /* Build CCCCCCCCCCCCCCCCCCCCCCC7 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC7;  };
     CCCCCCCCCCCCCCCCCCCCCCC9 /* ClipFlowShare Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCCC6); runOnlyForDeploymentPostprocessing = 0;  };
@@ -35,7 +37,7 @@
     CCCCCCCCCCCCCCCCCCCCCC1C /* ClipFlow Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC15, CCCCCCCCCCCCCCCCCCCCCC17, CCCCCCCCCCCCCCCCCCCCCC19); runOnlyForDeploymentPostprocessing = 0;  };
     CCCCCCCCCCCCCCCCCCCCCC1D /* Build CCCCCCCCCCCCCCCCCCCCCC13 */ = {isa = PBXBuildFile; productRef = CCCCCCCCCCCCCCCCCCCCCC13;  };
     CCCCCCCCCCCCCCCCCCCCCC1E /* ClipFlow Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1D); runOnlyForDeploymentPostprocessing = 0;  };
-    CCCCCCCCCCCCCCCCCCCCCC1F /* ClipFlow Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1B, F19F9632BBFD4E129B530355); runOnlyForDeploymentPostprocessing = 0;  };
+    CCCCCCCCCCCCCCCCCCCCCC1F /* ClipFlow Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1B, F19F9632BBFD4E129B530355, DA25E5361482468D9F2F6B9C); runOnlyForDeploymentPostprocessing = 0;  };
     CCCCCCCCCCCCCCCCCCCCCC21 /* Share Proxy */ = {isa = PBXContainerItemProxy; containerPortal = CCCCCCCCCCCCCCCCCCCCCC20; proxyType = 1; remoteGlobalIDString = CCCCCCCCCCCCCCCCCCCCCC11; remoteInfo = ClipFlowShare; };
     CCCCCCCCCCCCCCCCCCCCCC22 /* Share Dependency */ = {isa = PBXTargetDependency; target = CCCCCCCCCCCCCCCCCCCCCC11; targetProxy = CCCCCCCCCCCCCCCCCCCCCC21; };
     CCCCCCCCCCCCCCCCCCCCCC23 /* Build CCCCCCCCCCCCCCCCCCCCCCC3 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC3; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -47,7 +49,7 @@
     CCCCCCCCCCCCCCCCCCCCCC29 /* ClipFlow */ = {isa = PBXNativeTarget; buildConfigurationList = CCCCCCCCCCCCCCCCCCCCCC28; buildPhases = (CCCCCCCCCCCCCCCCCCCCCC1C, CCCCCCCCCCCCCCCCCCCCCC1E, CCCCCCCCCCCCCCCCCCCCCC1F, CCCCCCCCCCCCCCCCCCCCCC24); buildRules = (); dependencies = (CCCCCCCCCCCCCCCCCCCCCC22); name = ClipFlow; packageProductDependencies = (CCCCCCCCCCCCCCCCCCCCCC13); productName = ClipFlow; productReference = CCCCCCCCCCCCCCCCCCCCCC12; productType = "com.apple.product-type.application"; };
     CCCCCCCCCCCCCCCCCCCCCC2A /* Config/ClipFlow.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Config/ClipFlow.entitlements"; sourceTree = "<group>"; };
     CCCCCCCCCCCCCCCCCCCCCC2B /* Products */ = {isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAA02, CCCCCCCCCCCCCCCCCCCCCCC3, CCCCCCCCCCCCCCCCCCCCCC12); name = Products; sourceTree = "<group>"; };
-    CCCCCCCCCCCCCCCCCCCCCC2C /* Root */ = {isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAA01, CCCCCCCCCCCCCCCCCCCCCCC1, CCCCCCCCCCCCCCCCCCCCCCC5, CCCCCCCCCCCCCCCCCCCCCCC7, CCCCCCCCCCCCCCCCCCCCCCCD, CCCCCCCCCCCCCCCCCCCCCC14, CCCCCCCCCCCCCCCCCCCCCC16, CCCCCCCCCCCCCCCCCCCCCC18, CCCCCCCCCCCCCCCCCCCCCC1A, CCCCCCCCCCCCCCCCCCCCCC25, CCCCCCCCCCCCCCCCCCCCCC2A, CCCCCCCCCCCCCCCCCCCCCC2B); sourceTree = "<group>"; };
+    CCCCCCCCCCCCCCCCCCCCCC2C /* Root */ = {isa = PBXGroup; children = (59920F67E78A49038A314743, AAAAAAAAAAAAAAAAAAAAAA01, CCCCCCCCCCCCCCCCCCCCCCC1, CCCCCCCCCCCCCCCCCCCCCCC5, CCCCCCCCCCCCCCCCCCCCCCC7, CCCCCCCCCCCCCCCCCCCCCCCD, CCCCCCCCCCCCCCCCCCCCCC14, CCCCCCCCCCCCCCCCCCCCCC16, CCCCCCCCCCCCCCCCCCCCCC18, CCCCCCCCCCCCCCCCCCCCCC1A, CCCCCCCCCCCCCCCCCCCCCC25, CCCCCCCCCCCCCCCCCCCCCC2A, CCCCCCCCCCCCCCCCCCCCCC2B); sourceTree = "<group>"; };
     CCCCCCCCCCCCCCCCCCCCCC2D /* WorkspaceDebug */ = {isa = XCBuildConfiguration; baseConfigurationReference = CCCCCCCCCCCCCCCCCCCCCCC1; buildSettings = {  SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ENABLE_TESTABILITY = YES; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
     CCCCCCCCCCCCCCCCCCCCCC2E /* WorkspaceRelease */ = {isa = XCBuildConfiguration; baseConfigurationReference = CCCCCCCCCCCCCCCCCCCCCCC1; buildSettings = {  }; name = Release; };
     CCCCCCCCCCCCCCCCCCCCCC2F /* Workspace configurations */ = {isa = XCConfigurationList; buildConfigurations = (CCCCCCCCCCCCCCCCCCCCCC2D, CCCCCCCCCCCCCCCCCCCCCC2E); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

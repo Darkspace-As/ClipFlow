@@ -297,6 +297,7 @@ struct Jobs:View {
     }
 }
 struct Preferences:View {
+    @EnvironmentObject private var cloud:Cloud
     @EnvironmentObject var store:Store
     var body:some View {
         Form {
@@ -312,7 +313,7 @@ struct Preferences:View {
                 }
             }
             Section("115 网盘") {
-                NavigationLink("连接与归档目录") { CloudSettings() }
+                NavigationLink(cloud.configured ? "连接与归档目录" : "115 待配置") { CloudSettings() }
             }
             Section("隐私") {
                 Text("本机进行文字识别，不读取浏览器 Cookie。只保存用户导入的视频文件。")

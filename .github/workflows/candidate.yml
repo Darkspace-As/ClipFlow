@@ -1,0 +1,55 @@
+name: ClipFlow device candidate
+on:
+  push:
+    branches: [codex/clipflow-ios-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/codex/clipflow-ios-foundation' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Release for physical iPhones and iPads and verify the unsigned IPA
+        run: bash Scripts/build-candidate.sh
+      - name: Upload complete verification kit
+        id: kit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ClipFlow-device-${{ github.run_number }}-${{ github.run_attempt }}
+          path: DerivedData/Candidate/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Upload standalone IPA
+        id: ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: DerivedData/Candidate/ClipFlow-unsigned.ipa
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish verified download links
+        env:
+          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+          KIT_URL: ${{ steps.kit.outputs.artifact-url }}
+          IPA_DIGEST: ${{ steps.ipa.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          cd DerivedData/Candidate
+          test "$(shasum -a 256 ClipFlow-unsigned.ipa | cut -d' ' -f1)" = "$IPA_DIGEST"
+          {
+            echo '### 摘存 · 未签名真机候选包'
+            echo "需要重签主应用与扩展，并配置同一 App Group。附件保留 30 天。"
+            echo
+            echo "[完整交付包]($KIT_URL) · [单独下载 IPA]($IPA_URL)"
+            echo
+            echo '~~~'
+            cat SHA256SUMS BUILD-INFO
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,8 @@
 <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>ClipFlowRevision</key><string>$(CLIPFLOW_REVISION)</string>
+<key>ClipFlowConfiguration</key><string>$(CONFIGURATION)</string>
 <key>GroupIdentifier</key><string>$(CLIP_GROUP)</string>
 <key>DriveAppID</key><string>$(DRIVE_APP_ID)</string>
 <key>UILaunchScreen</key><dict/>

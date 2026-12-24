@@ -26,7 +26,8 @@ struct Preview:View {
                 if let edited = clip.modifiedText { Text(edited).foregroundStyle(.secondary) }
                 Text(clip.summary)
                 Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
-                if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
+                if !cloud.configured { Text("115 待配置，可直接保存到本机。").font(.caption) }
+                else if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
                 if let url = clip.original.flatMap({ URL(string:$0) }) { Link("打开原文",destination:url) }
             }
@@ -164,7 +165,8 @@ struct Reader:View {
             Menu("导出",systemImage:"square.and.arrow.up") {
                 Button("导出 Markdown 目录") { export(false) }
                 Button("导出 ZIP 归档") { export(true) }
-                Button("上传 115 归档") { cloud.enqueue(clip,store:store) }
+                Button(cloud.configured ? "上传 115 归档" : "115 待配置") { cloud.enqueue(clip,store:store) }
+                    .disabled(!cloud.configured)
             }
         }
         .sheet(isPresented:$share) { if let url = store.exportURL { Activity(url:url) } }

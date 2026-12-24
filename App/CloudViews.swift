@@ -4,6 +4,7 @@ import Intake
 import ClipCore
 
 @MainActor final class Cloud:ObservableObject {
+    let configured: Bool
     private let auth:OAuth115
     let drive:Drive115
     let box:Outbox
@@ -18,7 +19,9 @@ import ClipCore
     private var transfer:Task<Void,Never>?
     private var login:Task<Void,Never>?
     init() {
-        let key = Bundle.main.object(forInfoDictionaryKey:"DriveAppID") as? String ?? ""
+        let key = (Bundle.main.object(forInfoDictionaryKey:"DriveAppID") as? String ?? "")
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        configured = !key.isEmpty && !key.hasPrefix("$(")
         auth = OAuth115(appID:key)
         drive = Drive115(auth:auth)
         box = Outbox(root:URL.applicationSupportDirectory,drive:drive)
@@ -28,10 +31,12 @@ import ClipCore
     func refresh() async {
         do {
             jobs = try await box.jobs()
-            connected = try await auth.connected()
+            if configured { connected = try await auth.connected() }
+            else { connected = false }
         } catch { status = "请解锁设备，检查本地空间或重新授权。" }
     }
     func authorize() {
+        guard configured else { return }
         login?.cancel()
         status = "正在取得二维码"
         login = Task {
@@ -64,6 +69,7 @@ import ClipCore
         }
     }
     func enqueue(_ clip:Clip, store:Store) {
+        guard configured else { store.alert = "115 待配置，仍可导出到本机。"; return }
         guard connected else { store.alert = "请先在设置中连接 115 并选择归档目录。"; return }
         let target = directory
         store.perform {
@@ -78,7 +84,7 @@ import ClipCore
     }
     func pause() { transfer?.cancel() }
     func start(_ job:Job,store:Store) {
-        guard running == nil else { return }
+        guard configured, running == nil else { return }
         running = job.id
         transfer = Task {
             let monitor = Task {
@@ -110,7 +116,11 @@ struct CloudSettings:View {
     var body:some View {
         Form {
             Section("OAuth 2.0 · 115") {
-                if cloud.connected {
+                if !cloud.configured {
+                    Label("115 待配置",systemImage:"gearshape")
+                    Text("此版本未配置 115 AppID。仍可在本机保存、搜索和导出 ZIP。")
+                        .foregroundStyle(.secondary)
+                } else if cloud.connected {
                     NavigationLink("浏览网盘与选择目录") { Directories(id:"0",title:"115 网盘") }
                     LabeledContent("归档目录 ID",value:cloud.directory)
                     Button("移除本机授权",role:.destructive) { cloud.disconnect() }
@@ -177,7 +187,8 @@ struct CloudTasks:View {
     @EnvironmentObject private var store:Store
     var body:some View {
         Section("115 单向归档") {
-            if cloud.jobs.isEmpty { Text("暂无网盘任务").foregroundStyle(.secondary) }
+            if !cloud.configured { Text("115 待配置").foregroundStyle(.secondary) }
+            else if cloud.jobs.isEmpty { Text("暂无网盘任务").foregroundStyle(.secondary) }
             ForEach(cloud.jobs) { job in
                 VStack(alignment:.leading,spacing:7) {
                     Text(job.title).font(.headline)

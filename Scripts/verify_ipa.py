@@ -1,0 +1,139 @@
+"""Read back ClipFlow's unsigned device IPA. Python 3 standard library only."""
+import argparse
+import hashlib
+import json
+import plistlib
+import re
+import stat
+import struct
+from pathlib import Path, PurePosixPath
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "Payload/ClipFlow.app/"
+SHARE = APP + "PlugIns/ClipFlowShare.appex/"
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def version(value):
+    return (value >> 16, (value >> 8) & 255, value & 255)
+
+
+def device_binary(binary, minimum):
+    # Thin arm64 only, as selected by the candidate builder. Mach-O constants
+    # from Apple's mach-o/loader.h. An arm64 simulator has platform 7, not 2.
+    magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", binary)
+    check((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 2), "expected arm64 MH_EXECUTE")
+    offset, end = 32, 32 + size
+    check(end <= len(binary) and 0 < count <= size // 8, "invalid load command region")
+    builds = []
+    for _ in range(count):
+        cmd, length = struct.unpack_from("<II", binary, offset)
+        check(length >= 8 and offset + length <= end, "invalid Mach-O command")
+        check(cmd != 0x1d, "unexpected LC_CODE_SIGNATURE on unsigned candidate")
+        if cmd == 0x32:  # LC_BUILD_VERSION
+            check(length >= 24, "invalid LC_BUILD_VERSION")
+            platform, minos, sdk = struct.unpack_from("<III", binary, offset + 8)
+            check(platform == 2, "Mach-O platform is not iOS device")
+            check(version(minos) == minimum, "Mach-O minimum OS mismatch")
+            builds.append(".".join(map(str, version(sdk))))
+        offset += length
+    check(offset == end and len(builds) == 1, "missing or ambiguous LC_BUILD_VERSION")
+    check(b"XCTest.framework/" not in binary, "linked test framework")
+    return {"arch": "arm64", "LC_BUILD_VERSION": "iOS (2)", "sdk": builds[0],
+            "bytes": len(binary), "sha256": digest(binary)}
+
+
+def source_settings():
+    config = (ROOT / "Config/Project.xcconfig").read_text(encoding="utf-8")
+    settings = dict(re.findall(r"^(\w+)\s*=[ \t]*(.*)$", config, re.M))
+    project = (ROOT / "ClipFlow.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+    for target in ("ClipFlow", "ClipFlowShare"):
+        release = next(line for line in project.splitlines() if "/* " + target + "Release */" in line)
+        check("CODE_SIGN_ENTITLEMENTS = Config/ClipFlow.entitlements;" in release, target + " entitlements")
+    template = plistlib.loads((ROOT / "Config/ClipFlow.entitlements").read_bytes())
+    check(template["com.apple.security.application-groups"] == ["$(CLIP_GROUP)"], "App Group template")
+    return settings
+
+
+def verify(path, revision, number):
+    config = source_settings()
+    identifier = config["BASE_BUNDLE_ID"]
+    group = config["CLIP_GROUP"].replace("$(BASE_BUNDLE_ID)", identifier)
+    minimum = config["IPHONEOS_DEPLOYMENT_TARGET"]
+    marketing = config["MARKETING_VERSION"]
+    check(re.fullmatch("[0-9a-f]{40}", revision) and re.fullmatch("[1-9][0-9]*", number), "build provenance")
+    check(group.startswith("group.") and "$" not in group, "group identifier")
+    metadata = {"revision": revision, "configuration": "Release", "sdk": "iphoneos",
+                "destination": "generic/platform=iOS", "signing": "unsigned", "installable": False,
+                "version": marketing, "build": number, "minimumOS": minimum,
+                "appGroupRequested": group, "appGroupGrant": "not signed or verified",
+                "drive115": "unconfigured", "executables": {}}
+    script = (ROOT / "Share/Preprocess.js").read_bytes().replace(b"\r\n", b"\n")
+    with ZipFile(path) as archive:
+        entries = archive.namelist()
+        check(len(entries) == len(set(n.casefold() for n in entries)), "duplicate entries")
+        for entry in entries:
+            check(entry.startswith(APP) and "\\" not in entry and ".." not in PurePosixPath(entry).parts, entry)
+            check(not stat.S_ISLNK(archive.getinfo(entry).external_attr >> 16), "symbolic link")
+            check(not re.search(r"(?i)(\.xctest|uitests|xctest|simulator|\.debug\.dylib|__preview|_codesignature|\.mobileprovision|\.p12)", entry), entry)
+            check("PlugIns/" not in entry or entry.startswith(SHARE), "unexpected plugin")
+        check(archive.testzip() is None, "IPA CRC")
+        for base, name, suffix, kind in [(APP, "ClipFlow", "", "APPL"), (SHARE, "ClipFlowShare", ".Share", "XPC!")]:
+            info = plistlib.loads(archive.read(base + "Info.plist"))
+            required = {"CFBundleIdentifier": identifier + suffix, "CFBundleExecutable": name,
+                        "CFBundlePackageType": kind, "CFBundleShortVersionString": marketing,
+                        "CFBundleVersion": number, "MinimumOSVersion": minimum, "GroupIdentifier": group,
+                        "ClipFlowRevision": revision, "ClipFlowConfiguration": "Release",
+                        "DTPlatformName": "iphoneos", "CFBundleSupportedPlatforms": ["iPhoneOS"]}
+            for key, value in required.items():
+                check(info.get(key) == value, f"{name} {key}: {info.get(key)!r} != {value!r}")
+            check(info["DTSDKName"].startswith("iphoneos"), "wrong SDK")
+            check(sorted(info["UIDeviceFamily"]) == [1, 2], "iPhone and iPad required")
+            check(archive.read(base + "Preprocess.js").replace(b"\r\n", b"\n") == script and script, "Preprocess.js")
+            executable = archive.getinfo(base + name)
+            check(executable.external_attr >> 16 & 0o111, "missing executable permission")
+            details = device_binary(archive.read(executable), tuple(map(int, (minimum + ".0").split(".")[:3])))
+            metadata["executables"][name] = dict(details, bundleID=identifier + suffix,
+                                                path=base + name, families=["iPhone", "iPad"])
+            if base == SHARE:
+                ext = info["NSExtension"]
+                check(ext["NSExtensionPointIdentifier"] == "com.apple.share-services", "share services")
+                check(ext["NSExtensionPrincipalClass"] == "ClipFlowShare.ShareViewController", "principal class")
+                attrs = ext["NSExtensionAttributes"]
+                check(attrs["NSExtensionJavaScriptPreprocessingFile"] == "Preprocess", "share preprocessing")
+                check(attrs["NSExtensionActivationRule"]["NSExtensionActivationSupportsImageWithMaxCount"] == 80,
+                      "share activation")
+            else:
+                check(not info.get("DriveAppID"), "unexpected 115 configuration")
+                check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")
+                icons = []
+                for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+                    primary = info[key]["CFBundlePrimaryIcon"]
+                    check(primary.get("CFBundleIconName") == "AppIcon", key)
+                    icons.extend(primary.get("CFBundleIconFiles", []))
+                pngs = [n for n in entries if n.endswith(".png") and any(n.startswith(APP + i) for i in icons)]
+                check(pngs and all(archive.read(n).startswith(b"\x89PNG\r\n\x1a\n") for n in pngs), "missing app icons")
+                metadata["iconFiles"] = pngs
+                check(archive.read(APP + "THIRD_PARTY_NOTICES.md").replace(b"\r\n", b"\n") ==
+                      (ROOT / "THIRD_PARTY_NOTICES.md").read_bytes().replace(b"\r\n", b"\n"), "license notices")
+    metadata["preprocessSHA256"] = digest(script)
+    metadata["ipa"] = {"name": path.name, "bytes": path.stat().st_size, "sha256": digest(path.read_bytes())}
+    return metadata
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ipa", type=Path)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--build", required=True)
+    args = parser.parse_args()
+    print(json.dumps(verify(args.ipa, args.revision, args.build), indent=2))
