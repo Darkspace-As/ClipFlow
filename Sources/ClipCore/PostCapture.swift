@@ -57,16 +57,24 @@ extension RenderedPage {
         let preview = try await site.parse(html:html,url:url,original:clip.original,mode:.none,limit:0)
         guard preview.bodyResult == .saved, !preview.markdown.isEmpty else {
             let doc = try SwiftSoup.parse(html)
-            if try !doc.select(".post-unavailable, .hb-empty_desc, .login-required").isEmpty() { throw PostFailure.gate }
+            // Comment empty states and unrelated replies cannot decide the post's access state.
+            try doc.select(".link-comment, .section-comments, .related-posts, .related-recommend-card, [hidden], [aria-hidden=true]").remove()
+            if try !doc.select(".post-unavailable, .hb-empty_desc, .login-required, .tcaptcha-transform").isEmpty() { throw PostFailure.gate }
             if try !doc.select(".bbs-link-article-collapsed, .article-expand-button").isEmpty() { throw PostFailure.collapsed }
+            if try !doc.select("[aria-busy=true], .hb-loading").isEmpty() { throw PostFailure.stillLoading }
             let body = try doc.body()?.text() ?? ""
             if ["请完成安全验证","登录后查看全文","访问受限","页面不见了","内容已删除","请先登录"].contains(where:body.contains) {
                 throw PostFailure.gate
             }
             throw PostFailure.empty
         }
+        var pending = false
+        if html.contains("img-placeholder") {
+            let doc = try SwiftSoup.parse(html)
+            pending = try !doc.select(".hb-article .img-placeholder, .post__content .img-placeholder, .image-text__content .img-placeholder").isEmpty()
+        }
         return Signature(text:preview.markdown,title:preview.title,author:preview.author,images:preview.pictures.map(\.source),
-                         placeholder:html.contains("img-placeholder"))
+                         placeholder:pending)
     }
     struct Signature: Equatable {
         let text:String

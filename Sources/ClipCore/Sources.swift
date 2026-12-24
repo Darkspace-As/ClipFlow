@@ -21,7 +21,7 @@ struct PageAdapter: SourceAdapter {
     let comment: String
     var version: String {
         switch name {
-        case "小红书", "小黑盒", "酷安": return "dom/2.5"
+        case "小红书", "小黑盒", "酷安": return "dom/2.6"
         default: return domestic ? "dom/2.3" : "dom/1.2"
         }
     }
@@ -149,7 +149,7 @@ struct PageAdapter: SourceAdapter {
             failure.warnings.append("页面不可用、需要登录或未加载，请从可访问的页面分享或补充截图。")
             return failure
         }
-        let inaccessible = name == "小黑盒" && (try? doc.select(".post-unavailable").first()) != nil
+        let inaccessible = name == "小黑盒" && (try? doc.select(".post-unavailable, .tcaptcha-transform, .login-required").first()) != nil
         if blocked || gate || inaccessible || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil) {
             return unavailable()
         }
@@ -164,6 +164,11 @@ struct PageAdapter: SourceAdapter {
             try doc.select(".recommend-list, .related-posts, .recommend-container, .related-recommend-card, .swiper-slide-duplicate, [data-e2e=related-video-list]").remove()
         }
         guard let scope = try postScope(doc,id:c.sourceID) else { return unavailable() }
+        if name == "小黑盒", let id = c.sourceID {
+            for nested in try scope.select("[data-link-id]") where nested !== scope && nested.field("data-link-id") != id {
+                try nested.remove()
+            }
+        }
         displayedCount = get("[data-comment-count]","data-comment-count",scope).flatMap(Int.init)
         if name == "小红书", let raw = get(".comments-container .total",nil,scope),
            let count = raw.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { displayedCount = Int(count.1) }
@@ -212,6 +217,9 @@ struct PageAdapter: SourceAdapter {
         let articles = try doc.select("article")
         var root = candidates.first()
         if domestic {
+            if name == "小黑盒" {
+                try scope.select(".related-post, .recommended-posts, .post__recommend, .article-expand-button[aria-expanded=true]").remove()
+            }
             root = try postBody(scope)
         } else if name == "网页" {
             root = articles.first() ?? root ?? doc.body()
@@ -308,6 +316,11 @@ struct PageAdapter: SourceAdapter {
         }
         if name == "小黑盒", let root, try !root.select(".img-placeholder").isEmpty() {
             c.warnings.append("页面还有图片占位符，可能缺图。请在原网页滚动加载后重新提取。")
+        }
+        if name == "小黑盒", !c.markdown.isEmpty,
+           try !scope.select(".post__content[aria-busy=true], .hb-article[aria-busy=true], .image-text__content[aria-busy=true], .post__container .hb-loading").isEmpty() {
+            c.bodyResult = .partial
+            c.warnings.append("网页正文仍在加载，建议稍后再提取。")
         }
         if name == "小黑盒", !c.markdown.isEmpty,
            try !scope.select(".bbs-link-article-collapsed, .article-expand-button").isEmpty() {

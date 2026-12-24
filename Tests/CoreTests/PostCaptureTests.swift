@@ -134,4 +134,46 @@ final class PostCaptureTests: XCTestCase {
         _ = try await store.enqueuePage(post,for:clip)
         XCTAssertEqual(try store.inbox.list().first?.forceVersion,true)
     }
+
+    @MainActor func testBusySamePostThenCompleteWrapperAndSeparateFooter() async throws {
+        let sections = """
+        <div data-link-id="abcdef000001"><div class="hb-bbs-link__content"><div class="hb-article">别篇</div></div></div>
+        <div data-link-id="65ea71f5262c"><div class="hb-bbs-link__content"><div class="hb-bbs-post">
+        <div class="post__container"><div class="post__content" aria-busy="true">
+        <p>导语</p><div class="hb-article"><p>中段</p></div>
+        <figure><img data-original="/inline.png"><figcaption>图注</figcaption></figure><p>尾段</p>
+        <div data-link-id="bcd"><div class="hb-article">异帖</div></div>
+        </div><div class="post__content"><p>后记</p></div></div>
+        </div><div class="link-comment"><div class="hb-empty_desc">暂无评论</div></div></div></div>
+        """
+        let pending = RenderedPage(url:target,html:sections,selection:nil)
+        let final = RenderedPage(url:target,html:sections.replacingOccurrences(of:"aria-busy=\"true\"",with:""),selection:nil)
+        var inputs = [pending,pending,final,final]
+        var capture = PostCapture()
+        capture.delay = .zero
+        let result = try await capture.run(for:clip,read:{ try XCTUnwrap(inputs.isEmpty ? nil : inputs.removeFirst()) },
+                                            reload:{ false },progress:{ _ in })
+        XCTAssertEqual(capture.samples,4)
+        let signature = try await result.articleSignature(for:clip)
+        let body = signature.text
+        var end = body.startIndex
+        for expected in ["导语","中段","inline.png","图注","尾段","后记"] {
+            let match = try XCTUnwrap(body.range(of:expected,range:end..<body.endIndex))
+            end = match.upperBound
+        }
+        XCTAssertEqual(body.components(separatedBy:"中段").count,2)
+        XCTAssertFalse(body.contains("异帖") || body.contains("别篇") || body.contains("暂无评论"))
+        XCTAssertEqual(signature.images.count,1)
+    }
+
+    @MainActor func testVisibleVerificationStopsBeforeContentAndNeverReloads() async throws {
+        let gated = page("<div class='hb-article'>页面残留</div><div class='tcaptcha-transform'></div>")
+        var capture = PostCapture()
+        capture.delay = .zero
+        do {
+            _ = try await capture.run(for:clip,read:{ gated },reload:{ XCTFail("不能重试验证页面"); return false },progress:{ _ in })
+            XCTFail("不能读取验证页面")
+        } catch let issue as PostFailure { XCTAssertEqual(issue,.gate) }
+        XCTAssertEqual(capture.samples,1)
+    }
 }

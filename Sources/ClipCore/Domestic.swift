@@ -37,14 +37,23 @@ extension PageAdapter {
         case "酷安": selector = "#feed-detail, .feed-detail, [data-feed-id]"
         case "小黑盒":
             let links = try doc.select(".hb-bbs-link__content")
+            // Some copies place the ID on the outer post, not the content block.
+            func owner(_ node: Element) -> String? {
+                var cursor: Element? = node
+                while let part = cursor {
+                    if let value = part.field("data-link-id") { return value }
+                    cursor = part.parent()
+                }
+                return nil
+            }
             if links.size() > 1 {
                 guard let id else { return nil }
-                let matches = links.array().filter { $0.field("data-link-id") == id }
+                let matches = links.array().filter { owner($0) == id }
                 guard matches.count == 1 else { return nil }
                 return matches[0]
             }
             if let link = links.first() {
-                if let id, let declared = link.field("data-link-id"), id != declared { return nil }
+                if let id, let declared = owner(link), id != declared { return nil }
                 return link
             }
             selector = "#post-static, .post-detail, [data-link-id]"
@@ -63,25 +72,39 @@ extension PageAdapter {
 
     func postBody(_ scope: Element) throws -> Element? {
         if name == "小黑盒" {
-            // Keep sibling sections of a single post, never combine distinct posts.
-            // A single verified post can place consecutive article blocks
-            // directly under its main wrapper rather than a post__container.
-            let direct = scope.children().array().filter { $0.hasClass("hb-article") }
-            if direct.count > 1 && (scope.hasClass("hb-bbs-link__content") || scope.hasClass("post-detail") || scope.id() == "post-static") {
-                let body = try SwiftSoup.parseBodyFragment("")
-                if let root = body.body() {
-                    for block in direct { try root.appendChild(block) }
-                    return root
+            let selector = ".post__container .post__content, .bbs-link-article-content, .hb-article, .image-text__content, .post__content"
+            let candidates = try scope.select(selector).array()
+            let ids = Set(candidates.map(ObjectIdentifier.init))
+            // Select outer sections in document order. A single .hb-article
+            // does not own adjacent introductions, figures and end paragraphs.
+            let sections = candidates.filter { block in
+                var parent = block.parent()
+                while let node = parent, node !== scope {
+                    if ids.contains(ObjectIdentifier(node)) { return false }
+                    parent = node.parent()
                 }
+                return true
             }
-            let wrappers = try scope.select(".post__container .post__content, .bbs-link-article-content")
-            if wrappers.size() == 1, let content = wrappers.first() {
-                let sections = try content.select(".hb-article")
-                if sections.size() == 1 { return sections.first() }
-                let blocks = try content.select("p, blockquote, h2, pre, figure, li")
-                if sections.size() > 1 || !blocks.isEmpty() {
-                    return content
+            if sections.count == 1 { return sections.first }
+            if sections.count > 1 {
+                let owners = try scope.select(".hb-bbs-post, .hb-bbs-image-text, .post-detail").array()
+                let explicit = scope.hasClass("hb-bbs-link__content") || scope.hasClass("post-detail") ||
+                    scope.id() == "post-static" || scope.field("data-link-id") != nil
+                guard explicit || owners.count == 1 else { return nil }
+                if !owners.isEmpty {
+                    // Nested recommendations / other independently rendered posts
+                    // cannot be joined, even when the link wrapper is shared.
+                    guard owners.count == 1, let only = owners.first, sections.allSatisfy({ part in
+                        var p:Element? = part
+                        while let node = p { if node === only { return true }; p = node.parent() }
+                        return false
+                    }) else { return nil }
                 }
+                let doc = try SwiftSoup.parseBodyFragment("")
+                guard let root = doc.body() else { return nil }
+                // Keep the source tree intact for the loading/collapse guards and gallery.
+                for section in sections { try root.appendChild(section.copy(parent:nil)) }
+                return root
             }
         }
         // A specific descendant takes priority over its surrounding title, controls and comments.
