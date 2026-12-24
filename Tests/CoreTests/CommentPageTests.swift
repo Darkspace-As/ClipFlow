@@ -58,6 +58,40 @@ final class CommentPageTests: XCTestCase {
         }
     }
 
+    func testPinnedBrowserPageCanAdvanceOnceWithoutInflatingCount() throws {
+        for address in [red,cool] {
+            let start = try XCTUnwrap(URL(string:address))
+            let two = try XCTUnwrap(URL(string:address + "?replyPage=2"))
+            let three = try XCTUnwrap(URL(string:address + "?replyPage=3"))
+            var clip = Clip()
+            clip.platform = PageAdapter.forURL(start).name
+            clip.sourceID = PageAdapter.forURL(start).contentID(start)
+            clip.original = address
+            clip.canonical = address
+            var batch = VisibleReplies(clip)
+            var opt = options
+            opt.commentPageBudget = 4
+            func page(_ url:URL, _ comment:String, _ next:String) -> RenderedPage {
+                let markup = """
+                <div class="comment-list"><div data-comment-id="\(comment)"><p class="comment-text">置顶</p></div>
+                  <a rel="next" href="\(next)">下一页</a></div>
+                """
+                return RenderedPage(url:url,html:markup,selection:nil)
+            }
+            try batch.append(page(start,"21","?replyPage=2"),for:clip,options:opt)
+            let pinned = page(two,"21","?replyPage=3")
+            try batch.append(pinned,for:clip,options:opt)
+            XCTAssertThrowsError(try batch.append(pinned,for:clip,options:opt))
+            XCTAssertEqual(batch.continuation(on:two,options:opt),three)
+            XCTAssertEqual(batch.count,1)
+            try batch.append(page(three,"22","?replyPage=2"),for:clip,options:opt)
+            XCTAssertEqual(batch.pages,3)
+            XCTAssertEqual(batch.count,2)
+            XCTAssertNotEqual(batch.hasMore,true)
+            XCTAssertNil(batch.continuation(on:three,options:opt))
+        }
+    }
+
     func testDocumentNextRequiresSamePostCommentParameterAndSectionAnchor() throws {
         for address in [red,cool] {
             let url = try XCTUnwrap(URL(string:address))

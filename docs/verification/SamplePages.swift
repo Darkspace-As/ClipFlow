@@ -58,6 +58,23 @@ import ClipCore
             let copy = try await clean.restore(zip)
             let checked = try BundleIO.check(clean.saved(copy.id))
             precondition(checked.sourceID == c.sourceID && checked.markdown == c.markdown)
+            if local != nil, let path = ProcessInfo.processInfo.environment["CLIPFLOW_BODY_CHECK"] {
+                // Independent visible text fragments, one per line, in reading
+                // order. Match each only once in the restored Markdown.
+                func letters(_ text:String) -> String {
+                    String(text.precomposedStringWithCanonicalMapping.unicodeScalars.filter(CharacterSet.alphanumerics.contains))
+                }
+                let sample = try String(contentsOfFile:path,encoding:.utf8)
+                let parts = sample.components(separatedBy:.newlines).map(letters).filter { !$0.isEmpty }
+                var remaining = letters(checked.markdown)[...]
+                var missing: [Int] = []
+                for (index,part) in parts.enumerated() {
+                    guard let match = remaining.range(of:part) else { missing.append(index + 1); continue }
+                    remaining = remaining[match.upperBound...]
+                }
+                print("body fragments",parts.count,"missing or out of order",missing.prefix(12))
+                guard !parts.isEmpty, missing.isEmpty else { exit(3) }
+            }
             precondition(checked.assets.map(\.id) == c.assets.map(\.id))
             precondition(checked.comments.map(\.id) == c.comments.map(\.id))
             precondition(checked.comments.map(\.assets) == c.comments.map(\.assets))

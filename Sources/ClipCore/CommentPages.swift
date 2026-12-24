@@ -39,14 +39,15 @@ extension PageAdapter {
 
     /// A separate comment page need not repeat the post body. Bind its visible
     /// comments to the same post and omit any links embedded in comment text.
-    func commentSlice(_ page:RenderedPage, source:String?, links:Bool, fileMode:CommentMode? = nil) throws
+    func commentSlice(_ page:RenderedPage, source:String?, links:Bool, fileMode:CommentMode? = nil,
+                      visibleOnly:Bool = false) throws
         -> (items:[Comment],next:URL?,structured:Bool,total:Int?,more:Bool) {
         guard supportsCommentPages, let id = contentID(page.url), page.html.utf8.count <= 5 << 20 else {
             throw Problem("缺少可核验的帖子编号。")
         }
         let doc = try SwiftSoup.parse(page.html)
-        let allowEmbedded = links || fileMode == .first || fileMode == .authorized
-        let note = name == "小红书" && (links || fileMode != nil)
+        let allowEmbedded = !visibleOnly && (links || fileMode == .first || fileMode == .authorized)
+        let note = name == "小红书" && !visibleOnly && (links || fileMode != nil)
             ? RedNote(doc,id:id,source:source,includeComments:allowEmbedded) : nil
         var attributed = note != nil
         for node in try doc.select("head link[rel=canonical], head meta[property=og:url]") {
@@ -259,8 +260,11 @@ public struct VisibleReplies: Codable {
             throw Problem("请核对原帖，并在设置中开启评论。")
         }
         guard pages < options.commentPageBudget, count < options.limit else { throw Problem("已达到本次采集上限，请提交已选评论。") }
-        let slice = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:false,
-                                                                  fileMode:imported == true ? options.mode : nil)
+        let browser = imported != true
+        let follow = browser && (options.mode == .first || options.mode == .authorized)
+        let slice = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:follow,
+                                                                  fileMode:browser ? nil : options.mode,
+                                                                  visibleOnly:browser)
         let rows = slice.items
         guard !rows.isEmpty else { throw Problem("未识别到带编号的原评论，请展开后重试。") }
         let combined = Comments.merging(items,with:rows)
@@ -272,24 +276,23 @@ public struct VisibleReplies: Codable {
                 old.likes != new.likes || old.replies != new.replies ||
                 (old.pendingPictures == nil && new.pendingPictures != nil)
         }
-        guard combined.items.count > count || enriched else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }
+        // A pinned thread can fill a whole intermediate page. Accept that
+        // page once only if it leads to a distinct, trusted continuation.
+        let onward = slice.next.flatMap { $0 == page.url || seen.contains($0) ? nil : $0 }
+        let bridge = onward != nil && !seen.contains(page.url)
+        guard combined.items.count > count || enriched || bridge else {
+            throw Problem("这一页没有新增评论，请展开回复或翻页。")
+        }
         let updated = Array(combined.items.prefix(options.limit))
         guard try JSONEncoder().encode(updated).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
-        if imported != true {
+        if browser {
             seen.insert(page.url)
             lastPage = page.url
-            proposed = nil
-            if options.mode == .first || options.mode == .authorized {
-                // Only consider links the user could follow on this very page.
-                // No networking occurs while adding a visible selection.
-                proposed = try? PageAdapter.forURL(page.url)
-                    .commentSlice(page,source:clip.canonical,links:true).next
-                if proposed != nil { hasMore = true }
-            }
-        }
+            proposed = onward
+            hasMore = onward != nil || slice.more || combined.items.count > updated.count
+        } else if slice.more { hasMore = true }
         if slice.structured { embeddedMode = options.mode }
         displayed = slice.total ?? displayed
-        if slice.more { hasMore = true }
         items = updated
         pages += 1
     }
