@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import ClipCore
 import Intake
 import CoreSpotlight
@@ -59,24 +60,33 @@ struct Home:View {
         Binding(get:{ compact && store.selection != nil },set:{ if !$0 && compact { store.closeReader() } })
     }
     var body:some View {
+        protectedWindow
+            .modifier(WidgetSharing())
+            .onReceive(NotificationCenter.default.publisher(for:OpenClipFlowArea.notification)) { _ in if !locked { consumeLaunch() } }
+            .onReceive(NotificationCenter.default.publisher(for:.inboxUpdated)) { _ in if !locked { store.showInbox() } }
+            .onChange(of:phase) { _,p in if p == .background { unlocked = false } }
+            .onChange(of:protect) { _,enabled in
+                store.index.sync(store.clips)
+                if enabled { unlocked = true }
+            }
+            .onOpenURL { url in
+                if locked { nextURL = url } else { store.route(url) }
+            }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                if !locked, let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                   let id = UUID(uuidString:value) { store.openIndexed(id) }
+            }
+            .task(id:coverSource) { await updateCover() }
+            .environment(\.paper,effectiveTheme.paper(hue:hue,cover:cover))
+            .preferredColorScheme(effectiveTheme.scheme)
+            .tint(effectiveTheme.tint(hue:hue,cover:cover))
+    }
+
+    private var protectedWindow:some View {
         Group {
             if locked { UnlockPage(unlocked:$unlocked) }
             else {
-                layout
-                    .sheet(isPresented:$store.sidebar) {
-                        NavigationStack { Sidebar().toolbar { Button("关闭") { store.sidebar = false } } }
-                            .presentationDetents([.medium,.large])
-                    }
-                    .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
-                        OrganizeSheet(rows:store.organizing)
-                    }
-                    .fullScreenCover(isPresented:showingReader) {
-                        NavigationStack { detail }.modifier(Feedback())
-                    }
-                    .modifier(Feedback(active:!showingReader.wrappedValue))
-                    .modifier(AutomaticLibraryBackup())
-                    .task { activate() }
-                    .onChange(of:phase) { _,p in if p == .active { activate() } }
+                libraryWindow
             }
         }
         .overlay {
@@ -87,30 +97,41 @@ struct Home:View {
                 }
             }
         }
-        .modifier(WidgetSharing())
-        .onReceive(NotificationCenter.default.publisher(for:OpenClipFlowArea.notification)) { _ in if !locked { consumeLaunch() } }
-        .onReceive(NotificationCenter.default.publisher(for:.inboxUpdated)) { _ in if !locked { store.showInbox() } }
-        .onChange(of:phase) { _,p in if p == .background { unlocked = false } }
-        .onChange(of:protect) { _,enabled in
-            store.index.sync(store.clips)
-            if enabled { unlocked = true }
-        }
-        .onOpenURL { url in
-            if locked { nextURL = url } else { store.route(url) }
-        }
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if !locked, let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-               let id = UUID(uuidString:value) { store.openIndexed(id) }
-        }
-        .task(id:theme == .cover ? store.items.first(where:{ !$0.localImages.isEmpty })?.id : nil) {
-            guard theme == .cover, let first = store.items.first(where:{ !$0.localImages.isEmpty }),
-                  let path = first.localImages.first?.path else { return }
-            cover = await Palette.sample(store.library.saved(first.id).appending(path:path))
-        }
-        .environment(\.paper,effectiveTheme.paper(hue:hue,cover:cover))
-        .preferredColorScheme(effectiveTheme.scheme)
-        .tint(effectiveTheme.tint(hue:hue,cover:cover))
     }
+
+    private var libraryWindow:some View {
+        layout
+            .sheet(isPresented:$store.sidebar) {
+                NavigationStack {
+                    Sidebar().toolbar {
+                        ToolbarItem(placement:.confirmationAction) { Button("关闭") { store.sidebar = false } }
+                    }
+                }
+                .presentationDetents([.medium,.large])
+            }
+            .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
+                OrganizeSheet(rows:store.organizing)
+            }
+            .fullScreenCover(isPresented:showingReader) {
+                NavigationStack { detail }.modifier(Feedback())
+            }
+            .modifier(Feedback(active:!showingReader.wrappedValue))
+            .modifier(AutomaticLibraryBackup())
+            .task { activate() }
+            .onChange(of:phase) { _,p in if p == .active { activate() } }
+    }
+
+    private var coverSource:URL? {
+        guard theme == .cover, !locked, let row = store.items.first(where:{ !$0.localImages.isEmpty }),
+              let path = row.localImages.first?.path else { return nil }
+        return store.library.saved(row.id).appending(path:path)
+    }
+    private func updateCover() async {
+        guard let file = coverSource else { cover = .teal; return }
+        let shade = await Palette.sample(file)
+        if !Task.isCancelled { cover = shade }
+    }
+
     private var effectiveTheme:Palette { context.mode == .night ? .dark : theme }
     private func consumeLaunch() {
         guard let value = OpenClipFlowArea.defaults.string(forKey:OpenClipFlowArea.key), let area = LaunchArea(rawValue:value) else { return }

@@ -51,14 +51,14 @@ enum Palette:String,CaseIterable {
 private extension CGRect {
     var isFiniteRect:Bool { !isEmpty && !isInfinite && !isNull }
 }
-private struct Glass:ViewModifier {
+private struct FlowGlassModifier:ViewModifier {
     @Environment(\.accessibilityReduceTransparency) var reduce
     func body(content:Content) -> some View {
         let shape = RoundedRectangle(cornerRadius:30,style:.continuous)
         if reduce { content.background(Color(uiColor:.secondarySystemGroupedBackground),in:shape).overlay(shape.stroke(.secondary.opacity(0.24))) }
         else {
             #if compiler(>=6.2)
-            if #available(iOS 26.0,*) { content.glassEffect(.regular,in:shape) }
+            if #available(iOS 26.0,*) { content.glassEffect(SwiftUI.Glass.regular,in:shape) }
             else { content.background(.regularMaterial,in:shape) }
             #else
             content.background(.regularMaterial,in:shape)
@@ -67,7 +67,7 @@ private struct Glass:ViewModifier {
     }
 }
 extension View {
-    func flowGlass() -> some View { modifier(Glass()) }
+    func flowGlass() -> some View { modifier(FlowGlassModifier()) }
 }
 
 struct AppearancePreferences:View {
