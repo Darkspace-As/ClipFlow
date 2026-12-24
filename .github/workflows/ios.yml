@@ -7,6 +7,17 @@ on:
 permissions:
   contents: read
 jobs:
+  public-layout:
+    if: contains(github.event.head_commit.message, '[inspect-pages]')
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: swift test --filter PublicLayoutTests
+        env:
+          CLIPFLOW_LAYOUT: '1'
   build:
     runs-on: macos-26-intel
     timeout-minutes: 45
