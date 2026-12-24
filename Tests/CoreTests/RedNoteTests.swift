@@ -3,6 +3,20 @@ import XCTest
 @testable import ClipCore
 
 final class RedNoteTests: XCTestCase {
+    func testPartialThreadDoesNotExposeOpaquePagination() async throws {
+        let fixture = desktop
+            .replacingOccurrences(of:"\"hasMore\":true",with:"\"hasMore\":false,\"cursor\":\"private\"")
+            .replacingOccurrences(of:"\"subComments\":[",with:"\"user\":{\"nickName\":\"甲\"},\"subCommentCount\":26,\"likeCount\":-1,\"subComments\":[")
+        let clip = try await parse(fixture)
+        XCTAssertEqual(clip.comments.count,2)
+        XCTAssertEqual(clip.comments.first?.author,"甲")
+        XCTAssertEqual(clip.comments.first?.replies,26)
+        XCTAssertNil(clip.comments.first?.likes)
+        XCTAssertTrue(clip.coverage.stop.contains("还有更多"))
+        XCTAssertNil(clip.coverage.cursor)
+        XCTAssertFalse(clip.canContinueComments)
+    }
+
     let id = "652edd72a295ae0001f6b7d2"
     var url: URL { URL(string: "https://www.xiaohongshu.com/explore/" + id)! }
     var desktop: String {

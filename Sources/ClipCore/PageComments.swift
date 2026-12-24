@@ -87,6 +87,9 @@ extension PageAdapter {
             var author = text(".info-box__username, .children-item__comment-creator, .sub-user, .name, .username, .user-name, .reply-author, [itemprop=author], [data-e2e=comment-user-name]") ?? text(".author")
             var clock = try node.select("time[datetime]").first()?.field("datetime") ?? text(".info-box__create-time, .children-item__create-time, .date, .reply-time, .comment-time, .send-time, .line-2 .text-info")
             if name == "酷安" {
+                if clock == nil, let published = try node.select("[itemprop=datePublished]").first() {
+                    clock = try published.field("content") ?? published.text().blankNil
+                }
                 let header = try node.select(".username-item > p").array()
                 if let first = header.first { author = try first.text().blankNil ?? author }
                 if header.count > 1 { clock = header[1].ownText().blankNil ?? clock }

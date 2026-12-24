@@ -146,6 +146,20 @@ import WebKit
         return .allow
     }
 
+    /// Navigate only after a tap and only to a unique same-post link from
+    /// the just-added visible page. The next page needs separate confirmation.
+    public func openNextReplies(_ selection: VisibleReplies, options: Options) throws {
+        guard !stopped, !view.isLoading, selection.identity == original.identity,
+              let next = selection.continuation(on:view.url,options:options),
+              PageAdapter.forURL(next).contentID(next) == original.sourceID else {
+            throw Problem("页面已变化或超过本次上限。请确认原帖后再添加。")
+        }
+        navigationIssue = nil
+        navigationCode = nil
+        loading = view.load(URLRequest(url:next,timeoutInterval:20))
+        guard loading != nil else { throw PostFailure.navigation }
+    }
+
     public func articleSnapshot(progress:@escaping (String) -> Void = { _ in }) async throws -> RenderedPage {
         guard original.platform == "小黑盒" else { return try await snapshot() }
         var capture = PostCapture()

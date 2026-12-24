@@ -25,7 +25,8 @@ var ExtensionPreprocessingJS = {
       }
       // Some image posts use pre-wrapped text nodes instead of paragraph tags.
       // Split lines after walking the paired lists. Never parse text as markup.
-      root.querySelectorAll(".image-text__content, .hb-article").forEach(body => {
+      root.querySelectorAll(".image-text__content, .hb-article, .bbs-link-article-content, .post__content").forEach(body => {
+        if (body.parentElement?.closest(".hb-article, .bbs-link-article-content, .post__content")) return
         const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
         const lines = []
         while (walker.nextNode()) {
@@ -46,7 +47,7 @@ var ExtensionPreprocessingJS = {
       root.querySelectorAll("script,style,iframe,noscript,object,embed,input,textarea,select,form,template,[hidden],[aria-hidden=true],[contenteditable]").forEach(n => n.remove())
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
-        "aria-label","aria-disabled","disabled",
+        "aria-label","aria-disabled","aria-busy","aria-expanded","disabled",
         "data-likes","data-replies","data-src","data-original","data-lazy-src","data-testid","data-e2e","data-ad-preview",
         "data-published-at","data-root-comment-id","data-parent-reply-id","data-target-reply-id","data-aweme-id","data-note-id","data-feed-id","data-link-id","data-reply-id","data-reply-to","data-target-comment-id","data-root-reply-id","itemid"])
       root.querySelectorAll("*").forEach(n => {
@@ -57,7 +58,8 @@ var ExtensionPreprocessingJS = {
           n.setAttribute("aria-label",n.title)
         }
         for (const a of Array.from(n.attributes)) {
-          if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
+          if (!keep.has(a.name) || (a.name === "content" && !n.matches("[itemprop=datePublished],[itemprop=url]") &&
+              !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
             n.removeAttribute(a.name)
           }
         }

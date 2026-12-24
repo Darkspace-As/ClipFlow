@@ -26,6 +26,59 @@ private actor PageServer: WebClient {
 }
 
 final class CommentPageTests: XCTestCase {
+    func testBrowserNextLinkIsBoundToTheSelectedPageAndNeverFrozen() throws {
+        for address in [red,cool] {
+            let start = try XCTUnwrap(URL(string:address + "?session=test-only"))
+            let next = try XCTUnwrap(URL(string:address + "?commentPage=2"))
+            var clip = Clip()
+            clip.platform = PageAdapter.forURL(start).name
+            clip.sourceID = PageAdapter.forURL(start).contentID(start)
+            clip.original = address
+            clip.canonical = address
+            var selection = VisibleReplies(clip)
+            let html = """
+            <div class="comment-list"><div data-comment-id="1"><p class="comment-text">原评论</p></div>
+            <a rel="next" href="?commentPage=2#comments">下一页</a></div>
+            """
+            try selection.append(RenderedPage(url:start,html:html,selection:nil),for:clip,options:options)
+            XCTAssertEqual(selection.continuation(on:start,options:options),next)
+            XCTAssertNil(selection.continuation(on:next,options:options))
+            var limited = options
+            limited.commentPageBudget = 1
+            XCTAssertNil(selection.continuation(on:start,options:limited))
+            let data = try JSONEncoder().encode(selection)
+            XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("test-only"))
+            let stored = try JSONDecoder().decode(VisibleReplies.self,from:data)
+            XCTAssertNil(stored.continuation(on:start,options:options))
+            XCTAssertEqual(stored.count,1)
+            let repeated = html.replacingOccurrences(of:"id=\"1\"",with:"id=\"2\"")
+            try selection.append(RenderedPage(url:next,html:repeated,selection:nil),for:clip,options:options)
+            XCTAssertEqual(selection.count,2)
+            XCTAssertNil(selection.continuation(on:next,options:options))
+        }
+    }
+
+    func testDocumentNextRequiresSamePostCommentParameterAndSectionAnchor() throws {
+        for address in [red,cool] {
+            let url = try XCTUnwrap(URL(string:address))
+            let site = PageAdapter.forURL(url)
+            func page(_ next:String, extra:String = "") throws -> URL? {
+                let html = """
+                <head><link rel="next" href="\(next)"></head>
+                <body><div class="comment-list">\(extra)</div></body>
+                """
+                return try site.commentSlice(RenderedPage(url:url,html:html,selection:nil),source:address,links:true).next
+            }
+            XCTAssertEqual(try page("?commentPage=2#comments")?.absoluteString,address+"?commentPage=2")
+            XCTAssertNil(try page("?page=2"))
+            XCTAssertNil(try page("?commentPage=2#reply-99"))
+            XCTAssertNil(try page("?commentPage=2&session=private"))
+            XCTAssertNil(try page("?commentPage=2",extra:"<a rel='next' href='?replyPage=3'>下一页</a>"))
+            XCTAssertEqual(try page("?page=2",extra:"<a rel='next' href='?page=2#reply-list'>下一页</a>")?.absoluteString,
+                           address+"?page=2")
+        }
+    }
+
     let cool = "https://www.coolapk.com/feed/42"
     let red = "https://www.xiaohongshu.com/explore/abc"
     let root = FileManager.default.temporaryDirectory.at(UUID().uuidString)
@@ -63,6 +116,34 @@ final class CommentPageTests: XCTestCase {
       <a class="next" href="?page=2">重复</a>
     </div></div>
     """
+
+    func testCoolapkDirectCommentPropertiesAndEncodedFooter() async throws {
+        let html = """
+        <div data-feed-id="42"><p class="feed-message">正文</p>
+        <div class="reply-list">
+          <div itemprop="comment"><link itemprop="url" href="/feed/42#reply-11">
+            <span itemprop="author"><a itemprop="url" href="/u/example">原作者</a></span>
+            <meta itemprop="datePublished" content="2025-01-03">
+            <p itemprop="text">原评</p>
+            <div itemprop="comment"><a itemprop="url" href="?replyId=12">评论链接</a>
+              <p itemprop="text">子评</p></div>
+          </div>
+          <div itemprop="comment" itemid="?replyId=70" data-reply-id="71"><p itemprop="text">冲突</p></div>
+          <div itemprop="comment"><link itemprop="url" href="/feed/43#reply-99"><p itemprop="text">其他帖</p></div>
+        </div>
+        <footer class="reply-pagination"><a href="?page=2">&#19979;一页</a></footer>
+        </div>
+        """
+        let server = PageServer([cool:html,cool+"?page=2":second])
+        _ = try inbox.enqueue(cool)
+        let clip = try await Library(inbox:inbox,web:server).prepare(inbox.list()[0],options:options)
+        let requests = await server.history
+        XCTAssertEqual(requests,[cool,cool+"?page=2"])
+        XCTAssertEqual(clip.comments.map(\.id),["11","12","13"])
+        XCTAssertEqual(clip.comments.first?.time,"2025-01-03")
+        XCTAssertEqual(clip.comments.first?.author,"原作者")
+        XCTAssertEqual(clip.commentRows.map(\.depth),[0,1,2])
+    }
 
     func testCoolapkRepliesAndPublicPageCycle() async throws {
         let server = PageServer([cool:first("?page=2"),cool+"?page=2":second])

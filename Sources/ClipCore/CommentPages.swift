@@ -19,6 +19,24 @@ extension PageAdapter {
         return true
     }
 
+    /// Fragment identifiers only tell the browser where to scroll. Drop an
+    /// explicit comment-section anchor for the HTTP request, never a reply ID,
+    /// route, opaque token or additional query field.
+    private func publishedNext(_ raw:String, base:URL, documentLevel:Bool) -> URL? {
+        guard let target = URL(string:raw,relativeTo:base)?.absoluteURL,
+              var parts = URLComponents(url:target,resolvingAgainstBaseURL:false) else { return nil }
+        if let fragment = parts.fragment {
+            guard ["comments","replies","comment-list","reply-list","comments-container","feed-hot-reply"].contains(fragment)
+            else { return nil }
+            parts.fragment = nil
+        }
+        // A document-wide link with a plain page number may paginate the
+        // article itself. Require an explicit comment/reply parameter there.
+        guard !documentLevel || parts.queryItems?.first?.name != "page",
+              let url = parts.url, accepts(url,from:base) else { return nil }
+        return url
+    }
+
     /// A separate comment page need not repeat the post body. Bind its visible
     /// comments to the same post and omit any links embedded in comment text.
     func commentSlice(_ page:RenderedPage, source:String?, links:Bool, fileMode:CommentMode? = nil) throws
@@ -41,7 +59,7 @@ extension PageAdapter {
             }
             attributed = true
         }
-        try doc.select("script,style,noscript,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true],.recommend-list,.related-posts,.recommend-container,.related-recommend-card").remove()
+        try doc.select("script,style,noscript,aside,footer:not(.reply-pagination):not(.comment-pagination),form,iframe,object,svg,template,[hidden],[aria-hidden=true],.recommend-list,.related-posts,.recommend-container,.related-recommend-card").remove()
         let text = try doc.body()?.text() ?? ""
         guard !["登录","安全验证","验证码","请先登录"].contains(try doc.title()),
               !["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains(where:text.contains),
@@ -60,7 +78,9 @@ extension PageAdapter {
         let visible = try extractComments(scope,source:source,enabled:true)
         let embedded = note?.comments ?? []
         let rows = visible + embedded
-        let total = coolapk?.total ?? note?.total
+        var total = coolapk?.total ?? note?.total
+        if total == nil, name == "小红书", let label = try scope.select(".comments-container .total").first()?.text(),
+           let number = label.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { total = Int(number.1) }
         let more = note?.more == true ||
             (coolapk?.appPrompt == true && (total ?? 0) > Set(rows.map(\.id)).count)
         if rows.isEmpty, fileMode == .visible, note != nil {
@@ -69,6 +89,13 @@ extension PageAdapter {
         guard links else { return (rows,nil,!embedded.isEmpty,total,more) }
         let boxes = try scope.select(".comments-container, .comment-list, .feed-hot-reply, .reply-list, .feed-replies, .comment-pagination, .reply-pagination")
         var urls = Set<URL>()
+        if !boxes.isEmpty() || !rows.isEmpty {
+            for link in try doc.select("head link[rel=next][href]") {
+                if let href = link.field("href"), let url = publishedNext(href,base:page.url,documentLevel:true) {
+                    urls.insert(url)
+                }
+            }
+        }
         for link in try boxes.select("a[href]") {
             let labels = [try link.text().blankNil, link.field("aria-label"), link.field("title")].compactMap { $0 }
             let rel = link.field("rel")?.lowercased().split(separator:" ") ?? []
@@ -90,8 +117,8 @@ extension PageAdapter {
                 ancestor = element.parent()
             }
             guard !blocked else { continue }
-            guard let raw = link.field("href"), let url = URL(string:raw,relativeTo:page.url)?.absoluteURL,
-                  accepts(url,from:page.url) else { continue }
+            guard let raw = link.field("href"), let url = publishedNext(raw,base:page.url,documentLevel:false)
+            else { continue }
             urls.insert(url)
         }
         return (rows,urls.count == 1 ? urls.first : nil,!embedded.isEmpty,total,more)
@@ -105,7 +132,7 @@ extension Library {
         var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:options.limit)
         guard network, site.supportsCommentPages, options.mode == .first || options.mode == .authorized,
               clip.sourceID != nil, clip.bodyResult != .failed,
-              (page.html.localizedCaseInsensitiveContains("next") || page.html.contains("下一页") || page.html.contains("更多评论")),
+              page.html.localizedCaseInsensitiveContains("href"),
               let next = try? site.commentSlice(page,source:clip.canonical,links:true).next else { return clip }
         if clip.comments.count >= options.limit {
             // If the first page itself was truncated, retry with a larger limit
@@ -208,6 +235,21 @@ public struct VisibleReplies: Codable {
     var embeddedMode: CommentMode?
     var displayed: Int?
     var hasMore: Bool?
+    // Live navigation belongs to this disposable browser session only.
+    // Never serialize a browser URL (which can include tokens) into a receipt.
+    private var seen = Set<URL>()
+    private var lastPage:URL?
+    private var proposed:URL?
+    private enum CodingKeys:String,CodingKey {
+        case identity, items, pages, imported, embeddedMode, displayed, hasMore
+    }
+    public func continuation(on current:URL?,options:Options) -> URL? {
+        guard imported != true, options.mode == .first || options.mode == .authorized,
+              options.limit > count, options.commentPageBudget > pages,
+              let current, current == lastPage, let proposed, !seen.contains(proposed),
+              PageAdapter.forURL(current).accepts(proposed,from:current) else { return nil }
+        return proposed
+    }
     public var count: Int { items.count }
     public init(_ clip:Clip) { identity = clip.identity }
 
@@ -233,6 +275,18 @@ public struct VisibleReplies: Codable {
         guard combined.items.count > count || enriched else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }
         let updated = Array(combined.items.prefix(options.limit))
         guard try JSONEncoder().encode(updated).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
+        if imported != true {
+            seen.insert(page.url)
+            lastPage = page.url
+            proposed = nil
+            if options.mode == .first || options.mode == .authorized {
+                // Only consider links the user could follow on this very page.
+                // No networking occurs while adding a visible selection.
+                proposed = try? PageAdapter.forURL(page.url)
+                    .commentSlice(page,source:clip.canonical,links:true).next
+                if proposed != nil { hasMore = true }
+            }
+        }
         if slice.structured { embeddedMode = options.mode }
         displayed = slice.total ?? displayed
         if slice.more { hasMore = true }

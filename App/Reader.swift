@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import Photos
 import ImageIO
@@ -940,6 +941,7 @@ private struct RepairControls: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var showBrowser = false
+    @State private var startExtraction = false
     @State private var showReplyFiles = false
     @State private var busy = false
     @State private var issue: String?
@@ -959,10 +961,16 @@ private struct RepairControls: View {
                     Button("从同帖 HTML 补采评论") { showReplyFiles = true }
                 }
                 if RenderedPage.canOpen(clip) {
-                    Button("打开原网页并提取已加载内容") { showBrowser = true }
+                    if clip.platform == "小黑盒", clip.bodyResult != .saved {
+                        Button("加载小黑盒原帖并提取正文",systemImage:"doc.text.magnifyingglass") {
+                            startExtraction = true
+                            showBrowser = true
+                        }
+                    }
+                    Button("打开原网页并手动提取") { startExtraction = false; showBrowser = true }
                 }
             } header: { Text("补采") } footer: {
-                Text("另建收件箱预览，原资料保留。网页需手动确认提取。导入评论页须能核对同帖编号或规范链接。前 N 条和授权内继续也读取所选文件附带的笔记评论。")
+                Text("另建收件箱预览，原资料保留。只在你选择后加载原网页。导入评论页须能核对同帖编号或规范链接。前 N 条和授权内继续也读取所选文件附带的笔记评论。")
             }
             .disabled(busy || store.current != nil)
             .alert("无法补采", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
@@ -980,7 +988,7 @@ private struct RepairControls: View {
                 }
             }
             .sheet(isPresented:$showBrowser) {
-                LivePageSheet(clip:clip) { showBrowser = false; finish() }.modifier(ContextShield())
+                LivePageSheet(clip:clip, startExtraction:startExtraction) { showBrowser = false; finish() }.modifier(ContextShield())
             }
         }
     }
@@ -1020,11 +1028,13 @@ private struct PostView: UIViewRepresentable {
 
 private struct LivePageSheet: View {
     let clip: Clip
+    let startExtraction: Bool
     let complete: () -> Void
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var browser: PostBrowser?
     @State private var batch: VisibleReplies?
+    @State private var canOpenNext = false
     @State private var captureTask: Task<Void,Never>?
     @State private var loadingStatus: String?
     @State private var issue: String?
@@ -1034,7 +1044,12 @@ private struct LivePageSheet: View {
             VStack(spacing:8) {
                 Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
-                if let loadingStatus { ProgressView(loadingStatus).font(.footnote) }
+                if let loadingStatus {
+                    HStack {
+                        ProgressView(loadingStatus).font(.footnote)
+                        Button("停止提取") { captureTask?.cancel() }
+                    }
+                }
                 if let issue { Text(issue).foregroundStyle(.orange).padding(.horizontal) }
                 if let browser, clip.platform == "小黑盒", !busy {
                     Button("重新加载原帖",systemImage:"arrow.clockwise") {
@@ -1049,6 +1064,15 @@ private struct LivePageSheet: View {
                             if ["小红书","酷安"].contains(clip.platform) && store.options.mode != .none {
                                 Text("可逐页添加已展开的回复。提交后合并到新预览，关闭会丢弃未提交的选择。")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let batch, canOpenNext {
+                                    Button("打开原帖提供的下一页") {
+                                        do {
+                                            try browser.openNextReplies(batch,options:store.options)
+                                            canOpenNext = false
+                                            issue = nil
+                                        } catch { issue = error.localizedDescription }
+                                    }
+                                }
                                 HStack {
                                     Button("添加本页评论") { addPage() }
                                     if let batch {
@@ -1078,7 +1102,10 @@ private struct LivePageSheet: View {
                     guard let file = Bundle.main.url(forResource:"Preprocess",withExtension:"js") else {
                         throw Problem("缺少网页预处理资源，请从 Safari 分享。")
                     }
-                    browser = try await PostBrowser(clip:clip,scriptURL:file)
+                    let active = try await PostBrowser(clip:clip,scriptURL:file)
+                    guard !Task.isCancelled else { active.stop(); return }
+                    browser = active
+                    if startExtraction { capture(using:active) }
                 } catch { issue = "无法打开临时网页，请从 Safari 分享。" }
             }
         }
@@ -1092,6 +1119,7 @@ private struct LivePageSheet: View {
                 var pending = batch ?? VisibleReplies(clip)
                 let page = try await browser.snapshot()
                 try pending.append(page,for:clip,options:store.options)
+                canOpenNext = pending.continuation(on:page.url,options:store.options) != nil
                 batch = pending
                 issue = nil
             } catch { issue = error.localizedDescription }
@@ -1107,8 +1135,8 @@ private struct LivePageSheet: View {
             } catch { issue = error.localizedDescription }
         }
     }
-    private func capture(images:Bool = false) {
-        guard let browser else { return }
+    private func capture(images:Bool = false,using active:PostBrowser? = nil) {
+        guard let browser = active ?? browser, !busy else { return }
         busy = true
         issue = nil
         if !images && clip.platform == "小黑盒" { loadingStatus = "正在等候原帖正文…" }
@@ -1128,6 +1156,8 @@ private struct LivePageSheet: View {
                     try await store.library.enqueuePage(page,for:clip)
                 }
                 complete()
+            } catch is CancellationError {
+                issue = "已停止提取。可以展开页面后再试。"
             } catch { issue = error.localizedDescription }
         }
     }

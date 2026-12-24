@@ -39,6 +39,7 @@ struct RedNote {
             let thread = entry["comments"] as? JSON ?? [:]
             var block:JSON = ["comments":thread["list"] as? [JSON] ?? []]
             if let more = thread["hasMore"] as? Bool { block["hasMore"] = more }
+            if let count = thread.int("commentCount"), count >= 0 { block["commentCount"] = count }
             pair = (["commentData":block],note)
         }
         guard let (page,note) = pair else { return nil }
@@ -89,7 +90,7 @@ struct RedNote {
         let block = page["commentData"] as? JSON ?? [:]
         let count = block.int("commentCount") ?? (note["interactInfo"] as? JSON)?.int("commentCount")
         total = count.flatMap { $0 >= 0 ? $0 : nil }
-        more = block["hasMore"] as? Bool == true
+        var additional = block["hasMore"] as? Bool == true
         var rows: [Comment] = []
         func read(_ row: JSON, parent: String?, depth: Int) {
             guard depth < 12, rows.count < 1000, row.str("noteId") == id,
@@ -105,12 +106,19 @@ struct RedNote {
                 let to = otherNote == nil || otherNote == id ? target?.str("id").blankNil : nil
                 let ref = to == "0" || to == key ? parent : to ?? parent
                 let stamp = time(row.int("time")).map { ISO8601DateFormatter().string(from:$0) }
-                var comment = Comment(id:key,parent:ref,author:(row["user"] as? JSON)?.str("nickname").blankNil,
+                let user = row["user"] as? JSON
+                let author = user?.str("nickname").blankNil ?? user?.str("nickName").blankNil
+                var comment = Comment(id:key,parent:ref,author:author,
                                       content:text,time:stamp,source:source)
                 if let to, to != key, to != "0" { comment.directTarget = true }
                 if !pictures.isEmpty { comment.pendingPictures = pictures }
-                comment.likes = row.int("likeCount")
-                comment.replies = row.int("subCommentCount")
+                comment.likes = row.int("likeCount").flatMap { $0 >= 0 ? $0 : nil }
+                comment.replies = row.int("subCommentCount").flatMap { $0 >= 0 ? $0 : nil }
+                // Thread truncation is independent of the main list's hasMore.
+                // Never turn this count into a cursor or an invented page URL.
+                if let count = comment.replies, count > ((row["subComments"] as? [JSON])?.count ?? 0) {
+                    additional = true
+                }
                 rows.append(comment)
             }
             for child in row["subComments"] as? [JSON] ?? [] {
@@ -120,6 +128,7 @@ struct RedNote {
         if includeComments {
             for row in block["comments"] as? [JSON] ?? [] { read(row,parent:nil,depth:0) }
         }
+        more = additional
         comments = rows
     }
 

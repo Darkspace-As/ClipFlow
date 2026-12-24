@@ -39,18 +39,32 @@ struct CoolapkPage {
         let boxes = try scope.select(".feed-hot-reply, .reply-list, .comment-list")
         let rows = try boxes.select("""
             .hot-reply-item, .reply-item, .sub-reply-item, [data-reply-id], [data-comment-id], \
-            [id^=reply-], [id^=reply_], [id^=feed-reply-], [itemprop=comment][itemid]
+            [id^=reply-], [id^=reply_], [id^=feed-reply-], [itemprop=comment]
             """).array()
         var known = Set<ObjectIdentifier>()
         for node in rows.prefix(1000) where known.insert(ObjectIdentifier(node)).inserted {
             guard !node.hasClass("reply-target"), !node.hasClass("reply-to-user"), !node.hasClass("reply-quote") else { continue }
-            if node.field("itemprop") == "comment", let raw = node.field("itemid") {
-                guard let key = Self.replyID(raw, on: base),
-                      node.field("data-comment-id").map({ $0 == key }) ?? true else {
-                    try node.remove()
-                    continue
+            if node.field("itemprop") == "comment" {
+                // Only direct properties of this comment can identify it.
+                // A nested author's URL, quote or child is a different entity.
+                let links = node.children().array().compactMap { child -> String? in
+                    guard child.field("itemprop") == "url" else { return nil }
+                    return child.field("href") ?? child.field("content")
                 }
-                try node.attr("data-comment-id", key)
+                let urls = [node.field("itemid")].compactMap { $0 } + links
+                let ids = urls.compactMap { Self.replyID($0,on:base) }
+                if !urls.isEmpty {
+                    guard let key = ids.first, ids.count == urls.count, Set(ids).count == 1,
+                          node.field("data-comment-id").map({ Self.numericID($0) == key }) ?? true,
+                          node.field("data-reply-id").map({ Self.numericID($0) == key }) ?? true else {
+                        try node.remove()
+                        continue
+                    }
+                    try node.attr("data-comment-id", key)
+                } else if let key = node.field("data-reply-id").flatMap(Self.numericID)
+                    ?? node.field("id").flatMap(Self.anchorID), node.field("data-comment-id") == nil {
+                    try node.attr("data-comment-id",key)
+                }
             } else if let key = node.field("data-reply-id").flatMap(Self.numericID) ??
                           node.field("id").flatMap(Self.anchorID), node.field("data-comment-id") == nil {
                 try node.attr("data-comment-id",key)
@@ -99,7 +113,7 @@ struct CoolapkPage {
 
     private static func replyID(_ raw:String,on base:URL) -> String? {
         guard let link = URL(string:raw,relativeTo:base)?.absoluteURL, link.web, link.port == nil,
-              link.host == base.host, link.path == base.path,
+              link.scheme == base.scheme, link.host == base.host, link.path == base.path,
               let parts = URLComponents(url:link,resolvingAgainstBaseURL:false) else { return nil }
         let parameters = (parts.queryItems ?? []).filter { $0.name == "replyId" }
         if let fragment = link.fragment {

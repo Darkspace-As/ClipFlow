@@ -4,9 +4,23 @@ import ClipCore
 
 /// Opt-in manual check of user-selected public HTTPS pages. Never print query strings or page content.
 @main struct SamplePages {
-    static func main() async throws {
+    static func main() async {
+        do { try await verify() }
+        catch {
+            let failure = error as NSError
+            print("验证未完成",failure.domain,failure.code)
+            exit(1)
+        }
+    }
+
+    private static func verify() async throws {
         let local = ProcessInfo.processInfo.environment["CLIPFLOW_HTML_FILE"]
-        precondition(local == nil || CommandLine.arguments.count == 2, "A local page needs exactly one public source URL")
+        if let local {
+            guard CommandLine.arguments.count == 2, FileManager.default.isReadableFile(atPath:local) else {
+                print("请提供可读的页面文件与一个公开来源地址。")
+                exit(2)
+            }
+        }
         for address in CommandLine.arguments.dropFirst() {
             guard let url = URL(string:address), url.web, url.scheme == "https" else { continue }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
