@@ -19,7 +19,12 @@ struct PageAdapter: SourceAdapter {
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { name == "小红书" ? "dom/2.4" : domestic ? "dom/2.3" : "dom/1.2" }
+    var version: String {
+        switch name {
+        case "小红书", "小黑盒", "酷安": return "dom/2.5"
+        default: return domestic ? "dom/2.3" : "dom/1.2"
+        }
+    }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
          "评论":.partial, "回复":.partial, "分页":supportsCommentPages ? .partial : .unavailable, "授权":.permission,
@@ -145,7 +150,7 @@ struct PageAdapter: SourceAdapter {
             return failure
         }
         let inaccessible = name == "小黑盒" && (try? doc.select(".post-unavailable").first()) != nil
-        if blocked || gate || inaccessible || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && meta("og:description") == nil) {
+        if blocked || gate || inaccessible || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil) {
             return unavailable()
         }
         if name == "小黑盒" {
@@ -164,9 +169,8 @@ struct PageAdapter: SourceAdapter {
            let count = raw.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { displayedCount = Int(count.1) }
         if name == "小黑盒", let raw = get(".section-comments .nav-title, .link-comment .comment__comment-header",nil,scope),
            let count = raw.firstMatch(of:#/评论\s*[（(]?\s*([0-9]+)\s*[）)]?\s*$/#) { displayedCount = Int(count.1) }
-        if name == "酷安", let value = get(".feed-status .feed-reply a",nil,scope), let total = Int(value), total >= 0 {
-            displayedCount = total
-        }
+        let coolapk = name == "酷安" ? try CoolapkPage(doc,scope:scope,id:c.sourceID,base:url) : nil
+        displayedCount = coolapk?.total ?? displayedCount
         var visible = try extractComments(scope,source:c.canonical,enabled:mode != .none)
         if structured {
             visible += red?.comments ?? []
@@ -263,8 +267,12 @@ struct PageAdapter: SourceAdapter {
         if mode != .none, name == "酷安", visible.isEmpty, let count = displayedCount, count > 0 {
             c.coverage.stop = "仅有评论计数，未取得原评论"
         }
+        coolapk?.annotate(&c)
         if structured && red?.more == true && c.coverage.stop == "仅本页，无分页" {
             c.coverage.stop = "仅分享页附带评论，来源还有更多"
+        }
+        if name == "小红书" && mode != .none && c.commentRows.contains(where:{ ($0.comment.replies ?? 0) > $0.capturedReplies }) {
+            c.warnings.append("部分楼层还有未展示的回复。可展开后从原帖补采。")
         }
         if name == "酷安", let cover = try scope.select(".message-cover img").first() {
             _ = md.add(cover.pictureSource,.cover,cover.field("alt"))

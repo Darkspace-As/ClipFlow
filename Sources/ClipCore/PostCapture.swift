@@ -65,13 +65,15 @@ extension RenderedPage {
             }
             throw PostFailure.empty
         }
-        return Signature(text:preview.markdown,title:preview.title,author:preview.author,images:preview.pictures.map(\.source))
+        return Signature(text:preview.markdown,title:preview.title,author:preview.author,images:preview.pictures.map(\.source),
+                         placeholder:html.contains("img-placeholder"))
     }
     struct Signature: Equatable {
         let text:String
         let title:String
         let author:String?
         let images:[String?]
+        let placeholder:Bool
     }
 }
 
@@ -89,6 +91,7 @@ extension RenderedPage {
                       reload:() -> Bool, progress:(String) -> Void) async throws -> RenderedPage {
         var previous:RenderedPage.Signature?
         var hadContent = false
+        var placeholderSamples = 0
         let deadline = ContinuousClock.now.advanced(by:.seconds(30))
         for pass in 0...1 {
             for index in 0..<attempts {
@@ -100,13 +103,20 @@ extension RenderedPage {
                     let page = try await read()
                     let signature = try await page.articleSignature(for:clip)
                     try Task.checkCancellation()
-                    if previous == signature { return page }
+                    if previous == signature {
+                        if !signature.placeholder || placeholderSamples >= 3 { return page }
+                        placeholderSamples += 1
+                        progress("正文已加载，仍有图片占位。可滚动页面加载图片…")
+                        continue
+                    }
+                    placeholderSamples = 0
                     previous = signature
                     hadContent = true
                     lastIssue = .changing
                     progress("已找到正文，正在核对图片和段落…")
                 } catch let failure as PostFailure {
                     previous = nil
+                    placeholderSamples = 0
                     initialIssue = initialIssue ?? failure
                     lastIssue = failure
                     guard failure.retryable else { throw failure }

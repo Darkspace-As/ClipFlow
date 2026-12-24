@@ -37,7 +37,12 @@ extension PageAdapter {
         case "酷安": selector = "#feed-detail, .feed-detail, [data-feed-id]"
         case "小黑盒":
             let links = try doc.select(".hb-bbs-link__content")
-            if links.size() > 1 { return nil }
+            if links.size() > 1 {
+                guard let id else { return nil }
+                let matches = links.array().filter { $0.field("data-link-id") == id }
+                guard matches.count == 1 else { return nil }
+                return matches[0]
+            }
             if let link = links.first() {
                 if let id, let declared = link.field("data-link-id"), id != declared { return nil }
                 return link
@@ -59,6 +64,16 @@ extension PageAdapter {
     func postBody(_ scope: Element) throws -> Element? {
         if name == "小黑盒" {
             // Keep sibling sections of a single post, never combine distinct posts.
+            // A single verified post can place consecutive article blocks
+            // directly under its main wrapper rather than a post__container.
+            let direct = scope.children().array().filter { $0.hasClass("hb-article") }
+            if direct.count > 1 && (scope.hasClass("hb-bbs-link__content") || scope.hasClass("post-detail") || scope.id() == "post-static") {
+                let body = try SwiftSoup.parseBodyFragment("")
+                if let root = body.body() {
+                    for block in direct { try root.appendChild(block) }
+                    return root
+                }
+            }
             let wrappers = try scope.select(".post__container .post__content, .bbs-link-article-content")
             if wrappers.size() == 1, let content = wrappers.first() {
                 let sections = try content.select(".hb-article")

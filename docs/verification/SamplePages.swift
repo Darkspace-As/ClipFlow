@@ -19,7 +19,8 @@ import ClipCore
             guard let receipt = try inbox.list().first(where:{ $0.id == id }) else { continue }
             let library = Library(inbox:inbox)
             var options = Options()
-            options.pictures = local == nil && ProcessInfo.processInfo.environment["CLIPFLOW_IMAGES"] == "1"
+            let imageFlag = local == nil ? "CLIPFLOW_IMAGES" : "CLIPFLOW_HTML_IMAGES"
+            options.pictures = ProcessInfo.processInfo.environment[imageFlag] == "1"
             options.mode = ProcessInfo.processInfo.environment["CLIPFLOW_COMMENTS"] == "first" ? .first : .visible
             let c = try await library.prepare(receipt,options:options)
             print(url.host ?? "-", c.platform, c.bodyResult.rawValue, c.markdown.count,
@@ -56,6 +57,12 @@ import ClipCore
             precondition(checked.assets.map(\.role) == c.assets.map(\.role))
             precondition(checked.assets.map(\.path) == c.assets.map(\.path))
             precondition(checked.author == c.author && checked.publishedText == c.publishedText)
+            for item in checked.assets {
+                guard let path = item.path else { continue }
+                let original = try Data(contentsOf:library.saved(saved.id).appendingPathComponent(path),options:.mappedIfSafe)
+                let restored = try Data(contentsOf:clean.saved(copy.id).appendingPathComponent(path),options:.mappedIfSafe)
+                precondition(!original.isEmpty && original == restored)
+            }
             print("ZIP restore OK",checked.adapter)
         }
     }

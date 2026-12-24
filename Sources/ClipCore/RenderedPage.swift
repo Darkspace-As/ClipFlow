@@ -43,6 +43,7 @@ extension Library {
         receipt.input.selection = page.selection
         receipt.input.html = page.html
         receipt.input.renderedURL = page.url.absoluteString
+        receipt.input.forceVersion = true
         receipt.input.resolvedPostID = preview.sourceID
         return try receipt.commit()
     }

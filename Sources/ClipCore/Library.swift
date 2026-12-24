@@ -238,6 +238,7 @@ public actor Library {
         receipt.input.text = clip.sharedText ?? original
         receipt.input.html = html
         receipt.input.suppliedPage = true
+        receipt.input.forceVersion = true
         receipt.input.resolvedPostID = clip.sourceID
         return try receipt.commit()
     }
@@ -258,7 +259,11 @@ public actor Library {
             return try finish(result,temp:temp)
         }
         var options = options
-        if !explicit {
+        if !explicit && input.forceVersion == true {
+            // A requested repair must parse the supplied page even when ordinary
+            // background receipts default to link-only. Explicit preview wins.
+            options.sourceOnly = false
+        } else if !explicit {
             if input.sourceOnly == true { options.sourceOnly = true }
             else if !options.sourceOnly, try captureAsLinkOnly(input) { options.sourceOnly = true }
         }
@@ -430,8 +435,9 @@ public actor Library {
         let matches = known.filter { $0.identity == clip.identity }
         if let prior = Clip.preferred(matches) {
             guard !prior.isTrashed else { throw Problem("相同内容在回收站中，请先恢复再收录。") }
-            if duplicates != .version {
-                guard let input = try inbox.list().first(where:{ $0.id == edited.id }), input.files.isEmpty,
+            let receipt = duplicates == .version ? nil : try inbox.list().first(where:{ $0.id == edited.id })
+            if duplicates != .version, receipt?.forceVersion != true, receipt?.repair == nil {
+                guard let input = receipt, input.files.isEmpty,
                       input.selection?.blankNil == nil, edited.correction == preview?.correction,
                       edited.ocr == preview?.ocr, edited.title == preview?.title,
                       edited.personal.tags == preview?.personal.tags, edited.personal.collection == preview?.personal.collection

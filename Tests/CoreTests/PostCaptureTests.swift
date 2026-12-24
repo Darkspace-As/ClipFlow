@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import Intake
 @testable import ClipCore
 
 final class PostCaptureTests: XCTestCase {
@@ -106,5 +107,31 @@ final class PostCaptureTests: XCTestCase {
         XCTAssertFalse(post.markdown.contains("另一篇"))
         XCTAssertFalse(post.markdown.contains("无关卡片"))
         XCTAssertEqual(post.pictures.count,1)
+    }
+
+    @MainActor func testPlaceholdersAndSiblingSectionsSelectOnlyMatchingPost() async throws {
+        let pending = page("<div class='hb-article'><p>开篇</p><span class='img-placeholder'></span></div>")
+        let active = """
+        <div class="hb-bbs-link__content" data-link-id="abcd"><div class="hb-article">无关</div></div>
+        <div class="hb-bbs-link__content" data-link-id="65ea71f5262c">
+        <div class="hb-article"><p>开篇</p><img src="/1.jpg"></div>
+        <div>不属于正文</div>
+        <div class="hb-article"><p>结尾</p><img src="/2.jpg"></div>
+        </div>
+        """
+        let full = RenderedPage(url:target,html:active,selection:nil)
+        var values = [pending,pending,pending,full,full]
+        var capture = PostCapture()
+        capture.delay = .zero
+        let post = try await capture.run(for:clip,read:{ try XCTUnwrap(values.isEmpty ? nil : values.removeFirst()) },reload:{ false },progress:{ _ in })
+        let signature = try await post.articleSignature(for:clip)
+        XCTAssertTrue(signature.text.contains("开篇") && signature.text.contains("结尾"))
+        XCTAssertFalse(signature.text.contains("无关") || signature.text.contains("不属于正文"))
+        XCTAssertEqual(signature.images.compactMap { $0 }.map { URL(string:$0)?.lastPathComponent },["1.jpg","2.jpg"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store = Library(inbox:Inbox(root:root))
+        _ = try await store.enqueuePage(post,for:clip)
+        XCTAssertEqual(try store.inbox.list().first?.forceVersion,true)
     }
 }

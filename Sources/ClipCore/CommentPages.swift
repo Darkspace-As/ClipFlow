@@ -46,6 +46,7 @@ extension PageAdapter {
         guard !["登录","安全验证","验证码","请先登录"].contains(try doc.title()),
               !["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains(where:text.contains),
               let scope = try postScope(doc,id:id) else { throw Problem("评论页面不可读或与原帖不符。") }
+        let coolapk = name == "酷安" ? try CoolapkPage(doc,scope:scope,id:id,base:page.url) : nil
         if fileMode != nil, name == "酷安", try !scope.select(".hot-reply-footer").isEmpty(),
            try scope.select(".feed-hot-reply .hot-reply-item, .reply-item, [data-reply-id], [data-comment-id], .sub-reply-item").isEmpty() {
             throw Problem("这个酷安页面只提供打开 App 的入口。请选已展开原评论的网页。")
@@ -59,22 +60,41 @@ extension PageAdapter {
         let visible = try extractComments(scope,source:source,enabled:true)
         let embedded = note?.comments ?? []
         let rows = visible + embedded
+        let total = coolapk?.total ?? note?.total
+        let more = note?.more == true ||
+            (coolapk?.appPrompt == true && (total ?? 0) > Set(rows.map(\.id)).count)
         if rows.isEmpty, fileMode == .visible, note != nil {
             throw Problem("没有带编号的可见评论。如需读取网页附带的原评论，请在设置中选择前 N 条。")
         }
-        guard links else { return (rows,nil,!embedded.isEmpty,note?.total,note?.more == true) }
+        guard links else { return (rows,nil,!embedded.isEmpty,total,more) }
         let boxes = try scope.select(".comments-container, .comment-list, .feed-hot-reply, .reply-list, .feed-replies, .comment-pagination, .reply-pagination")
         var urls = Set<URL>()
         for link in try boxes.select("a[href]") {
-            let label = try link.text()
+            let labels = [try link.text().blankNil, link.field("aria-label"), link.field("title")].compactMap { $0 }
             let rel = link.field("rel")?.lowercased().split(separator:" ") ?? []
+            guard !link.hasClass("app-open"), !link.hasClass("disabled"), !link.hasAttr("onclick"), !link.hasAttr("disabled"),
+                  link.field("aria-disabled") != "true" else { continue }
             guard rel.contains("next") || link.hasClass("next") ||
-                  ["下一页","下一页评论","更多评论","加载更多评论","下一页回复"].contains(label) else { continue }
+                  labels.contains(where: { ["下一页","下一页评论","更多评论","加载更多评论","下一页回复"].contains($0) })
+            else { continue }
+            var ancestor = link.parent(), blocked = false
+            while let element = ancestor {
+                if element.hasClass("disabled") || element.field("aria-disabled") == "true" ||
+                    element.hasClass("reply-text") || element.hasClass("reply-message") ||
+                    element.hasClass("reply-content") || element.hasClass("comment-text") ||
+                    element.field("itemprop") == "text" || element.hasAttr("data-comment-body") {
+                    blocked = true
+                    break
+                }
+                if element === scope { break }
+                ancestor = element.parent()
+            }
+            guard !blocked else { continue }
             guard let raw = link.field("href"), let url = URL(string:raw,relativeTo:page.url)?.absoluteURL,
                   accepts(url,from:page.url) else { continue }
             urls.insert(url)
         }
-        return (rows,urls.count == 1 ? urls.first : nil,!embedded.isEmpty,note?.total,note?.more == true)
+        return (rows,urls.count == 1 ? urls.first : nil,!embedded.isEmpty,total,more)
     }
 }
 
@@ -126,7 +146,12 @@ extension Library {
                 let slice = try site.commentSlice(RenderedPage(url:next,html:html,selection:nil),source:next.absoluteString,links:true)
                 clip.coverage.cursor = nil
                 clip.coverage.total = slice.total ?? clip.coverage.total
-                guard !slice.items.isEmpty else { clip.coverage.stop = "后续页无可核验评论"; break }
+                guard !slice.items.isEmpty else {
+                    clip.coverage.stop = site.name == "酷安" && slice.more
+                        ? "后续页面需在酷安 App 查看评论" : "后续页无可核验评论"
+                    break
+                }
+                if site.name == "酷安" { clip.coverage.sort = "原页及后续页的展示顺序" }
                 let combined = Comments.merging(clip.comments,with:slice.items)
                 if combined.detached { clip.warnings.append("部分回复关系异常，已解除无效关联。") }
                 // A resumed page can repeat the previous rows. They may fill in
@@ -200,6 +225,9 @@ public struct VisibleReplies: Codable {
         let enriched = zip(items,combined.items).contains { old,new in
             (old.directTarget != true && new.directTarget == true) ||
                 (old.parent == nil && new.parent != nil) ||
+                (old.author == nil && new.author != nil) ||
+                (old.time == nil && new.time != nil) ||
+                old.likes != new.likes || old.replies != new.replies ||
                 (old.pendingPictures == nil && new.pendingPictures != nil)
         }
         guard combined.items.count > count || enriched else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }

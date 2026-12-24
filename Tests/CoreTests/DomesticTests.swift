@@ -260,11 +260,24 @@ final class DomesticTests: XCTestCase {
         let list = try inbox.list()
         XCTAssertEqual(list.count,2)
         let input = try XCTUnwrap(list.first { $0.id == other })
-        let clip = try await Library(inbox:inbox).prepare(input)
+        var defaults = Options()
+        defaults.sourceOnly = true
+        let clip = try await Library(inbox:inbox).prepare(input,options:defaults)
         XCTAssertEqual(clip.identity,failed.identity)
         XCTAssertEqual(clip.original,link.absoluteString)
         XCTAssertEqual(clip.provenance,"用户补充 HTML")
         XCTAssertEqual(clip.markdown,"合法补充")
+        _ = try await store.save(clip)
+        try await store.updatePersonal(clip.item) { $0.notes = "私人笔记" }
+        try Data(html.replacingOccurrences(of:"合法补充",with:"二次补采").utf8).write(to:page)
+        let next = try await store.supplement(clip,page:page)
+        let replacement = try XCTUnwrap(inbox.list().first { $0.id == next })
+        let revised = try await store.prepare(replacement,options:defaults)
+        let latest = try await store.save(revised,duplicates:.touch)
+        XCTAssertEqual(latest.id,next)
+        XCTAssertEqual(latest.markdown,"二次补采")
+        XCTAssertEqual(latest.personal.notes,"私人笔记")
+        XCTAssertEqual(try BundleIO.check(store.saved(clip.id)).markdown,"合法补充")
     }
 
     func testShareTextCannotMasqueradeAsBody() async throws {

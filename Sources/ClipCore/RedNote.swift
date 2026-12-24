@@ -17,21 +17,29 @@ struct RedNote {
     let comments: [Comment]
 
     init?(_ doc: Document, id: String, source: String?, includeComments: Bool, preferLarge:Bool = false) {
-        let marker = "window.__SETUP_SERVER_STATE__"
         guard let scripts = try? doc.select("script:not([src])") else { return nil }
         var pair: (JSON, JSON)?
         for script in scripts {
             let raw = script.data().trimmingCharacters(in:.whitespacesAndNewlines)
-            guard raw.utf8.count < 2 << 20, raw.hasPrefix(marker) else { continue }
-            var value = raw.dropFirst(marker.count).trimmingCharacters(in:.whitespacesAndNewlines)
-            guard value.first == "=" else { continue }
-            value.removeFirst()
-            if value.last == ";" { value.removeLast() }
-            guard let obj = try? JSONSerialization.jsonObject(with:Data(value.utf8)) as? JSON,
-                  let page = obj["LAUNCHER_SSR_STORE_PAGE_DATA"] as? JSON,
-                  let note = page["noteData"] as? JSON, note.str("noteId") == id else { continue }
-            pair = (page,note)
-            break
+            guard raw.utf8.count < 2 << 20 else { continue }
+            if let state = Self.envelope(raw,marker:"window.__SETUP_SERVER_STATE__"),
+               let page = state["LAUNCHER_SSR_STORE_PAGE_DATA"] as? JSON,
+               let note = page["noteData"] as? JSON, note.str("noteId") == id {
+                pair = (page,note)
+                break
+            }
+            // Desktop exports can contain recommendations and multiple open
+            // notes. Both the route and the inner ID must identify this page.
+            guard pair == nil, let state = Self.envelope(raw,marker:"window.__INITIAL_STATE__"),
+                  let store = state["note"] as? JSON,
+                  store.str("currentNoteId").blankNil.map({ $0 == id }) ?? true,
+                  let details = store["noteDetailMap"] as? JSON,
+                  let entry = details[id] as? JSON, let note = entry["note"] as? JSON,
+                  note.str("noteId") == id else { continue }
+            let thread = entry["comments"] as? JSON ?? [:]
+            var block:JSON = ["comments":thread["list"] as? [JSON] ?? []]
+            if let more = thread["hasMore"] as? Bool { block["hasMore"] = more }
+            pair = (["commentData":block],note)
         }
         guard let (page,note) = pair else { return nil }
         func time(_ raw: Int?) -> Date? {
@@ -41,7 +49,7 @@ struct RedNote {
         let user = note["user"] as? JSON
         title = note.str("title").blankNil
         body = note.str("desc").blankNil
-        author = user?.str("nickName").blankNil
+        author = user?.str("nickName").blankNil ?? user?.str("nickname").blankNil
         userID = user?.str("userId").blankNil
         avatar = user?.str("avatar").blankNil
         published = time(note.int("time"))
@@ -63,12 +71,14 @@ struct RedNote {
             }
         }
         images = (note["imageList"] as? [JSON] ?? []).compactMap { image in
-            let base = image.str("url").blankNil ?? image.str("urlDefault").blankNil
+            let variants = image["infoList"] as? [JSON] ?? []
+            let detail = variants.first { $0.str("imageScene") == "H5_DTL" }
+            let base = image.str("url").blankNil ?? image.str("urlDefault").blankNil ?? detail?.str("url").blankNil
             guard preferLarge else { return base }
             var choice = base
             var best = max(0,image.int("width") ?? 0)
             if let base, let (width,url) = widths[base], width > best { best = width; choice = url }
-            for variant in image["infoList"] as? [JSON] ?? [] {
+            for variant in variants {
                 guard let width = variant.int("width"), width > best, width <= 32_000,
                       let address = URL(string:variant.str("url")), PublicWeb.allowed(address) else { continue }
                 best = width
@@ -111,5 +121,37 @@ struct RedNote {
             for row in block["comments"] as? [JSON] ?? [] { read(row,parent:nil,depth:0) }
         }
         comments = rows
+    }
+
+    /// Accept a single JSON assignment. Some page serializers use the
+    /// JavaScript literal undefined for a missing value. Only replace the
+    /// unquoted token. Reject executable suffixes and all other expressions.
+    private static func envelope(_ source:String,marker:String) -> JSON? {
+        guard source.hasPrefix(marker) else { return nil }
+        var raw = source.dropFirst(marker.count).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard raw.first == "=" else { return nil }
+        raw.removeFirst()
+        if raw.last == ";" { raw.removeLast() }
+        var data = Data(raw.utf8)
+        if raw.contains("undefined") {
+            let bytes = Array(raw.utf8)
+            let missing = Array("undefined".utf8)
+            var i = 0, quoted = false, escaped = false
+            data.removeAll(keepingCapacity:true)
+            while i < bytes.count {
+                let b = bytes[i]
+                if escaped { escaped = false }
+                else if quoted && b == 92 { escaped = true }
+                else if b == 34 { quoted.toggle() }
+                else if !quoted, b == 117, bytes[i...].starts(with:missing) {
+                    data.append(contentsOf:"null".utf8)
+                    i += missing.count
+                    continue
+                }
+                data.append(b)
+                i += 1
+            }
+        }
+        return try? JSONSerialization.jsonObject(with:data) as? JSON
     }
 }
