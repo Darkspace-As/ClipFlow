@@ -1,5 +1,7 @@
 # 验收记录 · 2026-12-24 至 25 日
 
+[重构验证与未执行项](rebuild/VALIDATION.md)单列，以下为改造前的验收记录。
+
 ## 未签名真机候选 0.1.0（1） · 2026-12-25
 
 [候选提交 3e01cab3867475d46689eee0d58956826e2cdbd0](https://github.com/Darkspace-As/ClipFlow/commit/3e01cab3867475d46689eee0d58956826e2cdbd0) 由[构建 51641732737 第一次运行](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/job/159625824096)生成。Xcode 26.6（17F113），iOS SDK 26.5，Release，iphoneos，generic/platform=iOS。当前环境无可用签名材料。构建没有请求证书，也未发布商店版本。

@@ -1,8 +1,15 @@
 # 工程与数据流
 
-`ClipFlow.xcodeproj` 直接引用根目录 Swift Package。两个原生目标共享配置和 App Group entitlement。主应用使用 SwiftUI、Vision、AVKit、AppIntents 和 Keychain。分享扩展只链接 Intake，减少驻留时间。不依赖后端。只有用户主动打开支持的来源时，才用临时 WKWebView 读取加载后的网页。
+`ClipFlow.xcodeproj` 直接引用根目录 Swift Package。主应用、分享扩展和小组件三个目标共享项目配置及 App Group，小组件单独声明数据保护。主应用使用 SwiftUI、Vision、AVKit、AppIntents 和 Keychain。分享扩展只链接 Intake，减少驻留时间。不依赖后端。只有用户主动打开支持的来源时，才用临时 WKWebView 读取加载后的网页。
 
-## 边界
+## 重构后的共享边界
+
+- App/Navigation 负责手机导航、iPad 三栏和阅读上下文。Store 汇合收件、任务、选择和导出请求。新页面共享 Library actor、Cloud 与个人资料。目录逻辑见 Catalog，规则在 Rules，阅读编辑在 Reading。
+- 收件时记录未来重复策略和目标文件夹。收录默认需预览确认；补采强制新版本；人工正文与其图片快照绑定。旧数据按可选字段兼容读取，迁移和回退见[接手记录](rebuild/HANDOFF.md)。
+- 主应用私有缓存负责本机图片文字索引，Spotlight 独立选择共享范围。Widget 只读取选择开启后生成的投影，清除投影不触及收藏。应用锁和投屏情景各有独立职责。
+- LibraryBackup 用于备份与恢复。单条 Markdown 和批量导出、FileConnections 的用户所选目录、NoteTransfer 的选定文本、115 队列彼此独立。
+
+## 基线模块边界
 
 |位置|职责|
 |---|---|

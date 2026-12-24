@@ -1,5 +1,7 @@
 # 真机测试候选包
 
+以下工作流和两目标候选记录适用于原开发分支。重构分支禁止触发远端 CI，未构建新版 IPA。当前本地脚本还要求 ClipFlowWidget.appex 和小组件的 App Group 与数据保护配置，见[本地验收步骤](rebuild/VALIDATION.md)。
+
 候选构建使用 [ClipFlow 专用工作流](../.github/workflows/candidate.yml)。它只打包开发分支上的未签名真机版本，不访问证书、Apple 账号或 115 登录信息。原生检查工作流另行编译和测试模拟器。发布渠道仅限本次开发测试。
 
 ## 下载与校验

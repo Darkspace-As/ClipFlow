@@ -2,11 +2,15 @@
 
 面向 iPhone 和 iPad 的原生内容剪藏工具。把分享、网页、选中文字、截图和文件整理为可搜索的本机资料与可带走的 Markdown 归档。
 
-**当前为开发版，最低 iOS / iPadOS 17。** 已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
+**重构分支 `refactor/clipflow-liquid-glass`，最低 iOS / iPadOS 17。** 从 `953d224` 的已有开发工程接续。新界面使用收藏、分类、搜索和独立收录按钮，iPad 增加分栏。当前重构通过 Linux Swift 核心回归，未用 Xcode 编译，也未生成新版 IPA。参见[重构范围](docs/rebuild/PRODUCT_SPEC.md)、[状态表](docs/rebuild/STATUS.md)、[本轮验证](docs/rebuild/VALIDATION.md)与[接手说明](docs/rebuild/HANDOFF.md)。
+
+## 改造前的基线与历史验证
+
+已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
 
 [3e01cab 原生构建与 UI 测试通过](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732549/job/159625822694)。Xcode 26.6 构建了主应用、分享扩展与 UI 测试。分享扩展原有的两条并发警告已消失。iPhone 17 Pro 模拟器上通过了文本收件、预览、保存、重启与重读。Linux Swift Release 联网回归通过 53 项。上轮小黑盒 8 个固定地址经三轮 macOS WebKit 复测，每轮取得相同的 6 篇。小红书已验证两层回复与评论配图。酷安样本仅见评论计数，两站真实分页均待验证。设备分享、OCR 和 115 真实授权仍需验收。
 
-## iPhone / iPad 真机候选 0.1.0（1）
+## 旧版 iPhone / iPad 候选 0.1.0（1），不含本轮改动
 
 [下载完整交付包](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790399397) · [仅下载 ClipFlow-unsigned.ipa](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790923308) · [构建记录](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737) · [签名与复测说明](docs/DEVICE_CANDIDATE.md)
 
@@ -19,7 +23,7 @@
 第一次构建需要访问 Swift Package 依赖。以下命令在 macOS 仓库根目录执行。
 
 ```sh
-git switch codex/clipflow-ios-foundation
+git switch refactor/clipflow-liquid-glass
 xcodebuild -list -project ClipFlow.xcodeproj
 xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -29,7 +33,7 @@ swift test
 
 ### 签名与共享
 
-在 Apple 开发者账户为主应用、其 .Share 扩展和同一个 App Group 配置能力。复制下列格式到本地忽略的 `Config/Local.xcconfig` 并替换示例值。两个目标继承项目配置，检查 Signing & Capabilities。仓库默认标识仅用于开发。未指定团队或 115 凭据。
+在 Apple 开发者账户为主应用、.Share 分享扩展、.Widget 小组件和同一个 App Group 配置能力。复制下列格式到本地忽略的 `Config/Local.xcconfig` 并替换示例值。三个目标继承项目配置，检查 Signing & Capabilities。仓库默认标识仅用于开发。未指定团队或 115 凭据。
 
 ```xcconfig
 BASE_BUNDLE_ID = org.example.clipflow
@@ -38,17 +42,24 @@ DEVELOPMENT_TEAM =
 DRIVE_APP_ID =
 ```
 
-- 真机将 BASE_BUNDLE_ID 换成注册的标识，DEVELOPMENT_TEAM 填入开发团队 ID。扩展自动追加 `.Share`。CLIP_GROUP 需与已注册的组完全一致。
+- 真机将 BASE_BUNDLE_ID 换成注册的标识，DEVELOPMENT_TEAM 填入开发团队 ID。两个扩展自动追加 `.Share` 和 `.Widget`。小组件需要 Data Protection 的 NSFileProtectionComplete。CLIP_GROUP 需与已注册的组完全一致。
 - 共享空间不可用时主应用会提示仅本机运行，仍可测试粘贴、文件及恢复。分享与快捷指令需要正确配置共享空间。修改标识前先导出已有资料。
 - 115 需要[正式接入条件](docs/STORAGE_115.md)。应用不需要 AppSecret 或 Python。不要把账号、令牌或签名文件放进仓库。
 
 ## 第一次剪藏
 
-1. 从分享面板选择「摘存」，或在收件箱粘贴 [W3C 测试文章](https://www.w3.org/Provider/Style/URI.html)。Safari 可同时提供当前页面和选中文字。普通分享链接不会携带登录状态。主应用支持一次加入多条链接。快捷指令可搜索「将链接或文字加入摘存」。
+1. 从分享面板选择「摘存」，或点独立加号，在收录框粘贴 [W3C 测试文章](https://www.w3.org/Provider/Style/URI.html)。Safari 可同时提供当前页面和选中文字。普通分享链接不会携带登录状态。主应用支持一次加入多条链接。快捷指令可搜索「将链接或文字加入摘存」。
 2. 打开摘存等待提取。设置可切换图片和评论模式。文件入口可选多图、截图、TXT、Markdown、HTML、PDF、本机视频和字幕。原始图片保留，识别结果可编辑。只导入有权保存的材料。
-3. 点入预览，核对缺失、标题、收藏夹、标签和用户补充，再保存到本机。断网重启后到资料库查找。重新采集会另存快照，同一条目可在阅读页切换保存版本。
-4. 阅读页右上角可以导出 Markdown 目录或 ZIP。通过「从文件导入」选择原目录或原 ZIP 恢复。ZIP 更适合跨设备传输。
+3. 点入预览，核对缺失、标题、收藏夹、标签和用户补充，再保存到本机。断网重启后到「搜索」查找。默认重新采集会另存快照，同一条目可在阅读页切换保存版本。
+4. 阅读页右上角可以导出 Markdown 目录或 ZIP。通过「收录 → 导入 → 恢复单条 ZIP 或归档目录」选择原目录或原 ZIP 恢复。ZIP 更适合跨设备传输。
 5. 配置 115 后在设置中扫码并选定目录。在预览时勾选上传或从阅读页排队。任务页可暂停、重试与取回核验。重新扫码后请确认目标目录并重新排队，旧任务不会沿用新授权。上传会包含笔记、标签、来源参数及实际附件，请先确认范围。
+
+### 新界面与归档
+
+- 侧栏进入回顾、统计、星标、图库、摘录、回收站、自动化和设置。长按收藏即可整理，详情页用浮动工具条切换目录、排版、摘录和沉浸。收录框输入 `/` 可查看命令。支持同一收藏的个人编辑保护和版本切换。
+- 设置按外观浏览、阅读播放、收录整理、快捷自动化、数据连接、帮助关于分组。剪贴板主动检查、系统搜索、组件共享、自动备份和 URL 调用默认关闭。允许 URL 调用后，存入操作仍需要本机钥匙串令牌。
+- 单条和批量导出含 Markdown、真实本地附件和校验清单。新版单条格式为 v2，仍可读 v1。整库备份另含全部版本、回收站和个人资料。**备份是明文 ZIP，请妥善保管。** 恢复保留已有数据。更多边界见[格式说明](docs/ARCHIVE_FORMAT.md)。
+- Obsidian 文件夹与 iCloud Drive 需要本次选择可写目录。Notion 需要自行授权，flomo、备忘录、飞书仅交接给目标应用。连接验收状态见[状态表](docs/rebuild/STATUS.md)。
 
 ### 国内分享链接
 

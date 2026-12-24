@@ -1,5 +1,7 @@
 # 开发交接 · 2026-12-25
 
+当前接手请从[重构分支交接](rebuild/HANDOFF.md)开始。以下内容保留为原开发分支历史。
+
 仓库 [Darkspace-As/ClipFlow](https://github.com/Darkspace-As/ClipFlow)。工作分支 [codex/clipflow-ios-foundation](https://github.com/Darkspace-As/ClipFlow/tree/codex/clipflow-ios-foundation)。起点 2c34f49aca0a3f6803dfa36378f74edc3b13a3d6。未合入 main，未申请外部审核。接手先 fetch 并检查状态、远端历史及[验收记录](ACCEPTANCE.md)，以实际最新分支为准。
 
 ## 先验收设备候选
