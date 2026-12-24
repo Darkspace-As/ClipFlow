@@ -1,0 +1,153 @@
+import Foundation
+import Intake
+
+public enum Outcome: String, Codable {
+    case saved = "已保存", remote = "仅链接", failed = "失败", skipped = "已跳过", partial = "部分取得", unknown = "未取得"
+}
+public enum Role: String, Codable {
+    case image, screenshot, avatar, icon, cover, thumbnail, video, subtitle, document, comment
+    public var picture: Bool { [.image,.screenshot,.avatar,.icon,.cover,.thumbnail].contains(self) }
+}
+public struct Asset: Codable, Identifiable {
+    public var id = UUID()
+    public var role: Role
+    public var order: Int
+    public var source: String?
+    public var caption: String?
+    public var path: String?
+    public var size: Int?
+    public var type: String?
+    public var result = Outcome.remote
+}
+public enum CommentMode: String, Codable, CaseIterable {
+    case none = "不取评论", visible = "当前可见", first = "前 N 条", authorized = "授权内继续"
+}
+public struct Comment: Codable, Identifiable {
+    public enum Kind: String, Codable { case original, thread, quote }
+    public var id: String
+    public var parent: String?
+    public var author: String?
+    public var content: String
+    public var time: String?
+    public var source: String?
+    public var kind = Kind.original
+    public var likes: Int?
+    public var replies: Int?
+    public var assets: [UUID] = []
+    enum CodingKeys: String, CodingKey {
+        case id = "comment_id", parent = "parent_id", author, content, time, source, kind, likes, replies, assets
+    }
+}
+
+public struct Coverage: Codable {
+    public var mode = CommentMode.none
+    public var limit = 50
+    public var requests = 0
+    public var fetched = 0
+    public var total: Int?
+    public var sort = "页面顺序"
+    public var cursor: String?
+    public var scope = "本次输入"
+    public var stop = "未请求"
+    public var date = Date()
+}
+public struct CommentPage {
+    public var items: [Comment]
+    public var next: String?
+    public var total: Int?
+}
+public enum Comments {
+    public static func collect(mode: CommentMode, limit: Int, budget: Int, seconds: TimeInterval = 20,
+        page: (String?) async throws -> CommentPage) async -> ([Comment], Coverage) {
+        var log = Coverage(mode: mode, limit: limit)
+        var seen = Set<String>(), cursors = Set<String>(), result: [Comment] = []
+        guard mode != .none else { return (result,log) }
+        log.stop = "请求预算已用完"
+        while log.requests < budget {
+            guard Date().timeIntervalSince(log.date) < seconds else { log.stop = "时间预算已用完"; break }
+            do {
+                try Task.checkCancellation()
+                log.requests += 1
+                let next = try await page(log.cursor)
+                log.total = next.total ?? log.total
+                log.cursor = next.next
+                for item in next.items where !item.id.isEmpty && seen.insert(item.id).inserted {
+                    if result.count < limit { result.append(item) }
+                }
+                if result.count >= limit { log.stop = "达到条数上限"; log.cursor = nil; break }
+                guard let cursor = next.next, !cursor.isEmpty else { log.stop = "无后续可靠游标"; break }
+                guard mode != .visible else { log.stop = "仅当前页面"; break }
+                guard cursors.insert(cursor).inserted else { log.stop = "游标重复"; log.cursor = nil; break }
+            } catch { log.stop = "请求中断，请重试"; break }
+        }
+        log.fetched = result.count
+        return (result, log)
+    }
+}
+
+public struct Personal: Codable {
+    public var notes = ""
+    public var highlights = ""
+    public var tags = ""
+    public var collection = "默认收藏"
+    public init() {}
+}
+
+public struct Clip: Codable, Identifiable {
+    public var id = UUID()
+    public var item = UUID()
+    public var original: String?
+    public var canonical: String?
+    public var platform = "本机"
+    public var sourceID: String?
+    public var title = ""
+    public var author: String?
+    public var handle: String?
+    public var profile: String?
+    public var publishedText: String?
+    public var published: Date?
+    public var modified: Date?
+    public var captured = Date()
+    public var provenance = "用户输入"
+    public var adapter = "local/1"
+    public var markdown = ""
+    public var selection: String?
+    public var sharedText: String?
+    public var ocr = ""
+    public var assets: [Asset] = []
+    public var comments: [Comment] = []
+    public var coverage = Coverage()
+    public var personal = Personal()
+    public var warnings: [String] = []
+    public var bodyResult = Outcome.unknown
+    public init() {}
+    public var identity: String {
+        if let sourceID, !sourceID.isEmpty { return platform + ":id:" + sourceID }
+        if let url = canonical ?? original { return platform + ":url:" + url }
+        return item.uuidString
+    }
+    public var pictures: [Asset] { assets.filter { $0.role.picture } }
+    public var category: String {
+        if assets.contains(where: { $0.role == .video }) { return "视频" }
+        if !pictures.isEmpty && markdown.isEmpty { return "图集" }
+        return original == nil ? "资料" : "网页"
+    }
+    public var summary: String {
+        "图片 \(pictures.filter { $0.result == .saved }.count)/\(pictures.count) · 评论 \(comments.count) 条（\(coverage.stop)）"
+    }
+    public var results: [String: Outcome] {
+        func group(_ list: [Asset]) -> Outcome {
+            guard let first = list.first else { return .unknown }
+            return list.allSatisfy { $0.result == first.result } ? first.result : .partial
+        }
+        return ["body":bodyResult,"images":group(pictures),"video":group(assets.filter { $0.role == .video }),
+                "comments":coverage.mode == .none ? .skipped : (comments.isEmpty ? .unknown : .partial),
+                "capture": warnings.isEmpty && !assets.contains(where: { $0.result == .failed || $0.result == .remote })
+                    && coverage.mode == .none && (original == nil || bodyResult == .saved) ? .saved : .partial]
+    }
+    public func matches(_ search: String) -> Bool {
+        search.isEmpty || ([title, markdown, author ?? "", original ?? "", ocr, selection ?? "", sharedText ?? "",
+                            personal.notes,personal.tags,personal.highlights] + comments.map(\.content))
+            .contains { $0.localizedCaseInsensitiveContains(search) }
+    }
+}

@@ -1,0 +1,268 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Intake
+
+public struct Fetch {
+    public var data: Data
+    public var finalURL: URL
+    public var type: String
+}
+public protocol WebClient {
+    func get(_ url: URL, image: Bool) async throws -> Fetch
+}
+public struct PublicWeb: WebClient {
+    public init() {}
+    static func allowed(_ url: URL) -> Bool {
+        guard url.web, url.scheme == "https", let host = url.host?.lowercased(),
+              host.contains("."), !host.hasSuffix(".local"), !host.hasSuffix(".localhost"),
+              host.last?.isLetter == true else { return false }
+        return true
+    }
+    final class Redirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(request.url.map(PublicWeb.allowed) == true ? request : nil)
+        }
+    }
+    public func get(_ url: URL, image: Bool) async throws -> Fetch {
+        guard Self.allowed(url) else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
+        var request = URLRequest(url:url,timeoutInterval:20)
+        request.setValue(image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 40
+        let session = URLSession(configuration:config,delegate:Redirects(),delegateQueue:nil)
+        defer { session.invalidateAndCancel() }
+        let limit = image ? 20 << 20 : 5 << 20
+        #if os(Linux)
+        let (data,response) = try await session.data(for:request)
+        #else
+        let (stream,response) = try await session.bytes(for:request)
+        guard response.expectedContentLength <= limit else { throw Problem("资源过大，请手动导入。") }
+        var data = Data()
+        for try await byte in stream {
+            guard data.count < limit else { throw Problem("资源过大，请手动导入。") }
+            data.append(byte)
+        }
+        #endif
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
+              let mime = response.mimeType, image ? mime.hasPrefix("image/") : ["text/html","application/xhtml+xml"].contains(mime)
+        else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
+        return Fetch(data:data, finalURL:final, type:mime)
+    }
+}
+
+public struct Options {
+    public var pictures = true
+    public var mode: CommentMode = .none
+    public var limit = 50
+    public var sourceOnly = false
+    public init() {}
+}
+public actor Library {
+    public nonisolated let inbox: Inbox
+    private var root: URL { inbox.root.at("Library") }
+    private let web: WebClient
+    private var working = Set<UUID>()
+    public init(inbox: Inbox, web: WebClient = PublicWeb()) { self.inbox = inbox; self.web = web }
+    public nonisolated func draft(_ id: UUID) -> URL { inbox.folder(id).at("draft") }
+    public nonisolated func saved(_ id: UUID) -> URL { inbox.root.at("Library").at(id.uuidString) }
+    private func personal(_ id: UUID) -> URL { inbox.root.at("Personal").at(id.uuidString + ".json") }
+    public func annotate(_ c: Clip) throws {
+        try inbox.root.at("Personal").mkdir()
+        try c.personal.persist(to:personal(c.item))
+    }
+    public func entries() throws -> [Clip] {
+        try root.mkdir()
+        let dirs = try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
+        var list: [Clip] = []
+        for dir in dirs where UUID(uuidString:dir.lastPathComponent) != nil {
+            var c = try dir.at("metadata.json").read(Clip.self)
+            c.comments = try dir.at("comments.json").read([Comment].self)
+            if fm.fileExists(atPath:personal(c.item).path) { c.personal = try personal(c.item).read(Personal.self) }
+            list.append(c)
+        }
+        return list.sorted { $0.captured > $1.captured }
+    }
+    public func preview(_ id: UUID) throws -> Clip? {
+        let path = draft(id).at("preview.json")
+        return fm.fileExists(atPath:path.path) ? try path.read(Clip.self) : nil
+    }
+    public func discard(_ id: UUID) throws {
+        guard !working.contains(id) else { throw Problem("正在提取，请稍后再试。") }
+        try fm.removeItem(at:inbox.folder(id))
+    }
+
+    public func prepare(_ input: Input, options: Options = Options(),
+                        recognize: (@Sendable (URL) throws -> String)? = nil) async throws -> Clip {
+        guard working.insert(input.id).inserted else { throw Problem("正在处理，请稍后再试。") }
+        defer { working.remove(input.id) }
+        let temp = inbox.folder(input.id).at("." + UUID().uuidString)
+        try temp.at("assets").mkdir()
+        defer { try? fm.removeItem(at:temp) }
+        var c = Clip()
+        let link = input.link.flatMap { URL(string:$0) }
+        c.original = input.link
+        c.canonical = input.link
+        c.title = link?.host ?? String(input.text.prefix(60)).blankNil ?? input.files.first ?? "新摘存"
+        if let link {
+            let adapter = PageAdapter.forURL(link)
+            c.platform = adapter.name
+            c.sourceID = adapter.contentID(link)
+        }
+        var html = input.html
+        var final = link
+        var origin = "Safari 当前页面"
+        do {
+            if let file = input.files.first, ["html","htm"].contains((file as NSString).pathExtension) {
+                let source = inbox.folder(input.id).at(file)
+                guard try source.bytes <= 5 << 20 else { throw Problem("HTML 文件过大。") }
+                html = try String(contentsOf:source,encoding:.utf8)
+                origin = "用户导入 HTML"
+            }
+            if html == nil, let link, !options.sourceOnly {
+                let fetch = try await web.get(link,image:false)
+                final = fetch.finalURL
+                html = String(data:fetch.data,encoding:.utf8) ?? String(data:fetch.data,encoding:.isoLatin1)
+                origin = "公开链接"
+            }
+            if let html, !options.sourceOnly {
+                c = try await PageAdapter.forURL(final).parse(html:html,url:final,original:input.link,
+                                                             mode:options.mode,limit:options.limit)
+                c.provenance = origin
+            } else if link == nil {
+                c.markdown = input.text
+                if !input.text.isEmpty { c.bodyResult = .saved }
+            } else { c.bodyResult = .skipped }
+        } catch {
+            try Task.checkCancellation()
+            c.bodyResult = .failed
+            c.warnings.append("未取得网页，请检查网络、重试或从 Safari 分享已打开的页面。")
+        }
+        c.id = input.id
+        c.selection = input.selection
+        if link != nil && input.text != input.link { c.sharedText = input.text.blankNil }
+        if let prior = try entries().first(where:{ $0.identity == c.identity }) {
+            c.item = prior.item
+            c.personal = prior.personal
+            if prior.bodyResult == .saved && c.bodyResult != .saved { c.warnings.append("已有完整版本，本次仅另存快照。") }
+        }
+        var total = 0
+        for file in input.files {
+            try Task.checkCancellation()
+            let source = inbox.folder(input.id).at(file)
+            let ext = source.pathExtension
+            let role: Role
+            switch ext {
+            case "mp4","mov","m4v": role = .video
+            case "vtt","srt": role = .subtitle
+            case "txt","md","pdf","html","htm": role = .document
+            default: role = input.screenshots ? .screenshot : .image
+            }
+            let path = "assets/\(c.assets.count)." + ext
+            try fm.copyItem(at:source,to:temp.at(path))
+            let size = try source.bytes
+            total += size
+            c.assets.append(Asset(role:role,order:c.assets.count,path:path,size:size,type:ext,result:.saved))
+            if role.picture, let recognize {
+                do {
+                    let text = try recognize(source)
+                    if !text.isEmpty { c.ocr += "〔图片 \(file)〕\n" + text + "\n\n" }
+                } catch { c.warnings.append("无法识别 \(file)，原图已保留。") }
+            }
+            if ["md","txt"].contains(ext), size < 2 << 20, let text = try? String(contentsOf:source,encoding:.utf8) {
+                c.markdown += "\n\n" + text
+                c.bodyResult = .saved
+            }
+        }
+        let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","image/heic":"heic"]
+        for i in c.assets.indices {
+            try Task.checkCancellation()
+            let asset = c.assets[i]
+            guard asset.role.picture, let str = asset.source, let url = URL(string:str) else { continue }
+            guard options.pictures, total < 740 << 20 else { c.assets[i].result = .skipped; continue }
+            do {
+                let fetch = try await web.get(url,image:true)
+                guard let ext = types[fetch.type], Self.isPicture(fetch.data, ext) else { throw BundleIO.invalid }
+                let path = "assets/\(i)." + ext
+                try fetch.data.write(to:temp.at(path), options:.atomic)
+                total += fetch.data.count
+                c.assets[i].result = .saved
+                c.assets[i].path = path
+                c.assets[i].type = fetch.type
+                c.assets[i].size = fetch.data.count
+                c.markdown = c.markdown.replacingOccurrences(of:"](\(str))",with:"](\(path))")
+            } catch { c.assets[i].result = .failed }
+        }
+        try Task.checkCancellation()
+        try c.persist(to:temp.at("preview.json"))
+        let destination = draft(input.id)
+        if fm.fileExists(atPath:destination.path) { try fm.removeItem(at:destination) }
+        try fm.moveItem(at:temp,to:destination)
+        return c
+    }
+    static func isPicture(_ data:Data, _ ext:String) -> Bool {
+        switch ext {
+        case "jpg": return data.starts(with:[0xff,0xd8,0xff])
+        case "png": return data.starts(with:[137,80,78,71,13,10,26,10])
+        case "gif": return data.starts(with:"GIF8".utf8)
+        case "webp": return data.starts(with:"RIFF".utf8) && data.dropFirst(8).starts(with:"WEBP".utf8)
+        case "heic": return data.dropFirst(4).starts(with:"ftyphei".utf8)
+        default: return false
+        }
+    }
+    public func save(_ clip:Clip) throws {
+        guard !working.contains(clip.id) else { throw Problem("请等预览更新完成。") }
+        let temp = root.at("." + UUID().uuidString)
+        defer { try? fm.removeItem(at:temp) }
+        if !fm.fileExists(atPath:saved(clip.id).path) {
+            try BundleIO.write(clip,files:draft(clip.id),to:temp)
+            try fm.moveItem(at:temp,to:saved(clip.id))
+        } else { _ = try BundleIO.check(saved(clip.id)) }
+        try annotate(clip)
+        try discard(clip.id)
+    }
+
+    public func export(_ clip:Clip, zipped:Bool) throws -> URL {
+        let temp = fm.temporaryDirectory.at(UUID().uuidString)
+        let folder = temp.at("ClipFlow-" + clip.id.uuidString)
+        _ = try BundleIO.check(saved(clip.id))
+        try BundleIO.write(clip,files:saved(clip.id),to:folder)
+        if !zipped { return folder }
+        let zip = folder.appendingPathExtension("zip")
+        try BundleIO.zip(folder,to:zip)
+        try fm.removeItem(at:folder)
+        return zip
+    }
+
+    public func restore(_ source: URL) throws -> Clip {
+        try root.mkdir()
+        let temp = root.at("." + UUID().uuidString)
+        defer { try? fm.removeItem(at:temp) }
+        let c: Clip
+        if source.pathExtension.lowercased() == "zip" {
+            c = try BundleIO.unpack(source,to:temp)
+        } else {
+            _ = try BundleIO.check(source)
+            try temp.at("assets").mkdir()
+            for name in try BundleIO.inventory(source) { try fm.copyItem(at:source.at(name),to:temp.at(name)) }
+            c = try BundleIO.check(temp)
+        }
+        let destination = saved(c.id)
+        if fm.fileExists(atPath:destination.path) {
+            _ = try BundleIO.check(destination)
+            guard try destination.at("manifest.json").read(Manifest.self).files == temp.at("manifest.json").read(Manifest.self).files
+            else { throw Problem("同一快照 ID 已存在且内容不同，原件未改动。") }
+        } else {
+            guard try !entries().contains(where:{ $0.item == c.item && $0.identity != c.identity })
+            else { throw Problem("归档标识与已有来源冲突。") }
+            try fm.moveItem(at:temp,to:destination)
+        }
+        return c
+    }
+}

@@ -1,0 +1,228 @@
+import Foundation
+import Intake
+import ZIPFoundation
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
+
+let fm = FileManager.default
+extension URL {
+    func at(_ path: String) -> URL { appendingPathComponent(path) }
+    func mkdir() throws { try fm.createDirectory(at: self, withIntermediateDirectories: true) }
+    var bytes: Int { get throws {
+        let facts = try resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+        guard facts.isSymbolicLink != true, facts.isRegularFile == true, let size = facts.fileSize
+        else { throw Problem("只允许普通文件。") }
+        return size
+    } }
+    func digest<H: HashFunction>(_ type: H.Type, range: Range<Int>? = nil) throws -> String {
+        let file = try FileHandle(forReadingFrom: self)
+        defer { try? file.close() }
+        var remaining = try range?.count ?? bytes
+        if let range { try file.seek(toOffset: UInt64(range.lowerBound)) }
+        var hash = H()
+        while remaining > 0 {
+            guard let data = try file.read(upToCount: min(remaining, 1 << 20)), !data.isEmpty
+            else { throw Problem("文件读取不完整。") }
+            hash.update(data: data)
+            remaining -= data.count
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+    func read<T: Decodable>(_ type: T.Type) throws -> T {
+        try JSONDecoder().decode(type, from: Data(contentsOf: self))
+    }
+}
+
+struct Record: Codable, Equatable {
+    var path: String
+    var size: Int
+    var sha256: String
+    init(_ path: String, in folder: URL) throws {
+        self.path = path
+        size = try folder.at(path).bytes
+        sha256 = try folder.at(path).digest(SHA256.self)
+    }
+}
+
+struct Manifest: Codable {
+    var version = 1
+    var snapshot: UUID
+    var source: String?
+    var scope: Coverage
+    var missing: [String]
+    var results: [String: Outcome]
+    var files: [Record]
+}
+
+public enum BundleIO {
+    static let fixed: Set<String> = ["metadata.json","comments.json","article.md","comments.md","manifest.json"]
+    static let invalid = Problem("归档不完整、已损坏或格式不受支持，请重新导出。")
+    static func valid(_ path: String) -> Bool {
+        if fixed.contains(path) { return true }
+        guard path.wholeMatch(of: #/assets/[0-9]{1,4}\.[a-z0-9]{1,6}/#) != nil else { return false }
+        return Receipt.allowed.contains((path as NSString).pathExtension)
+    }
+    static func limit(_ name: String) -> Int { fixed.contains(name) ? 24 << 20 : 512 << 20 }
+
+    static func validate(_ clip: Clip) throws {
+        let ids = Set(clip.assets.map(\.id))
+        let comments = Set(clip.comments.map(\.id))
+        guard clip.assets.count <= 256, ids.count == clip.assets.count, comments.count == clip.comments.count,
+              clip.coverage.fetched == comments.count, clip.comments.count <= 10000,
+              [clip.original,clip.canonical,clip.profile].compactMap({ $0 }).allSatisfy({ URL(string: $0)?.web == true })
+        else { throw invalid }
+        var paths = Set<String>()
+        for (index,a) in clip.assets.enumerated() {
+            guard index == a.order, (a.result == .saved) == (a.path != nil),
+                  a.source.map({ URL(string: $0)?.web == true }) ?? true else { throw invalid }
+            if let path = a.path {
+                guard path.hasPrefix("assets/"), valid(path), paths.insert(path).inserted,
+                      let size = a.size, size > 0, size <= limit(path) else { throw invalid }
+            } else if a.size != nil { throw invalid }
+        }
+        let parents = Dictionary(uniqueKeysWithValues: clip.comments.map { ($0.id,$0.parent) })
+        for c in clip.comments {
+            guard !c.id.isEmpty, ids.isSuperset(of:c.assets) else { throw invalid }
+            var seen: Set<String> = [c.id], parent = c.parent
+            while let key = parent {
+                guard seen.insert(key).inserted, seen.count <= 128 else { throw invalid }
+                parent = parents[key] ?? nil // A parent may lie outside the captured range.
+            }
+        }
+        for match in clip.markdown.matches(of: #/\]\((assets/[^)]*)\)/#) {
+            guard paths.contains(String(match.1)) else { throw invalid }
+        }
+    }
+
+    static func article(_ c: Clip) -> String {
+        var lines = ["# " + c.title]
+        if let author = c.author { lines.append("作者 · " + author) }
+        if let date = c.publishedText { lines.append("发布 · " + date) }
+        if let url = c.original { lines.append("[查看原文](\(url))") }
+        lines.append(c.markdown)
+        if let selection = c.selection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
+        if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
+        if !c.ocr.isEmpty { lines.append("## 图片文字识别（可校订）\n\n" + c.ocr) }
+        for a in c.assets {
+            guard let path = a.path else {
+                lines.append("- \(a.role.rawValue) · \(a.result.rawValue) \(a.source ?? "")")
+                continue
+            }
+            if !c.markdown.contains("](\(path))") {
+                let prefix = a.role.picture ? "!" : ""
+                lines.append("\(prefix)[\(a.caption ?? a.role.rawValue)](\(path))")
+            }
+        }
+        lines += ["## 个人笔记", c.personal.notes, c.personal.highlights, "[评论](comments.md)"]
+        return lines.joined(separator:"\n\n")
+    }
+
+    public static func write(_ c: Clip, files: URL, to folder: URL) throws {
+        try validate(c)
+        try folder.at("assets").mkdir()
+        var paths = fixed.subtracting(["manifest.json"])
+        for asset in c.assets {
+            if let path = asset.path {
+                try fm.copyItem(at: files.at(path), to: folder.at(path))
+                paths.insert(path)
+            }
+        }
+        var meta = c
+        meta.comments = []
+        try meta.persist(to: folder.at("metadata.json"))
+        try c.comments.persist(to: folder.at("comments.json"))
+        try Data(article(c).utf8).write(to: folder.at("article.md"))
+        let text = ["# 原评论 · \(c.comments.count) 条\n\n\(c.coverage.stop)"] + c.comments.map {
+            "## \($0.author ?? "未知作者") · \($0.id) · \($0.kind.rawValue)\n\n" +
+            ($0.parent.map { "回复 \($0)\n\n" } ?? "") + ($0.time ?? "") + "\n\n" + $0.content
+        }
+        try Data(text.joined(separator:"\n\n").utf8).write(to: folder.at("comments.md"))
+        let records = try paths.sorted().map { try Record($0, in: folder) }
+        var missing = c.warnings + c.assets.filter { $0.result != .saved }.map { "\($0.order) · \($0.result.rawValue)" }
+        if c.coverage.mode != .none { missing.append(c.coverage.stop) }
+        try Manifest(snapshot:c.id, source:c.original, scope:c.coverage, missing:missing, results:c.results,
+                     files:records).persist(to: folder.at("manifest.json"))
+        _ = try check(folder)
+    }
+
+    /// Enumerate just the two allowed levels. Never follow imported symlinks.
+    static func inventory(_ folder: URL) throws -> [String] {
+        var files: [String] = [], total = 0
+        for dir in ["","assets/"] {
+            let base = dir.isEmpty ? folder : folder.at("assets")
+            let flags = try base.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+            guard flags.isDirectory == true, flags.isSymbolicLink != true else { throw invalid }
+            for url in try fm.contentsOfDirectory(at:base,includingPropertiesForKeys:nil) {
+                let name = dir + url.lastPathComponent
+                if name == "assets" { continue }
+                let size = try url.bytes
+                guard valid(name), size <= limit(name), files.count < 261 else { throw invalid }
+                total += size
+                guard total <= 850 << 20 else { throw invalid }
+                files.append(name)
+            }
+        }
+        return files
+    }
+
+    public static func check(_ folder: URL) throws -> Clip {
+        let paths = try inventory(folder)
+        let manifest = try folder.at("manifest.json").read(Manifest.self)
+        guard manifest.version == 1, manifest.files.count + 1 == paths.count,
+              Set(manifest.files.map(\.path)) == Set(paths).subtracting(["manifest.json"]),
+              fixed.isSubset(of:paths) else { throw invalid }
+        for file in manifest.files {
+            guard try Record(file.path,in:folder) == file else { throw invalid }
+        }
+        var c = try folder.at("metadata.json").read(Clip.self)
+        c.comments = try folder.at("comments.json").read([Comment].self)
+        try validate(c)
+        guard c.id == manifest.snapshot, c.original == manifest.source, c.results == manifest.results,
+              manifest.scope.fetched == c.comments.count,
+              Set(paths) == fixed.union(c.assets.compactMap(\.path)),
+              try c.assets.allSatisfy({ a in
+                  guard let path = a.path else { return true }
+                  return try folder.at(path).bytes == a.size
+              }) else { throw invalid }
+        return c
+    }
+    public static func zip(_ folder: URL, to url: URL) throws {
+        _ = try check(folder)
+        let archive = try Archive(url:url, accessMode:.create)
+        for name in try inventory(folder).sorted() {
+            try archive.addEntry(with:name, relativeTo:folder)
+        }
+    }
+
+    public static func unpack(_ zip: URL, to folder: URL) throws -> Clip {
+        guard try zip.bytes <= 900 << 20, !fm.fileExists(atPath:folder.path) else { throw invalid }
+        try folder.at("assets").mkdir()
+        var success = false
+        defer { if !success { try? fm.removeItem(at:folder) } }
+        let archive = try Archive(url:zip, accessMode:.read)
+        var names = Set<String>(), total = 0
+        for entry in archive {
+            let name = entry.path
+            guard names.count < 261, valid(name), names.insert(name).inserted, entry.type == .file,
+                  entry.uncompressedSize <= UInt64(limit(name)) else { throw invalid }
+            let target = folder.at(name)
+            guard fm.createFile(atPath:target.path,contents:nil) else { throw invalid }
+            let handle = try FileHandle(forWritingTo:target)
+            defer { try? handle.close() }
+            var written = 0
+            let crc = try archive.extract(entry) { data in
+                written += data.count
+                total += data.count
+                guard written <= entry.uncompressedSize, total <= 850 << 20 else { throw invalid }
+                try handle.write(contentsOf:data)
+            }
+            guard written == entry.uncompressedSize, crc == entry.checksum else { throw invalid }
+        }
+        let clip = try check(folder)
+        success = true
+        return clip
+    }
+}

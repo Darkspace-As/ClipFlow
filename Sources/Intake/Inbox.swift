@@ -1,0 +1,118 @@
+import Foundation
+
+public struct Problem: LocalizedError, Equatable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+public struct Input: Codable, Identifiable {
+    public var id = UUID()
+    public var received = Date()
+    public var text = ""
+    public var link: String?
+    public var html: String?
+    public var selection: String?
+    public var files: [String] = []
+    public var screenshots = false
+    public init() {}
+}
+
+public extension URL {
+    var web: Bool {
+        ["https","http"].contains(scheme?.lowercased()) && host != nil && user == nil && password == nil
+    }
+}
+
+public extension Encodable {
+    func persist(to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: url, options: .atomic)
+    }
+}
+
+/// Only a completed directory rename makes a receipt visible to another process.
+public struct Inbox {
+    public let root: URL
+    public init(root: URL) { self.root = root }
+    public var pending: URL { root.appendingPathComponent("Inbox") }
+    public func folder(_ id: UUID) -> URL { pending.appendingPathComponent(id.uuidString) }
+
+    #if os(iOS)
+    public static func shared() throws -> Inbox {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "GroupIdentifier") as? String,
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { throw Problem("无法访问共享空间，请检查两个目标的 App Group 和签名。") }
+        return Inbox(root: root)
+    }
+    #endif
+
+    public static func links(_ text: String) -> [String] {
+        var seen = Set<String>()
+        return text.matches(of: #/https?://[^\s<>"“”，。！？、；]+/#).compactMap {
+            let value = String($0.output).trimmingCharacters(in: CharacterSet(charactersIn: ".,!;)]）】"))
+            guard URL(string: value)?.web == true, seen.insert(value).inserted else { return nil }
+            return value
+        }
+    }
+
+    public func start() throws -> Receipt { try Receipt(inbox: self) }
+
+    @discardableResult public func enqueue(_ text: String, link: String? = nil) throws -> UUID {
+        let receipt = try start()
+        receipt.input.text = text
+        receipt.input.link = link ?? Self.links(text).first
+        return try receipt.commit()
+    }
+
+    public func list() throws -> [Input] {
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        return try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil,
+            options: .skipsHiddenFiles).compactMap {
+            guard let id = UUID(uuidString: $0.lastPathComponent) else { return nil }
+            let input = try JSONDecoder().decode(Input.self, from: Data(contentsOf: $0.appendingPathComponent("input.json")))
+            guard input.id == id else { throw Problem("收件记录不一致，已保留原始文件。") }
+            return input
+        }.sorted { $0.received > $1.received }
+    }
+}
+
+public final class Receipt {
+    public var input = Input()
+    private let inbox: Inbox
+    private let staging: URL
+    private var total = 0
+    private var committed = false
+    public static let allowed = Set("png jpg jpeg heic heif gif webp tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt".split(separator: " ").map(String.init))
+    init(inbox: Inbox) throws {
+        self.inbox = inbox
+        staging = inbox.pending.appendingPathComponent("." + input.id.uuidString)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    }
+    deinit { if !committed { try? FileManager.default.removeItem(at: staging) } }
+
+    public func copy(_ source: URL, fallback: String? = nil) throws {
+        let ext = source.pathExtension.isEmpty ? fallback ?? "" : source.pathExtension.lowercased()
+        let facts = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard facts.isRegularFile == true, facts.isSymbolicLink != true,
+              let size = facts.fileSize, size > 0, size <= 512 << 20, total + size <= 768 << 20,
+              input.files.count < 80, Self.allowed.contains(ext)
+        else { throw Problem("不支持此文件或超出限制，请分批导入图片、文档或本地视频。") }
+        let path = "\(input.files.count)." + ext
+        try FileManager.default.copyItem(at: source, to: staging.appendingPathComponent(path))
+        input.files.append(path)
+        total += size
+    }
+
+    @discardableResult public func commit() throws -> UUID {
+        guard !committed, !input.files.isEmpty || !input.text.isEmpty || input.link != nil || input.html != nil,
+              input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
+              input.link.map({ URL(string: $0)?.web == true }) ?? true
+        else { throw Problem("未收到可用内容或网页过大，请分享链接或选中文字。") }
+        try input.persist(to: staging.appendingPathComponent("input.json"))
+        try FileManager.default.moveItem(at: staging, to: inbox.folder(input.id))
+        committed = true
+        return input.id
+    }
+}
