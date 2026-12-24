@@ -16,6 +16,11 @@
 |GitHub Actions macOS|[4d35d4a 构建步骤](https://github.com/Darkspace-As/ClipFlow/actions/runs/51583658613)使用 Xcode 26.6 为 iOS Simulator 构建 App 与嵌入的扩展，通过脚本资源检查。iPhone 17 Pro 模拟器完成安装、启动、终止|该次运行后续 Swift 测试失败。没有通过 UI 自动化或签名验收|
 |GitHub Actions macOS|[d905f2d 完整运行](https://github.com/Darkspace-As/ClipFlow/actions/runs/51585130074)通过。Xcode 26.6 为模拟器构建主应用并检查扩展内的预处理资源。macOS 的 14 项中 13 通过、1 项外网测试按配置跳过、0 失败。iPhone 17 Pro 模拟器安装、启动、终止成功|分片中断与恢复用例 testResumeAndSmallObject 已单独核对为通过。此提交还没有 UI 测试目标|
 
+### 后续原生构建
+
+- [d765b35](https://github.com/Darkspace-As/ClipFlow/actions/runs/51586703143) 和 [aa504d6](https://github.com/Darkspace-As/ClipFlow/actions/runs/51587552699) 的 Intel Mac 任务均通过 Check native targets。该步骤构建 ClipFlow.app，并要求 ClipFlowShare.appex 中存在 Preprocess.js。两个任务都在随后的 swift test 阶段耗尽 25 分钟总时限，未执行 UI 操作。不能据此认为后续单元测试已在 macOS 通过。
+- [d675056](https://github.com/Darkspace-As/ClipFlow/actions/runs/51589139633) 将 UI 测试的编译前置至启动模拟器之前，只编译所选模拟器架构。首轮因托管 ARM64 运行器容量不足未取得机器，已发起重试。应用源码与 aa504d6 相同。
+
 ## 补充验证
 
 - d765b35 与 aa504d6 两次复跑跨进程探针均通过。在 Windows 使用独立的 ZIP 读取器验证 6 个文件的 CRC、清单覆盖、长度、SHA-256 和本地图片引用。检查了两个预览交叠时的版本合并、笔记保护及删除最后一个版本后的个人资料清理。

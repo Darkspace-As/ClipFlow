@@ -8,10 +8,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 25
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Select an available iPhone
@@ -28,7 +28,7 @@ jobs:
           test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/PlugIns/ClipFlowShare.appex/Preprocess.js"
       - run: swift test
       - name: Launch installed app on an available iPhone simulator
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           device="$DEVICE"
