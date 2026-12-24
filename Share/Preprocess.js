@@ -3,11 +3,28 @@ var ExtensionPreprocessingJS = {
   run: function (args) {
     const result = { url: location.href, selection: String(window.getSelection() || "").slice(0, 100000) }
     try {
-      const root = document.documentElement.cloneNode(true)
+      const live = document.documentElement
+      const root = live.cloneNode(true)
+      // Pair the static lists before removing nodes. Preserve offscreen slides and
+      // drop CSS-hidden replies, templates and suggestions from the shared markup.
+      const source = live.querySelectorAll("*")
+      const cloned = root.querySelectorAll("*")
+      for (let i = 0; i < source.length; i++) {
+        const element = source[i]
+        if (!document.body.contains(element) || !root.contains(cloned[i])) continue
+        const style = window.getComputedStyle(element)
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+          cloned[i].remove()
+        } else if (element.tagName === "IMG" && /^https?:/i.test(element.currentSrc) &&
+                   !element.hasAttribute("data-src") && !element.hasAttribute("data-lazy-src")) {
+          cloned[i].setAttribute("data-src", element.currentSrc)
+        }
+      }
       root.querySelectorAll("script,style,iframe,noscript,object,embed,input,textarea,select,form,template,[hidden],[aria-hidden=true],[contenteditable]").forEach(n => n.remove())
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
-        "data-likes","data-replies","data-src","data-testid","data-e2e","data-ad-preview"])
+        "data-likes","data-replies","data-src","data-original","data-lazy-src","data-testid","data-e2e","data-ad-preview",
+        "data-aweme-id","data-note-id","data-feed-id","data-link-id"])
       root.querySelectorAll("*").forEach(n => {
         for (const a of Array.from(n.attributes)) {
           if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {

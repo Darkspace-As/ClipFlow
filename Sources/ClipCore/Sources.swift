@@ -18,21 +18,21 @@ struct PageAdapter: SourceAdapter {
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { "dom/1.2" }
+    var version: String { domestic ? "dom/2.0" : "dom/1.2" }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
          "评论":.partial, "回复":.partial, "分页":.unavailable, "授权":.permission,
          "导出":.partial, "保留":.partial]
     }
     static let sites: [Self] = [
-        .init(name:"小红书", hosts:["xiaohongshu.com","xhslink.com"], idPattern:"/(?:explore|discovery/item)/([a-zA-Z0-9]+)",
-              body:"#detail-desc, .note-content", comment:".comment-item[id], .comment-item[data-comment-id]"),
-        .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"/feed/([0-9]+)",
-              body:".feed-detail, .feed-message",comment:".reply-item[data-id]"),
-        .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([0-9]+)",
-              body:".article-content, .post-content",comment:".comment-item[data-id]"),
-        .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"/(?:video|note)/([0-9]+)",
-              body:"[data-e2e=video-desc], .video-info",comment:"[data-e2e=comment-item][data-id]"),
+        .init(name:"小红书", hosts:["xiaohongshu.com","xhslink.com"], idPattern:"/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)",
+              body:"#detail-desc, .note-content .desc, .note-desc, .note-content", comment:".comment-item"),
+        .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"^/feed/([0-9]+)(?:/|$)",
+              body:".feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply"),
+        .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([a-fA-F0-9]+)(?:/|$)",
+              body:".article-content, .post-content, #post-static article, .post-body",comment:".comment-item, .reply-item"),
+        .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)",
+              body:"[data-e2e=video-desc], .message-con__content, .video-info .desc",comment:"[data-e2e=comment-item]"),
         .init(name:"YouTube",hosts:["youtube.com","youtu.be"],idPattern:"/(?:shorts/|embed/)?([\\w-]{11})(?:/|$)",
               body:"#description-inline-expander, #description",comment:"ytd-comment-view-model[data-id]"),
         .init(name:"X",hosts:["x.com","twitter.com"],idPattern:"/status/([0-9]+)",
@@ -49,7 +49,7 @@ struct PageAdapter: SourceAdapter {
     }
     func contentID(_ url: URL) -> String? {
         if name == "小黑盒", let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "link_id"})?.value,
-           id.wholeMatch(of:#/[0-9]+/#) != nil { return id }
+           id.wholeMatch(of:#/(?:[0-9]+|[a-fA-F0-9]{12})/#) != nil { return id }
         if name == "YouTube", url.path == "/watch",
            let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "v"})?.value,
            id.wholeMatch(of: #/[\w-]{11}/#) != nil { return id }
@@ -77,6 +77,16 @@ struct PageAdapter: SourceAdapter {
            parsed.host == url?.host, parsed.path != "/" || url?.path == "/",
            url?.query == nil || url?.query == parsed.query { c.canonical = canonical }
         c.sourceID = url.flatMap(contentID) ?? original.flatMap { URL(string:$0) }.flatMap(contentID)
+        if name == "抖音", let url, original != url.absoluteString, url.host == "www.iesdouyin.com",
+           url.path.hasPrefix("/share/"), c.sourceID != nil {
+            // The redirect adds per-request tracking. The public share path works by itself.
+            c.canonical = "https://www.iesdouyin.com" + url.path + (url.path.hasSuffix("/") ? "" : "/")
+        }
+        let structured = mode == .authorized || mode == .first
+        var douyin: DouyinShare?
+        if name == "抖音", let id = c.sourceID, let source = c.canonical.flatMap({ URL(string:$0) }) {
+            douyin = DouyinShare(doc,url:source,id:id,includeComments:structured)
+        }
         let schema = try StructuredPost(doc)
         c.title = meta("og:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
         c.author = meta("author") ?? get("[rel=author], [itemprop=author], .author-name, .author .name")
@@ -106,36 +116,71 @@ struct PageAdapter: SourceAdapter {
         var displayedCount:Int?
         c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil)
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
-        var visible: [Comment] = []
-        let nodes = try doc.select(comment + ", [data-comment-id]")
-        for node in nodes {
-            let id = node.field("data-comment-id") ?? node.field("data-id") ?? node.field("id")
-            let text = get(".content, .reply-content, [itemprop=text], [data-comment-body]",nil,node)
-            if let id, let text {
-                var item = Comment(id:id,parent:node.field("data-parent-id"),author:get(".name, .author, [itemprop=author]",nil,node),
-                                   content:text,time:get("time","datetime",node),source:url?.absoluteString)
-                item.likes = node.field("data-likes").flatMap(Int.init)
-                item.replies = node.field("data-replies").flatMap(Int.init)
-                visible.append(item)
+        let pageText = try doc.body()?.text() ?? ""
+        let blocked = ["页面不见了","该功能正在维护中","你访问的内容不存在","访问受限","请完成安全验证","出错了","Access Denied","Just a moment..."].contains { c.title.contains($0) || pageText == $0 }
+        let gate = domestic && (url?.path.hasPrefix("/404") == true || url?.path.hasPrefix("/login") == true ||
+            ["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains { pageText.contains($0) } ||
+            ["请先登录","登录","安全验证","验证码"].contains(c.title) ||
+            (name == "小红书" && c.sourceID == nil && url?.path == "/"))
+        func unavailable() -> Clip {
+            var failure = Clip()
+            failure.platform = name
+            failure.adapter = c.adapter
+            failure.sourceID = c.sourceID
+            failure.original = original
+            failure.canonical = c.sourceID == nil ? original : c.canonical
+            failure.title = url?.host ?? "未取得页面"
+            failure.bodyResult = .failed
+            failure.warnings.append("页面不可用、需要登录或未加载，请从可访问的页面分享或补充截图。")
+            return failure
+        }
+        if blocked || gate || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && meta("og:description") == nil) {
+            return unavailable()
+        }
+        if domestic {
+            try doc.select(".recommend-list, .related-posts, .recommend-container, .swiper-slide-duplicate, [data-e2e=related-video-list]").remove()
+        }
+        guard let scope = try postScope(doc,id:c.sourceID) else { return unavailable() }
+        displayedCount = get("[data-comment-count]","data-comment-count",scope).flatMap(Int.init)
+        if name == "小红书", let raw = get(".comments-container .total",nil,scope),
+           let count = raw.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { displayedCount = Int(count.1) }
+        var visible = try extractComments(scope,source:c.canonical,enabled:mode != .none)
+        if structured {
+            visible += douyin?.comments ?? []
+            visible += schema.comments(source:c.canonical)
+        }
+        if domestic {
+            try scope.select(".comments-container, .comment-list, .reply-list, [data-e2e=comment-list]").remove()
+            c.author = meta("author") ?? schema.author.str("name").blankNil ?? get("[rel=author], [itemprop=author], .author-name, .author .name",nil,scope)
+            c.profile = md.resolve(get("a[rel=author], .author a","href",scope) ?? schema.author.str("url").blankNil)
+            c.handle = schema.author.str("identifier").blankNil
+            try readHeader(scope,into:&c,base:url)
+            if let post = douyin {
+                c.author = post.author ?? c.author
+                c.handle = post.handle ?? c.handle
+                c.profile = post.profile ?? c.profile
+                displayedCount = post.total ?? displayedCount
+                if let time = post.published {
+                    c.publishedText = ISO8601DateFormatter().string(from:time)
+                }
+                if let title = post.text?.split(whereSeparator:\.isNewline).first { c.title = String(title.prefix(100)) }
             }
         }
-        if mode == .authorized || mode == .first { visible += schema.comments(source:url?.absoluteString) }
-        try nodes.remove()
         // A social <main> often contains unrelated suggested posts. Bind to an individual post.
         let candidates = try doc.select(body)
         let articles = try doc.select("article")
         var root = candidates.first()
-        if name == "网页" {
+        if domestic {
+            root = try postBody(scope)
+        } else if name == "网页" {
             root = articles.first() ?? root ?? doc.body()
         } else if candidates.size() > 1 {
             root = nil
             if name == "X", let id = c.sourceID {
                 root = try candidates.first { try !$0.select("a[href*='/status/\(id)']").isEmpty() }
             }
-        } else if root == nil && articles.size() == 1 && ["小红书","酷安","小黑盒"].contains(name) {
-            root = articles.first()
         }
-        if let root, c.publishedText == nil {
+        if let root, !domestic, c.publishedText == nil {
             c.publishedText = get("time[datetime]","datetime",root) ?? get(".publish-time",nil,root)
         }
         if name == "Instagram", let title = meta("og:title"),
@@ -167,24 +212,18 @@ struct PageAdapter: SourceAdapter {
                 }
             }
         }
-        c.published = date(c.publishedText)
+        c.published = date(c.publishedText) ?? (domestic ? Self.localTime(c.publishedText) : nil)
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
-            CommentPage(items:visible,total:displayedCount ?? get("[data-comment-count]","data-comment-count").flatMap(Int.init) ?? schema.data.int("commentCount"))
+            CommentPage(items:visible,total:displayedCount ?? schema.data.int("commentCount"))
         }
         if mode != .none {
             c.coverage.scope = mode == .visible ? "页面节点中有标识的评论" : "页面节点及结构化数据中有标识的评论"
-            c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : visible.count > limit ? "达到条数上限" : "仅本页，无分页"
+            c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : Set(visible.map(\.id)).count > limit ? "达到条数上限" : "仅本页，无分页"
         }
-        let pageText = try doc.body()?.text() ?? ""
-        let blocked = ["页面不见了","该功能正在维护中","你访问的内容不存在","访问受限","请完成安全验证","出错了","Access Denied","Just a moment..."].contains { c.title.contains($0) || pageText == $0 }
-        if blocked || (pageText.isEmpty && schema.data.isEmpty && meta("og:description") == nil) {
-            c.bodyResult = .failed
-            c.title = url?.host ?? "未取得页面"
-            c.canonical = original
-            c.warnings.append("页面不可用、需要登录或未加载，请从可访问的页面分享。")
-            return c
-        }
-        if let root {
+        if let description = douyin?.text {
+            c.markdown = description.replacingOccurrences(of:"<",with:"&lt;")
+            c.bodyResult = .saved
+        } else if let root {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
             if !c.markdown.isEmpty { c.bodyResult = .saved }
         }
@@ -193,17 +232,27 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = .saved
         }
         if c.markdown.isEmpty {
-            c.markdown = caption ?? meta("og:description") ?? meta("description") ?? ""
+            c.markdown = caption ?? meta("og:description") ?? (domestic ? nil : meta("description")) ?? ""
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述，未确认正文。")
         }
         if name != "网页" {
             c.warnings.append("仅提取页面可见内容，平台完整度未经确认。")
-            let media = name == "X" ? root : doc
-            let selector = name == "X" ? "[data-testid=tweetPhoto] img" : ".swiper-slide img, .image-list img"
-            if let media, ["小红书","酷安","小黑盒","抖音","X"].contains(name) {
+            if let post = douyin {
+                for image in post.images { _ = md.add(image,.image,nil) }
+                _ = md.add(post.cover,.cover,nil)
+                _ = md.add(post.avatar,.avatar,nil)
+                if post.video { _ = md.add(c.canonical,.video,nil) }
+            } else if let media = name == "X" ? root : scope, domestic || name == "X" {
+                let selector = name == "X" ? "[data-testid=tweetPhoto] img" : gallery
                 for img in try media.select(selector) {
-                    _ = md.add(img.field("data-src") ?? img.field("src"), .image, img.field("alt"))
+                    _ = md.add(img.pictureSource,.image,img.field("alt"))
+                }
+                if domestic {
+                    _ = md.add(get("video[poster]","poster",scope),.cover,nil)
+                    if name == "抖音", url?.path.contains("/video/") == true, !c.markdown.isEmpty {
+                        _ = md.add(c.canonical,.video,nil)
+                    }
                 }
             }
         }
@@ -214,8 +263,13 @@ struct PageAdapter: SourceAdapter {
         _ = md.add(thumbnail,.thumbnail,nil)
         if meta("og:image") != thumbnail { _ = md.add(meta("og:image"), name == "YouTube" ? .thumbnail : .cover, nil) }
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
-        _ = md.add(get(".author img, img.avatar","src"), .avatar, nil)
+        if douyin == nil {
+            _ = md.add(get(".author img, img.avatar, .author-wrapper img, .feed-user img, .post-author img","src",scope), .avatar, nil)
+        }
         _ = md.add(meta("og:video") ?? meta("og:video:secure_url") ?? meta("og:video:url"), .video, nil)
+        if domestic && c.markdown.isEmpty && !md.assets.contains(where:{ $0.role == .image || $0.role == .cover }) {
+            return unavailable()
+        }
         c.assets = md.assets
         return c
     }
@@ -262,7 +316,7 @@ private final class MarkdownDOM {
         case "hr": return "\n\n---\n\n"
         case "img":
             let alt = e.field("alt") ?? ""
-            guard let url = add(e.field("data-src") ?? e.field("src"),.image,alt) else { return alt }
+            guard let url = add(e.pictureSource,.image,alt) else { return alt }
             return "![\(alt)](\(url))"
         case "video":
             _ = add(e.field("poster"),.cover,nil)

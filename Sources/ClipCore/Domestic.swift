@@ -1,0 +1,155 @@
+import Foundation
+import SwiftSoup
+import Intake
+
+extension PageAdapter {
+    var domestic: Bool { ["小红书","酷安","小黑盒","抖音"].contains(name) }
+
+    static func importedPostURL(_ html: String) throws -> URL? {
+        let doc = try SwiftSoup.parse(html)
+        for node in try doc.select("head link[rel=canonical], head meta[property=og:url]") {
+            guard let raw = node.field("href") ?? node.field("content"),
+                  let url = URL(string:raw), url.web else { continue }
+            let site = forURL(url)
+            if site.domestic, site.contentID(url) != nil { return url }
+        }
+        return nil
+    }
+
+    static func pageRequest(_ link: URL) -> URL {
+        let site = forURL(link)
+        var parts = URLComponents(url:link,resolvingAgainstBaseURL:false)
+        if link.scheme == "http", site.name != "网页" { parts?.scheme = "https" }
+        // Public, query-free desktop permalinks also have an iOS share representation.
+        if site.name == "抖音", ["www.douyin.com","douyin.com"].contains(link.host),
+           link.port == nil, link.query == nil, link.path.wholeMatch(of:#//(video|note)/[0-9]+/?/#) != nil {
+            parts?.host = "www.iesdouyin.com"
+            parts?.path = "/share/" + link.pathComponents.dropFirst().joined(separator:"/") + "/"
+        }
+        return parts?.url ?? link
+    }
+
+    // Do not use an author, ads or the first item in an unrelated feed as the article.
+    func postScope(_ doc: Document, id: String?) throws -> Element? {
+        let selector: String
+        switch name {
+        case "小红书": selector = "#noteContainer, .note-container, [data-note-id]"
+        case "酷安": selector = ".feed-detail, [data-feed-id]"
+        case "小黑盒": selector = "#post-static, .post-detail, [data-link-id]"
+        case "抖音": selector = "[data-e2e=feed-active-video], [data-aweme-id]"
+        default: return doc
+        }
+        let nodes = try doc.select(selector).array()
+        func identifier(_ node: Element) -> String? {
+            node.field("data-note-id") ?? node.field("data-feed-id") ?? node.field("data-link-id") ?? node.field("data-aweme-id")
+        }
+        if let id, let found = nodes.first(where:{ identifier($0) == id }) { return found }
+        guard nodes.count < 2, let node = nodes.first else { return nodes.isEmpty ? doc : nil }
+        if let id, let found = identifier(node), id != found { return nil }
+        return node
+    }
+
+    func postBody(_ scope: Element) throws -> Element? {
+        // A specific descendant takes priority over its surrounding title, controls and comments.
+        for selector in body.components(separatedBy:", ") {
+            let candidates = try scope.select(selector)
+            if candidates.size() > 1 { return nil }
+            if let root = candidates.first() { return root }
+        }
+        let articles = try scope.select("article")
+        return articles.size() == 1 && name != "抖音" ? articles.first() : nil
+    }
+
+    func readHeader(_ scope: Element, into c: inout Clip, base: URL?) throws {
+        func get(_ selector: String, _ attr: String? = nil) -> String? {
+            guard let node = try? scope.select(selector).first() else { return nil }
+            if let attr { return node.field(attr) }
+            return try? node.text().blankNil
+        }
+        var author: String?, profile: String?, stamp: String?, title: String?
+        switch name {
+        case "小红书":
+            title = get("#detail-title, .note-content .title, .note-title")
+            author = get(".author-wrapper .username, .author-container .username, .author .username, .note-author .name")
+            profile = get(".author-wrapper a[href*='/user/profile/'], .author-container a[href*='/user/profile/'], .note-author a","href")
+            stamp = get(".bottom-container .date, .note-content .date, .note-time")
+        case "酷安":
+            title = get(".feed-title, .feed-article-title")
+            author = get(".feed-user-name, .feed-user .name, .feed-head .username, .feed-author")
+            profile = get("a.feed-user-name, .feed-user a[href*='/u/'], a.feed-author","href")
+            stamp = get(".feed-time, .feed-dateline, .feed-head time")
+        case "小黑盒":
+            title = get(".post-title, .article-title, #post-static h1, article h1")
+            author = get(".post-author .name, .article-author .name, .user-info .username, .author-name")
+            profile = get(".post-author a, .article-author a, .user-info a[href*='/user/']","href")
+            stamp = get(".post-time, .article-time, .post-info time")
+        case "抖音":
+            title = get(".message-con__content__title")
+            author = get("[data-e2e=video-author-name], [data-e2e=video-author], .message-con .author__name")
+            profile = get("a[data-e2e=video-author-name], [data-e2e=video-author] a, .message-con .author a","href")
+            stamp = get("[data-e2e=video-publish-time], .message-time")
+        default: return
+        }
+        c.title = title ?? c.title
+        c.author = author ?? c.author
+        if let raw = profile ?? c.profile, let url = URL(string:raw,relativeTo:base)?.absoluteURL,
+           url.web, Self.forURL(url).name == name {
+            c.profile = url.absoluteString
+            if let pair = url.path.firstMatch(of:#//(?:user/profile|user|u)/([a-zA-Z0-9_-]+)(?:/|$)/#) {
+                c.handle = c.handle ?? String(pair.1)
+            }
+        }
+        c.handle = get("[data-author-id]","data-author-id") ?? c.handle
+        let raw = get("time[datetime]","datetime") ?? stamp ?? get(".publish-time")
+        if let raw, raw.hasPrefix("编辑于") || raw.hasPrefix("修改于") {
+            c.modified = c.modified ?? Self.localTime(raw)
+        } else {
+            c.publishedText = c.publishedText ?? raw
+        }
+    }
+
+    // Keep relative times as displayed. Never supply an absent year or clock time.
+    static func localTime(_ text: String?) -> Date? {
+        guard let match = text?.firstMatch(of:#/^(?:发布于|发布时间[：:]?|编辑于|修改于)?\s*(\d{4})[-年/.](\d{1,2})[-月/.](\d{1,2})日?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s+[\p{Han}]+)?$/#),
+              let y = Int(match.1), let m = Int(match.2), let d = Int(match.3),
+              let h = Int(match.4), let min = Int(match.5) else { return nil }
+        var cal = Calendar(identifier:.gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT:8 * 3600)!
+        let parts = DateComponents(year:y,month:m,day:d,hour:h,minute:min,second:match.6.flatMap { Int($0) } ?? 0)
+        return parts.isValidDate(in:cal) ? cal.date(from:parts) : nil
+    }
+
+    var gallery: String {
+        switch name {
+        case "小红书": return ".note-slider .swiper-slide img, .media-container .swiper-slide img, #noteContainer .swiper-slide img, .note-container .swiper-slide img, .note-image-list img"
+        case "酷安": return ".feed-pics img, .feed-images img, .feed-detail .image-list img, .feed-image-list img"
+        case "小黑盒": return ".post-images img, .post-detail .image-list img, .article-images img, #post-static figure img"
+        default: return ".gallery-container .aweme-share-swiper-item img, [data-e2e=video-image] img, [data-e2e=feed-active-video] .swiper-slide img"
+        }
+    }
+
+    /// A share caption may supply an editable title. It is never a retrieved body.
+    func applyShareText(_ text: String, to c: inout Clip) {
+        guard domestic, c.markdown.isEmpty, let original = c.original, Inbox.links(text) == [original],
+              let prefix = text.components(separatedBy:original).first?.blankNil, prefix.count <= 1500 else { return }
+        var title: String? = prefix, byline: String?
+        if name == "小红书", let match = prefix.firstMatch(of:#/【(.+?) - ([^|】]+) \| 小红书[^】]*】/#) {
+            title = String(match.1).blankNil
+            byline = String(match.2).blankNil
+        } else if name == "抖音", let match = prefix.firstMatch(of:#/【([^】]+)的作品】\s*(.*)/#) {
+            title = String(match.2).blankNil
+            byline = String(match.1).blankNil
+        }
+        guard let label = title?.split(whereSeparator:\.isNewline).first else { return }
+        c.title = String(label.prefix(100))
+        c.author = c.author ?? byline
+        c.provenance = "分享附文"
+        c.warnings.append("标题或作者来自分享附文，原文仍未取得。")
+    }
+}
+
+extension Element {
+    var pictureSource: String? {
+        field("data-original") ?? field("data-src") ?? field("data-lazy-src") ?? field("src")
+    }
+}

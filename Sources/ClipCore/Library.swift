@@ -8,6 +8,7 @@ public struct Fetch {
     public var data: Data
     public var finalURL: URL
     public var type: String
+    var redirectedID: String?
 }
 public protocol WebClient {
     func get(_ url: URL, image: Bool) async throws -> Fetch
@@ -20,22 +21,50 @@ public struct PublicWeb: WebClient {
               host.last?.isLetter == true else { return false }
         return true
     }
+    // A short link can redirect through the real post and then to an app-only
+    // notice. Keep just the stable identifier, never intermediate query strings.
+    actor Route {
+        let site: PageAdapter?
+        private(set) var id: String?
+        init(start: URL, image: Bool) {
+            let origin = PageAdapter.forURL(start)
+            site = !image && origin.domestic ? origin : nil
+            id = site?.contentID(start)
+        }
+        func accepts(_ url: URL) -> Bool {
+            guard PublicWeb.allowed(url) else { return false }
+            guard let site else { return true }
+            guard PageAdapter.forURL(url).name == site.name else { return false }
+            if let next = site.contentID(url) {
+                guard id == nil || id == next else { return false }
+                id = next
+            }
+            return true
+        }
+    }
     final class Redirects: NSObject, URLSessionTaskDelegate {
+        let route: Route
+        init(_ route: Route) { self.route = route }
         func urlSession(_ session: URLSession, task: URLSessionTask,
             willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
             completionHandler: @escaping (URLRequest?) -> Void) {
-            completionHandler(request.url.map(PublicWeb.allowed) == true ? request : nil)
+            guard let url = request.url else { completionHandler(nil); return }
+            Task { completionHandler(await route.accepts(url) ? request : nil) }
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
         guard Self.allowed(url) else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         var request = URLRequest(url:url,timeoutInterval:20)
         request.setValue(image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
+        if !image, PageAdapter.forURL(url).domestic {
+            request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
+        }
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.timeoutIntervalForResource = 40
-        let session = URLSession(configuration:config,delegate:Redirects(),delegateQueue:nil)
+        let route = Route(start:url,image:image)
+        let session = URLSession(configuration:config,delegate:Redirects(route),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         let limit = image ? 20 << 20 : 5 << 20
         #if os(Linux)
@@ -53,7 +82,7 @@ public struct PublicWeb: WebClient {
               data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
               let mime = response.mimeType, image ? mime.hasPrefix("image/") : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
-        return Fetch(data:data, finalURL:final, type:mime)
+        return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
     }
 }
 
@@ -110,6 +139,28 @@ public actor Library {
         try fm.removeItem(at:inbox.folder(id))
     }
 
+    /// Start a second receipt. The first input and any readable snapshot stay intact.
+    /// This is an explicit user-supplied page, not a fetch using the browser's session.
+    @discardableResult public func supplement(_ clip: Clip, page file: URL) throws -> UUID {
+        guard let original = clip.original, let source = URL(string:original), source.web,
+              file.isFileURL, ["htm","html"].contains(file.pathExtension.lowercased()),
+              try file.bytes <= 5 << 20 else { throw Problem("请选择不超过 5 MiB 的 HTML 网页。") }
+        let html = try String(contentsOf:file,encoding:.utf8)
+        guard html.blankNil != nil else { throw Problem("网页为空，请换一份文件。") }
+        if let page = try PageAdapter.importedPostURL(html) {
+            let adapter = PageAdapter.forURL(page)
+            guard adapter.name == clip.platform, clip.sourceID == nil || adapter.contentID(page) == clip.sourceID
+            else { throw Problem("网页标明的来源或帖子编号不同，请作为独立文件导入。") }
+        }
+        let receipt = try inbox.start()
+        receipt.input.link = original
+        receipt.input.text = clip.sharedText ?? original
+        receipt.input.html = html
+        receipt.input.suppliedPage = true
+        receipt.input.resolvedPostID = clip.sourceID
+        return try receipt.commit()
+    }
+
     public func prepare(_ input: Input, options: Options = Options(),
                         recognize: (@Sendable (URL) throws -> String)? = nil) async throws -> Clip {
         guard working.insert(input.id).inserted else { throw Problem("正在处理，请稍后再试。") }
@@ -125,11 +176,13 @@ public actor Library {
         if let link {
             let adapter = PageAdapter.forURL(link)
             c.platform = adapter.name
+            c.adapter = adapter.name + "/" + adapter.version
             c.sourceID = adapter.contentID(link)
         }
         var html = input.html
         var final = link
-        var origin = "Safari 当前页面"
+        var redirectID: String?
+        var origin = input.suppliedPage == true ? "用户补充 HTML" : "Safari 当前页面"
         do {
             if let file = input.files.first, ["html","htm"].contains((file as NSString).pathExtension) {
                 let source = inbox.folder(input.id).at(file)
@@ -138,16 +191,26 @@ public actor Library {
                 origin = "用户导入 HTML"
             }
             if html == nil, let link, !options.sourceOnly {
-                var upgraded = URLComponents(url:link,resolvingAgainstBaseURL:false)
-                if link.scheme == "http", PageAdapter.forURL(link).name != "网页" { upgraded?.scheme = "https" }
-                let fetch = try await web.get(upgraded?.url ?? link,image:false)
+                let fetch = try await web.get(PageAdapter.pageRequest(link),image:false)
+                let site = PageAdapter.forURL(link)
+                if site.domestic {
+                    guard PageAdapter.forURL(fetch.finalURL).name == site.name else { throw Problem("分享链接跳转到其他网站。") }
+                    if let id = site.contentID(link), let redirected = site.contentID(fetch.finalURL), id != redirected {
+                        throw Problem("分享链接跳转到另一条内容。")
+                    }
+                }
+                redirectID = fetch.redirectedID
                 final = fetch.finalURL
                 html = String(data:fetch.data,encoding:.utf8) ?? String(data:fetch.data,encoding:.isoLatin1)
                 origin = "公开链接"
             }
             if let html, !options.sourceOnly {
-                c = try await PageAdapter.forURL(final).parse(html:html,url:final,original:input.link,
+                if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
+                    final = declared
+                }
+                c = try await PageAdapter.forURL(final).parse(html:html,url:final,original:input.link ?? final?.absoluteString,
                                                              mode:options.mode,limit:options.limit)
+                c.sourceID = c.sourceID ?? input.resolvedPostID
                 c.provenance = origin
             } else if link == nil {
                 c.markdown = input.text
@@ -161,7 +224,7 @@ public actor Library {
         if c.bodyResult == .failed, let link {
             let source = PageAdapter.forURL(link)
             c.platform = source.name
-            c.sourceID = source.contentID(link)
+            c.sourceID = source.contentID(link) ?? c.sourceID ?? redirectID
             c.canonical = input.link
         }
         if c.coverage.mode == .none && options.mode != .none {
@@ -171,7 +234,10 @@ public actor Library {
         }
         c.id = input.id
         c.selection = input.selection
-        if link != nil && input.text != input.link { c.sharedText = input.text.blankNil }
+        if let link, let text = input.text.blankNil, text != input.link {
+            c.sharedText = text
+            if !options.sourceOnly { PageAdapter.forURL(link).applyShareText(text,to:&c) }
+        }
         if let prior = try entries().first(where:{ $0.identity == c.identity }) {
             c.item = prior.item
             c.personal = prior.personal

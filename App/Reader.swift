@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import AVKit
 import ClipCore
 import Intake
@@ -9,6 +10,7 @@ struct Preview:View {
     let input:Input
     @State private var clip:Clip
     @State private var saving = false
+    @State private var addingPage = false
     @EnvironmentObject private var cloud:Cloud
     @State private var upload = false
     init(input:Input,initial:Clip) { self.input = input; _clip = State(initialValue:initial) }
@@ -18,6 +20,8 @@ struct Preview:View {
                 TextField("标题",text:$clip.title,axis:.vertical).font(.headline)
                 TextField("收藏夹",text:$clip.personal.collection)
                 TextField("标签，以逗号分隔",text:$clip.personal.tags)
+                Text([clip.platform,clip.author,clip.publishedText].compactMap { $0 }.joined(separator:" · "))
+                    .foregroundStyle(.secondary)
                 Text(clip.summary)
                 Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
                 if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
@@ -26,20 +30,38 @@ struct Preview:View {
             }
             Section {
                 Button("按当前设置重新采集") { retry(false) }
-                if input.link != nil { Button("仅保留来源与用户附件") { retry(true) } }
+                if input.link != nil {
+                    Button("仅保留来源与用户附件") { retry(true) }
+                    if clip.bodyResult != .saved {
+                        Button("为此链接补充 HTML，另建预览") { addingPage = true }
+                    }
+                }
             } footer: { Text("重新采集会重新生成本次预览，请先确认要保留的校订。") }
             .disabled(store.current != nil || saving)
             Section("本次正文") {
                 Article(text:clip.markdown)
                 TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
                 if let s = clip.selection { Text("选中 · "+s) }
-                if let s = clip.sharedText { Text(s) }
+                if let s = clip.sharedText { Text("分享附文\n" + s).foregroundStyle(.secondary) }
             }
             Media(clip:clip,root:store.library.draft(clip.id))
             if !clip.pictures.isEmpty { Section("图片文字识别 · 可修正") { TextEditor(text:$clip.ocr).frame(minHeight:100) } }
             ThreadView(clip:clip)
         }
         .navigationTitle("预览").navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented:$addingPage,allowedContentTypes:[.html]) { result in
+            guard case .success(let file) = result else {
+                if case .failure(let error) = result { store.alert = error.localizedDescription }
+                return
+            }
+            store.perform {
+                let access = file.startAccessingSecurityScopedResource()
+                defer { if access { file.stopAccessingSecurityScopedResource() } }
+                try await store.library.supplement(clip,page:file)
+                dismiss()
+                store.resume()
+            }
+        }
         .safeAreaInset(edge:.bottom) {
             Button {
                 saving = true
@@ -81,7 +103,7 @@ struct Reader:View {
                     .accessibilityIdentifier("reader.title")
                 Text([clip.author,clip.publishedText,clip.platform].compactMap{$0}.joined(separator:" · ")).foregroundStyle(.secondary)
                 if let s = clip.selection, !s.isEmpty { Text("选中文字\n"+s).font(.callout).textSelection(.enabled) }
-                if let s = clip.sharedText { Text(s).foregroundStyle(.secondary) }
+                if let s = clip.sharedText { Text("分享附文\n"+s).foregroundStyle(.secondary).textSelection(.enabled) }
                 Article(text:clip.markdown)
                 if let correction = clip.correction { Text("用户补充").font(.headline); Text(correction).textSelection(.enabled) }
                 if !clip.ocr.isEmpty { Text("图片文字识别").font(.headline); Text(clip.ocr).textSelection(.enabled) }
@@ -96,6 +118,7 @@ struct Reader:View {
                     }
                 }
                 Text(clip.provenance+" · "+clip.adapter)
+                if let id = clip.sourceID { LabeledContent("内容编号",value:id).textSelection(.enabled) }
                 if let handle = clip.handle { LabeledContent("作者账号",value:handle) }
                 if let profile = clip.profile.flatMap({ URL(string:$0) }), profile.web { Link("作者主页",destination:profile) }
                 if let date = clip.uploadedText { LabeledContent("来源上传时间",value:date) }
@@ -234,12 +257,14 @@ struct ThreadView:View {
     var body:some View {
         Section("原评论 · \(clip.comments.count) 条") {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
+            if clip.coverage.mode != .none { Text(clip.coverage.scope).font(.caption) }
             if let count = clip.coverage.total { Text("来源显示共 \(count) 条").font(.caption) }
             ForEach(clip.comments) { c in
                 VStack(alignment:.leading,spacing:5) {
                     Text([c.author,c.time].compactMap { $0 }.joined(separator:" · ")).font(.caption)
                     if let parent = c.parent { Text("回复 #"+parent).font(.caption).foregroundStyle(.secondary) }
                     Text(c.content).textSelection(.enabled)
+                    if let likes = c.likes { Text("赞 \(likes)").font(.caption).foregroundStyle(.secondary) }
                 }.padding(.leading,c.parent == nil ? 0 : 18)
             }
         }
