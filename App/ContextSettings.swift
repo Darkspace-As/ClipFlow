@@ -15,20 +15,30 @@ import ClipCore
     @Published var signals:Set<ContextRules.Signal> = []
     @Published var reveal = false
     @Published private(set) var focus = FocusSession()
+    @Published private(set) var networkStatus = "读取中"
+    @Published private(set) var outputStatus = "读取中"
+    var checkingOnReturn:Bool { rules.manual == nil && focus.checkingOnReturn }
     var mode:ContextRules.Mode { rules.resolve(signals,focus:focus.selection) }
     private let monitor = NWPathMonitor()
     private var focusQuery:Task<Void,Never>?
+    private var timeout:Task<Void,Never>?
+    private var activeScenes:Set<UUID> = []
     private var capturedScenes:Set<UUID> = []
     init() {
         rules = UserDefaults.standard.data(forKey:"contextRules").flatMap { try? JSONDecoder().decode(ContextRules.self,from:$0) } ?? ContextRules()
         monitor.pathUpdateHandler = { [weak self] path in
-            let cell = path.usesInterfaceType(.cellular), limited = path.isConstrained
-            Task { @MainActor [weak self] in self?.mark(.cellular,cell); self?.mark(.limited,limited) }
+            let online = path.status == .satisfied
+            let cell = online && path.usesInterfaceType(.cellular), limited = online && path.isConstrained
+            Task { @MainActor [weak self] in
+                self?.networkStatus = !online ? "未连接" : cell ? "蜂窝网络" : "非蜂窝网络"
+                self?.mark(.cellular,cell)
+                self?.mark(.limited,limited)
+            }
         }
         monitor.start(queue:DispatchQueue(label:"ClipFlow.NetworkMode"))
         update()
     }
-    deinit { monitor.cancel() }
+    deinit { monitor.cancel(); timeout?.cancel(); focusQuery?.cancel() }
     func mark(_ key:ContextRules.Signal,_ present:Bool) {
         if signals.contains(key) == present { return }
         if present { signals.insert(key) } else { signals.remove(key) }
@@ -38,34 +48,63 @@ import ClipCore
         if active { capturedScenes.insert(scene) } else { capturedScenes.remove(scene) }
         mark(.capture,!capturedScenes.isEmpty)
     }
-    func refreshFocus() {
+    func scene(_ id:UUID,phase:ScenePhase) {
+        if phase == .active {
+            activeScenes.insert(id)
+            update()
+            refreshFocus(onReturn:true)
+        } else {
+            activeScenes.remove(id)
+            guard activeScenes.isEmpty else { return }
+            reveal = false
+            if phase == .background {
+                focusQuery?.cancel()
+                timeout?.cancel()
+                focus.suspend()
+            }
+        }
+    }
+    func refreshFocus(onReturn:Bool = false) {
         focusQuery?.cancel()
-        let request = focus.start()
+        timeout?.cancel()
+        let request = focus.start(onReturn:onReturn)
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(2)) } catch { return }
+            self?.focus.timedOut(request)
+        }
         focusQuery = Task { [weak self] in
             do {
                 let current = try await ClipFlowFocusFilter.current
+                guard !Task.isCancelled else { return }
+                self?.timeout?.cancel()
                 self?.focus.receive(current.action?.selection,request:request)
             } catch {
+                guard !Task.isCancelled else { return }
+                self?.timeout?.cancel()
                 self?.focus.failed(request)
             }
         }
     }
     func receiveFocus(_ selection:ContextRules.Focus?) {
         focusQuery?.cancel()
+        timeout?.cancel()
         focus.receive(selection)
         reveal = false
     }
     func update() {
         mark(.power,ProcessInfo.processInfo.isLowPowerModeEnabled)
         let ports:[AVAudioSession.Port] = [.headphones,.bluetoothA2DP,.bluetoothHFP,.bluetoothLE]
-        mark(.earphones,AVAudioSession.sharedInstance().currentRoute.outputs.contains { ports.contains($0.portType) })
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let headphones = outputs.contains { ports.contains($0.portType) }
+        outputStatus = outputs.isEmpty ? "暂无音频路由" : headphones ? "耳机或蓝牙音频" : "其他输出"
+        mark(.earphones,headphones)
         // Read the display's system style. A temporary night theme must not feed
         // its own dark style back into the automatic-mode conditions.
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where:{ $0.activationState == .foregroundActive }) ?? scenes.first else { return }
-        let dark = scene.screen.traitCollection.userInterfaceStyle == .dark
-        mark(.dark,dark)
-        mark(.light,!dark)
+        let style = scene.screen.traitCollection.userInterfaceStyle
+        mark(.dark,style == .dark)
+        mark(.light,style == .light)
     }
 }
 @MainActor struct ContextModifier:ViewModifier {
@@ -77,14 +116,17 @@ import ClipCore
     func body(content:Content) -> some View {
         content.environmentObject(state)
             .onChange(of:phase,initial:true) { _,p in
-                state.update()
-                if p == .active { state.refreshFocus() }
-                if p == .background { state.reveal = false }
+                state.scene(sceneID,phase:p)
             }
             .onChange(of:state.mode) { _,_ in state.reveal = false }
             .onChange(of:appearance) { _,_ in state.update() }
             .onChange(of:captured,initial:true) { _,value in state.capture(sceneID,active:value) }
-            .onDisappear { state.capture(sceneID,active:false) }
+            .onDisappear {
+                if phase == .background {
+                    state.capture(sceneID,active:false)
+                    state.scene(sceneID,phase:.background)
+                }
+            }
             .onReceive(ClipFlowFocusFilter.changes) { state.receiveFocus($0) }
             .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)
                 .receive(on:RunLoop.main)) { _ in state.update() }
@@ -92,7 +134,7 @@ import ClipCore
                 .receive(on:RunLoop.main)) { _ in state.update() }
     }
 }
-struct ContextPreferences:View {
+@MainActor struct ContextPreferences:View {
     @EnvironmentObject var state:ContextState
     @State private var signals:Set<ContextRules.Signal> = []
     @State private var mode = ContextRules.Mode.economy
@@ -104,7 +146,9 @@ struct ContextPreferences:View {
                     ForEach(ContextRules.Mode.allCases,id:\.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
                 LabeledContent("当前",value:state.mode.rawValue)
-                Text(state.signals.map(\.rawValue).sorted().joined(separator:" · ")).font(.caption)
+                Text(state.signals.map(\.label).sorted().joined(separator:" · ")).font(.caption)
+                LabeledContent("当前网络",value:state.networkStatus)
+                LabeledContent("音频路由",value:state.outputStatus)
             } footer: {
                 Text("节省流量时只停止新网页的自动配图下载。夜间临时使用深色主题。遮挡模式在主窗口隐藏内容，无法阻止截图或已经发生的录屏。")
             }
@@ -113,14 +157,14 @@ struct ContextPreferences:View {
                 ForEach($state.rules.entries) { $rule in
                     Toggle(isOn:$rule.enabled) {
                         Text(rule.mode.rawValue)
-                        Text(rule.required.map(\.rawValue).sorted().joined(separator:" + ")).font(.footnote)
+                        Text(rule.required.map(\.label).sorted().joined(separator:" + ")).font(.footnote)
                     }
                 }.onDelete { state.rules.entries.remove(atOffsets:$0) }
                     .onMove { state.rules.entries.move(fromOffsets:$0,toOffset:$1) }
             }
             Section("所有选中条件同时满足") {
                 ForEach(ContextRules.Signal.allCases,id:\.self) { key in
-                    Toggle(key.rawValue,isOn:Binding(get:{ signals.contains(key) },set:{ on in
+                    Toggle(key.label,isOn:Binding(get:{ signals.contains(key) },set:{ on in
                         if on { signals.insert(key) } else { signals.remove(key) }
                     }))
                 }
@@ -130,7 +174,9 @@ struct ContextPreferences:View {
                 Button("添加规则") { state.rules.entries.append(.init(signals,mode:mode)); signals = [] }
                     .disabled(signals.isEmpty || signals.isSuperset(of:[.dark,.light]))
             }
-        }.navigationTitle("情景模式").toolbar { EditButton() }
+        }.navigationTitle("情景模式").toolbar {
+            ToolbarItem(placement:.topBarTrailing) { EditButton() }
+        }
     }
 
     private var focusSection:some View {

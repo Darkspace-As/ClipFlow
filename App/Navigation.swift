@@ -298,17 +298,22 @@ struct ContextShield:ViewModifier {
     @EnvironmentObject var context:ContextState
     var enabled = true
     func body(content:Content) -> some View {
-        let covered = enabled && context.mode == .privacy && !context.reveal
+        let checking = enabled && context.checkingOnReturn
+        let covered = checking || (enabled && context.mode == .privacy && !context.reveal)
         content.accessibilityHidden(covered).allowsHitTesting(!covered).overlay {
             if covered {
                 ZStack {
                     Color(uiColor:.systemBackground).ignoresSafeArea()
-                    ContentUnavailableView {
-                        Label("已遮挡收藏",systemImage:"eye.slash")
-                    } description: {
-                        Text("情景模式已启用")
-                    } actions: {
-                        Button("临时显示") { context.reveal = true }
+                    if checking {
+                        ProgressView("正在核对情景")
+                    } else {
+                        ContentUnavailableView {
+                            Label("已遮挡收藏",systemImage:"eye.slash")
+                        } description: {
+                            Text("情景模式已启用")
+                        } actions: {
+                            Button("临时显示") { context.reveal = true }
+                        }
                     }
                 }
             }

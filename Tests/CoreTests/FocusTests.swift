@@ -3,6 +3,27 @@ import Foundation
 import ClipCore
 
 final class FocusTests: XCTestCase {
+    func testForegroundBarrierDoesNotHideManualRefreshOrApplyStaleResults() {
+        var session = FocusSession()
+        XCTAssertTrue(session.checkingOnReturn)
+        session.receive(.privacy)
+        let manual = session.start(onReturn:false)
+        XCTAssertFalse(session.checkingOnReturn)
+        session.suspend()
+        session.receive(nil,request:manual)
+        XCTAssertEqual(session.selection,.privacy)
+        let active = session.start()
+        XCTAssertTrue(session.checkingOnReturn)
+        session.timedOut(active)
+        XCTAssertFalse(session.checkingOnReturn)
+        XCTAssertEqual(session.selection,.privacy)
+        session.receive(.night,request:active)
+        XCTAssertEqual(session.selection,.night)
+        session.receive(nil)
+        session.timedOut(active)
+        XCTAssertEqual(session.status,.ready)
+    }
+
     func testManualWinsAcrossFocusEntryAndExitWithoutEditingPreferences() throws {
         var rules = ContextRules()
         rules.entries = [
