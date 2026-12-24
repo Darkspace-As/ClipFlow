@@ -193,17 +193,20 @@ public struct RuleBook: Codable, Equatable {
     public func preview(_ clips: [Clip]) throws -> RulePlan {
         try validate()
         var items = Set<UUID>(), effects: [RuleEffect] = []
-        var matches = 0
+        var matches = 0, conflicts = 0, links = 0
         for clip in clips where !clip.isTrashed && clip.personal.hidden != true && items.insert(clip.item).inserted {
             let decision = evaluate(clip, historical: true)
             if !decision.matches.isEmpty { matches += 1 }
+            if !decision.conflicts.isEmpty { conflicts += 1 }
+            if decision.sourceOnly { links += 1 }
             let before = Organization(clip.personal), after = Organization(decision.updated.personal)
             if before != after {
                 effects.append(RuleEffect(title: clip.displayTitle, names: decision.matches, conflicts: decision.conflicts,
                     delta: Delta(item: clip.item, snapshot: clip.id, before: before, after: after)))
             }
         }
-        return RulePlan(scope: items.count, matched: matches, changes: effects, book: self)
+        return RulePlan(scope: items.count, matched: matches, conflicts: conflicts, linkMatches: links,
+                        changes: effects, book: self)
     }
 }
 
@@ -255,7 +258,7 @@ public struct RuleEffect: Identifiable {
 }
 
 public struct RulePlan {
-    public let scope, matched: Int
+    public let scope, matched, conflicts, linkMatches: Int
     public let changes: [RuleEffect]
     fileprivate let book: RuleBook
 }
@@ -288,6 +291,7 @@ extension Library {
 
     @discardableResult public func saveRuleBook(_ draft: RuleBook) throws -> RuleBook {
         try draft.validate()
+        try recoverPendingBackup()
         if fm.fileExists(atPath: ruleFile.path), try ruleBook().revision != draft.revision {
             throw Problem("规则已在其他窗口修改，请重新载入再编辑。")
         }

@@ -181,6 +181,15 @@ public actor Library {
         }
         return list.sorted { $0.captured > $1.captured }
     }
+    public func purgeTrash(_ item:UUID) throws {
+        let rows = try entries().filter { $0.item == item }
+        guard !rows.isEmpty, rows.allSatisfy(\.isTrashed) else { throw Problem("请先将收藏移到回收站。") }
+        // Delete the version used by an edit last, so interruption never orphans that edit.
+        let owner = rows.first?.personal.bodySnapshot
+        for row in rows.filter({ $0.id != owner }) + rows.filter({ $0.id == owner }) {
+            try deleteSnapshot(row.id)
+        }
+    }
     public func deleteSnapshot(_ id:UUID) throws {
         let current = try entries()
         guard let clip = current.first(where:{ $0.id == id }) else { return }
@@ -333,7 +342,7 @@ public actor Library {
             c.personal = prior.personal
             if prior.bodyResult == .saved && c.bodyResult != .saved { c.warnings.append("已有完整版本，本次仅另存快照。") }
         }
-        if let target = input.destination?.blankNil { c.personal.collection = target }
+        if c.personal.firstCollectedAt == nil, let target = input.destination?.blankNil { c.personal.collection = target }
         c.bindReplyPictures()
         var total = 0
         for file in input.files {
@@ -356,7 +365,8 @@ public actor Library {
                 do {
                     let text = try recognize(source)
                     if !text.isEmpty { c.ocr += "〔图片 \(file)〕\n" + text + "\n\n" }
-                } catch { c.warnings.append("无法识别 \(file)，原图已保留。") }
+                } catch let problem as Problem { if !c.warnings.contains(problem.message) { c.warnings.append(problem.message) } }
+                catch { c.warnings.append("无法识别 \(file)，原图已保留。") }
             }
             if ["md","txt"].contains(ext), size < 2 << 20, let text = try? String(contentsOf:source,encoding:.utf8) {
                 c.markdown += "\n\n" + text
@@ -402,7 +412,7 @@ public actor Library {
         }
     }
     @discardableResult public func save(_ edited:Clip, duplicates:DuplicatePolicy = .version,
-                                        applyRules:Bool = false, at now:Date = Date()) throws -> Clip {
+                                        applyRules:Bool = false, platformTag:Bool = false, at now:Date = Date()) throws -> Clip {
         guard !working.contains(edited.id) else { throw Problem("请等预览更新完成。") }
         var clip = edited
         let known = try entries()
@@ -434,15 +444,18 @@ public actor Library {
             clip.item = prior.item
             clip.personal = prior.personal
             if let preview {
-                if edited.personal.tags != preview.personal.tags && prior.personal.tags == preview.personal.tags {
-                    clip.personal.tags = edited.personal.tags
-                }
-                if edited.personal.collection != preview.personal.collection && prior.personal.collection == preview.personal.collection {
-                    clip.personal.collection = edited.personal.collection
+                let conflict = Problem("预览期间个人资料有变动，请先复制你的修改并刷新预览。")
+                if edited.title != preview.title && prior.personal.titleOverride != preview.personal.titleOverride { throw conflict }
+                for key in [\Personal.tags, \.collection] where edited.personal[keyPath:key] != preview.personal[keyPath:key] {
+                    guard prior.personal[keyPath:key] == preview.personal[keyPath:key] else { throw conflict }
+                    clip.personal[keyPath:key] = edited.personal[keyPath:key]
                 }
             }
         } else {
             if applyRules { clip = try applyCaptureRules(to:clip) }
+            if platformTag && !clip.tagNames.contains(clip.platform) {
+                clip.personal.tags = (clip.tagNames + [clip.platform]).joined(separator:", ")
+            }
             clip.personal.firstCollectedAt = clip.personal.firstCollectedAt ?? now
         }
         if let preview, clip.title != preview.title {

@@ -93,7 +93,7 @@ public enum BundleIO {
                 parent = parents[key] ?? nil // A parent may lie outside the captured range.
             }
         }
-        for match in clip.markdown.matches(of: #/\]\((assets/[^)]*)\)/#) {
+        for match in (clip.markdown + "\n" + clip.displayBody).matches(of: #/\]\((assets/[^)]*)\)/#) {
             guard paths.contains(String(match.1)) else { throw invalid }
         }
     }

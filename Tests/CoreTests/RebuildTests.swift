@@ -90,6 +90,39 @@ final class RebuildTests:XCTestCase {
         XCTAssertTrue(try String(contentsOf:exported.at("article.md"),encoding:.utf8).contains("尾部校验"))
     }
 
+    func testConcurrentPreviewAndTrash() async throws {
+        let library = Library(inbox:Inbox(root:path))
+        let clip = try await preview(library)
+        let first = try await library.save(clip)
+        var updated = try await preview(library)
+        updated.title = "预览中修改"
+        try await library.updatePersonal(first.item) { $0.titleOverride = "资料库修改" }
+        do { _ = try await library.save(updated); XCTFail("覆盖了同时发生的修改") } catch {}
+        let pending = try await library.preview(updated.id)
+        XCTAssertNotNil(pending)
+        let entries = try await library.entries()
+        XCTAssertEqual(entries.first?.displayTitle,"资料库修改")
+        do { try await library.purgeTrash(first.item); XCTFail("误删正常资料") } catch {}
+        try await library.updatePersonal(first.item) { $0.trashedAt = Date() }
+        try await library.purgeTrash(first.item)
+        let remaining = try await library.entries()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertEqual(try library.inbox.list().map(\.id),[updated.id])
+    }
+
+    func testContextPriorityAndAutomaticRecovery() throws {
+        var config = ContextRules()
+        config.entries = [.init([.capture],mode:.privacy),.init([.power,.cellular],mode:.economy)]
+        XCTAssertEqual(config.resolve([.power]),.normal)
+        XCTAssertEqual(config.resolve([.power,.cellular]),.economy)
+        XCTAssertEqual(config.resolve([.capture,.power,.cellular]),.privacy)
+        config.manual = .night
+        let saved = try JSONDecoder().decode(ContextRules.self,from:JSONEncoder().encode(config))
+        XCTAssertEqual(saved.resolve([.capture]),.night)
+        config.manual = nil
+        XCTAssertEqual(config.resolve([]),.normal)
+    }
+
     func testScopeAndUntrustedInput() throws {
         var clip = Clip()
         clip.personal.archived = true
