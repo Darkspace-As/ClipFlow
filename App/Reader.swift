@@ -150,7 +150,7 @@ struct Reader: View {
 }
 
 private enum ReaderPanel: String, Identifiable {
-    case outline, appearance, source, notes, edit, comments, attachments, translate, selection
+    case connections, outline, appearance, source, notes, edit, comments, attachments, translate, selection
     var id: String { rawValue }
     var editing: Bool { self == .notes || self == .edit }
 }
@@ -384,6 +384,7 @@ private struct ReadingPage: View {
                 update { $0.starred = !($0.starred ?? false) }
             }
             Menu("分享与导出", systemImage: "square.and.arrow.up") {
+                Button("发送到笔记应用") { panel = .connections }
                 Button("导出 Markdown 目录") { export(.folder) }
                 Button("导出 ZIP 归档") { export(.zip) }
                 Button("图文 PDF") { export(.pdf) }
@@ -489,6 +490,7 @@ private struct ReadingPage: View {
                 ThreadView(clip: clip, root: root)
                 RepairControls(clip: clip)
             }.navigationTitle("原评论")
+        case .connections: NotePreview(clip:clip)
         case .selection:
             ReadingSelection(clip: clip, text: document.plain(links: false))
         case .translate:

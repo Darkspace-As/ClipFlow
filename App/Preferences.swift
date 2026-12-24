@@ -7,7 +7,7 @@ private enum Feature:String,CaseIterable,Identifiable {
     case reading = "阅读与播放"
     case capture = "收录、评论与重复保护", rules = "自动化规则"
     case magic = "Magic Button", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
-    case drive = "115 网盘", files = "Obsidian 与文件副本", backups = "整库备份与恢复", lock = "应用锁"
+    case notes = "笔记与文本连接", drive = "115 网盘", files = "Obsidian 与文件副本", backups = "整库备份与恢复", lock = "应用锁"
     case diagnostics = "帮助与诊断"
     var id:Self { self }
     var keywords:String {
@@ -21,6 +21,7 @@ private enum Feature:String,CaseIterable,Identifiable {
         case .contexts: return "低电量 自动 低数据 耳机 投屏 遮挡"
         case .widgets: return "相框 足迹 回顾 桌面 刷新"
         case .urls: return "令牌 操作按钮 轻点背面 辅助触控 控制中心 命令"
+        case .notes: return "Notion flomo 飞书 备忘录"
         case .drive: return "上传 下载 网盘 连接 授权 取回"
         case .files: return "iCloud Drive 文件夹 Markdown 导出"
         case .backups: return "自动备份 ZIP 还原 导入"
@@ -46,6 +47,7 @@ private struct FeatureLink:View {
             case .contexts: ContextPreferences()
             case .widgets: WidgetSettings()
             case .urls: SchemePreferences()
+            case .notes: NoteSettings()
             case .drive: CloudSettings()
             case .files: FileConnections()
             case .backups: BackupPanel()
@@ -81,7 +83,7 @@ struct Preferences:View {
             section("阅读播放",[.reading])
             section("收录整理",[.capture])
             section("快捷自动化",[.magic,.rules,.contexts,.widgets,.urls])
-            section("数据连接",[.drive,.files,.backups,.lock])
+            section("数据连接",[.drive,.files,.notes,.backups,.lock])
             section("帮助关于",[.diagnostics])
         }.searchable(text:$search,prompt:"搜索设置和功能")
             .overlay { if !Feature.allCases.contains(where:{ $0.matches(search) }) { ContentUnavailableView.search(text:search) } }
