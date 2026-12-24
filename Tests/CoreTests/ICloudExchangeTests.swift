@@ -72,6 +72,14 @@ final class ICloudExchangeTests: XCTestCase {
         let upgraded = try await target.entries()
         XCTAssertEqual(Clip.preferred(upgraded)?.id,original.id)
         XCTAssertEqual(Clip.preferred(upgraded)?.displayBody,original.personal.bodyOverride)
+        let unpinned = upgraded.map { value -> Clip in
+            var c = value
+            c.personal = Personal()
+            c.assets.append(Asset(role:.icon,order:2,source:"https://example.org/missing.png",result:.failed))
+            return c
+        }
+        XCTAssertEqual(Clip.preferred(unpinned)?.id,original.id)
+        XCTAssertEqual(Clip.preferred(Array(unpinned.reversed()))?.id,original.id)
         let repeated = try await sync(target,images:true)
         XCTAssertEqual(repeated.imported,0)
         XCTAssertEqual(repeated.published,0)

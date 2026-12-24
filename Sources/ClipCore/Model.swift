@@ -193,7 +193,13 @@ public struct Clip: Codable, Identifiable {
         }
         return versions.max {
             let a = rank($0), b = rank($1)
-            return a == b ? $0.captured < $1.captured : a < b
+            if a != b { return a < b }
+            if $0.captured != $1.captured { return $0.captured < $1.captured }
+            // A compact iCloud projection and its full snapshot share a capture
+            // time. A missing favicon can give both the same partial rank.
+            let left = $0.assets.filter { $0.result == .saved && $0.path != nil }.count
+            let right = $1.assets.filter { $0.result == .saved && $0.path != nil }.count
+            return left == right ? $0.id.uuidString < $1.id.uuidString : left < right
         }
     }
     public var category: String {
