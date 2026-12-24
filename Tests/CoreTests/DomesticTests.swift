@@ -88,6 +88,33 @@ final class DomesticTests: XCTestCase {
         XCTAssertNil(PageAdapter.localTime("2026-02-31 11:00"))
     }
 
+    func testCoolapkMobileHeaderAndStatusAreNotComments() async throws {
+        let html = """
+        <title>【标题... 来自 作者 - 酷安</title>
+        <div id="feed-detail">
+          <div class="common-userinfo-group">
+            <div class="avatar-item"><img src="http://example.org/avatar.jpg"></div>
+            <div class="username-item"><p>作者</p><p>1个星期前&nbsp;<span>设备型号</span></p></div>
+          </div>
+          <div class="feed-message"><p>【完整标题】<br>测试内容</p></div>
+          <div class="message-image-group"><img class="message-image" src="//image.coolapk.com/test.m.jpg"></div>
+          <div class="feed-status"><div class="feed-reply"><a>142</a></div></div>
+          <div class="feed-hot-reply"><p>打开应用</p></div>
+        </div>
+        """
+        let c = try await parse("https://www.coolapk.com/feed/123",html,mode:.first)
+        XCTAssertEqual(c.title,"完整标题")
+        XCTAssertEqual(c.author,"作者")
+        XCTAssertEqual(c.publishedText,"1个星期前")
+        XCTAssertNil(c.published)
+        XCTAssertEqual(c.assets.map(\.role),[.image,.avatar])
+        XCTAssertEqual(c.assets.first?.source,"https://image.coolapk.com/test.m.jpg")
+        XCTAssertEqual(c.coverage.total,142)
+        XCTAssertTrue(c.comments.isEmpty)
+        XCTAssertFalse(c.markdown.contains("设备型号"))
+        XCTAssertFalse(c.markdown.contains("打开应用"))
+    }
+
     func testHeyBoxHTMLImportAndArchive() async throws {
         let url = "https://www.xiaoheihe.cn/bbs/post_share?link_id=7b35719116f7"
         let html = """

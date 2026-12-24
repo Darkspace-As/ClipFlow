@@ -22,6 +22,8 @@ import ClipCore
                   "uploaded",c.uploadedText != nil,"pictures",c.pictures.count,
                   "date",c.published != nil,"gallery",c.assets.filter { $0.role == .image }.count,
                   "saved",c.pictures.filter { $0.result == .saved }.count,
+                  "gallerySaved",c.assets.filter { $0.role == .image && $0.result == .saved }.count,
+                  "missing",c.pictures.filter { $0.result == .failed }.map { $0.role.rawValue },
                   "comments",c.comments.count,"displayed",c.coverage.total ?? -1)
             let saved = try await library.save(c)
             let recovered = try BundleIO.check(library.saved(saved.id))
@@ -35,6 +37,10 @@ import ClipCore
             precondition(checked.assets.map(\.id) == c.assets.map(\.id))
             precondition(checked.comments.map(\.id) == c.comments.map(\.id))
             precondition(checked.comments.map(\.parent) == c.comments.map(\.parent))
+            precondition(checked.comments.map(\.content) == c.comments.map(\.content))
+            precondition(checked.assets.map(\.role) == c.assets.map(\.role))
+            precondition(checked.assets.map(\.path) == c.assets.map(\.path))
+            precondition(checked.author == c.author && checked.publishedText == c.publishedText)
             print("ZIP restore OK",checked.adapter)
         }
     }

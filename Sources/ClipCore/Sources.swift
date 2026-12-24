@@ -144,6 +144,9 @@ struct PageAdapter: SourceAdapter {
         displayedCount = get("[data-comment-count]","data-comment-count",scope).flatMap(Int.init)
         if name == "小红书", let raw = get(".comments-container .total",nil,scope),
            let count = raw.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { displayedCount = Int(count.1) }
+        if name == "酷安", let value = get(".feed-status .feed-reply a",nil,scope), let total = Int(value), total >= 0 {
+            displayedCount = total
+        }
         var visible = try extractComments(scope,source:c.canonical,enabled:mode != .none)
         if structured {
             visible += douyin?.comments ?? []
@@ -264,7 +267,7 @@ struct PageAdapter: SourceAdapter {
         if meta("og:image") != thumbnail { _ = md.add(meta("og:image"), name == "YouTube" ? .thumbnail : .cover, nil) }
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
         if douyin == nil {
-            _ = md.add(get(".author img, img.avatar, .author-wrapper img, .feed-user img, .post-author img","src",scope), .avatar, nil)
+            _ = md.add(get(".author img, img.avatar, .author-wrapper img, .feed-user img, .common-userinfo-group .avatar-item img, .post-author img","src",scope), .avatar, nil)
         }
         _ = md.add(meta("og:video") ?? meta("og:video:secure_url") ?? meta("og:video:url"), .video, nil)
         if domestic && c.markdown.isEmpty && !md.assets.contains(where:{ $0.role == .image || $0.role == .cover }) {

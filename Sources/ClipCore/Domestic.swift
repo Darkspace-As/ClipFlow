@@ -34,7 +34,7 @@ extension PageAdapter {
         let selector: String
         switch name {
         case "小红书": selector = "#noteContainer, .note-container, [data-note-id]"
-        case "酷安": selector = ".feed-detail, [data-feed-id]"
+        case "酷安": selector = "#feed-detail, .feed-detail, [data-feed-id]"
         case "小黑盒": selector = "#post-static, .post-detail, [data-link-id]"
         case "抖音": selector = "[data-e2e=feed-active-video], [data-aweme-id]"
         default: return doc
@@ -78,6 +78,19 @@ extension PageAdapter {
             author = get(".feed-user-name, .feed-user .name, .feed-head .username, .feed-author")
             profile = get("a.feed-user-name, .feed-user a[href*='/u/'], a.feed-author","href")
             stamp = get(".feed-time, .feed-dateline, .feed-head time")
+            // The mobile share header puts the device model in a nested span.
+            // Keep only the author's own timestamp, including relative wording.
+            let lines = try scope.select(".common-userinfo-group .username-item > p").array()
+            if let first = lines.first { author = try first.text().blankNil ?? author }
+            if lines.count > 1 { stamp = lines[1].ownText().blankNil ?? stamp }
+            if title == nil, let author, let raw = get(".feed-message p"),
+               c.title.hasSuffix("来自 " + author + " - 酷安") {
+                if let headline = raw.firstMatch(of:#/^【([^】]{1,180})】/#) {
+                    title = String(headline.1)
+                } else {
+                    title = String(raw.prefix(80))
+                }
+            }
         case "小黑盒":
             title = get(".post-title, .article-title, #post-static h1, article h1")
             author = get(".post-author .name, .article-author .name, .user-info .username, .author-name")
@@ -122,7 +135,7 @@ extension PageAdapter {
     var gallery: String {
         switch name {
         case "小红书": return ".note-slider .swiper-slide img, .media-container .swiper-slide img, #noteContainer .swiper-slide img, .note-container .swiper-slide img, .note-image-list img"
-        case "酷安": return ".feed-pics img, .feed-images img, .feed-detail .image-list img, .feed-image-list img"
+        case "酷安": return ".message-image-group img.message-image, .feed-pics img, .feed-images img, .feed-detail .image-list img, .feed-image-list img"
         case "小黑盒": return ".post-images img, .post-detail .image-list img, .article-images img, #post-static figure img"
         default: return ".gallery-container .aweme-share-swiper-item img, [data-e2e=video-image] img, [data-e2e=feed-active-video] .swiper-slide img"
         }
