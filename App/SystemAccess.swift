@@ -6,8 +6,13 @@ import Intake
 import AppIntents
 
 struct OpenInboxIntent:AppIntent {
-    static var title:LocalizedStringResource = "打开摘存并收录"
-    static var openAppWhenRun = true
+    static let title:LocalizedStringResource = "打开摘存并收录"
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    static let supportedModes: IntentModes = .foreground(.immediate)
+    #endif
+    @available(iOS, introduced: 16.0, deprecated: 26.0)
+    static let openAppWhenRun = true
     @Parameter(title:"链接或文字") var text:String
     @MainActor func perform() async throws -> some IntentResult {
         let inbox = try Inbox.shared()

@@ -7,8 +7,8 @@ import ClipCore
 import Intake
 
 struct SaveToInboxIntent: AppIntent {
-    static var title: LocalizedStringResource = "将链接或文字加入摘存"
-    static var description = IntentDescription("保存到共享收件箱，打开摘存后预览。")
+    static let title: LocalizedStringResource = "将链接或文字加入摘存"
+    static let description: IntentDescription? = IntentDescription("保存到共享收件箱，打开摘存后预览。")
     @Parameter(title:"链接或文字") var text:String
     func perform() async throws -> some IntentResult {
         let inbox = try Inbox.shared()
