@@ -56,12 +56,21 @@ struct RedNote {
         func read(_ row: JSON, parent: String?, depth: Int) {
             guard depth < 12, rows.count < 1000, row.str("noteId") == id,
                   row.int("status") == 0, let key = row.str("id").blankNil, key != "0" else { return }
-            if let text = row.str("content").blankNil {
-                let to = (row["targetComment"] as? JSON)?.str("id").blankNil
+            let base = source.flatMap { URL(string:$0) }
+            let pictures = (row["pictures"] as? [JSON] ?? []).compactMap {
+                PageAdapter.forURL(base).replyImage($0.str("url").blankNil,base:base)
+            }
+            let text = row.str("content").blankNil ?? ""
+            if !text.isEmpty || !pictures.isEmpty {
+                let target = row["targetComment"] as? JSON
+                let otherNote = target?.str("noteId").blankNil
+                let to = otherNote == nil || otherNote == id ? target?.str("id").blankNil : nil
                 let ref = to == "0" || to == key ? parent : to ?? parent
                 let stamp = time(row.int("time")).map { ISO8601DateFormatter().string(from:$0) }
                 var comment = Comment(id:key,parent:ref,author:(row["user"] as? JSON)?.str("nickname").blankNil,
                                       content:text,time:stamp,source:source)
+                if let to, to != key, to != "0" { comment.directTarget = true }
+                if !pictures.isEmpty { comment.pendingPictures = pictures }
                 comment.likes = row.int("likeCount")
                 comment.replies = row.int("subCommentCount")
                 rows.append(comment)

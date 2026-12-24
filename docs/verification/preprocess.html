@@ -16,7 +16,7 @@
 <p class="collapsed" data-comment-id="hidden">omit-me</p>
 <div data-note-id="abc" data-unrelated="omit-me"><img data-original="/first.jpg" data-lazy-src="/second.jpg"></div>
 <div class="link-section-user"><span class="link-data__time" title="2026-12-20 16:05">12-20</span></div>
-<div data-root-comment-id="20" data-parent-reply-id="12" data-target-comment-id="21"></div>
+<div data-root-comment-id="20" data-parent-reply-id="12" data-target-comment-id="21" data-target-reply-id="18"></div>
 <div data-comment-id="42" data-parent-id="41" onclick="void 0">回复</div>
 </article>
 <script>
@@ -35,6 +35,7 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     result.html.includes('data-root-comment-id="20"'),
     result.html.includes('data-parent-reply-id="12"'),
     result.html.includes('data-target-comment-id="21"'),
+    result.html.includes('data-target-reply-id="18"'),
     result.html.includes('data-published-at="2026-12-20 16:05"'),
     result.html.includes('data-original="/first.jpg"'),
     result.html.includes('data-lazy-src="/second.jpg"'),

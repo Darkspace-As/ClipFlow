@@ -49,7 +49,7 @@ struct Preview:View {
             }
             Media(clip:clip,root:store.library.draft(clip.id))
             if !clip.pictures.isEmpty { Section("图片文字识别 · 可修正") { TextEditor(text:$clip.ocr).frame(minHeight:100) } }
-            ThreadView(clip:clip)
+            ThreadView(clip:clip,root:store.library.draft(clip.id))
         }
         .navigationTitle("预览").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented:$addingPage,allowedContentTypes:[.html]) { result in
@@ -112,7 +112,7 @@ struct Reader:View {
                 if !clip.ocr.isEmpty { Text("图片文字识别").font(.headline); Text(clip.ocr).textSelection(.enabled) }
             }.listRowSeparator(.hidden)
             Media(clip:clip,root:store.library.saved(clip.id))
-            ThreadView(clip:clip)
+            ThreadView(clip:clip,root:store.library.saved(clip.id))
             RepairControls(clip:clip)
             Section("来源与版本") {
                 if let url = clip.original.flatMap({ URL(string:$0) }), url.web {
@@ -286,6 +286,7 @@ private struct Photo:View {
 
 struct ThreadView:View {
     let clip:Clip
+    let root:URL
     var body:some View {
         Section("原评论 · \(clip.comments.count) 条") {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
@@ -302,9 +303,23 @@ struct ThreadView:View {
                         Text("回复 " + (row.parentAuthor ?? "#" + parent)).font(.caption).foregroundStyle(.secondary)
                     }
                     Text(c.content).textSelection(.enabled)
+                    ForEach(c.assets,id:\.self) { id in
+                        if let media = clip.assets.first(where:{ $0.id == id && $0.role == .comment }) {
+                            if let path = media.path {
+                                Photo(url:root.appending(path:path),maxPixel:640)
+                                    .frame(maxWidth:240,maxHeight:180)
+                                    .accessibilityLabel("评论配图")
+                            } else {
+                                Text("评论配图 · " + media.result.rawValue).font(.caption)
+                            }
+                        }
+                    }
                     HStack {
                         if let likes = c.likes { Text("赞 \(likes)") }
-                        if let count = c.replies { Text("来源显示 \(count) 条回复") }
+                        if row.capturedReplies > 0 || (c.replies ?? 0) > 0 {
+                            Text("本串已取 \(row.capturedReplies) 条回复")
+                            if let count = c.replies { Text("来源显示 \(count) 条") }
+                        }
                     }.font(.caption).foregroundStyle(.secondary)
                 }.padding(.leading,CGFloat(min(row.depth,4)) * 14)
             }
@@ -338,6 +353,7 @@ private struct RepairControls: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var showBrowser = false
+    @State private var showReplyFiles = false
     @State private var busy = false
     let clip: Clip
     var body: some View {
@@ -350,13 +366,32 @@ private struct RepairControls: View {
                     Button("从原文补采评论与回复") { queue(.comments) }
                     if clip.canContinueComments { Button("继续上次评论分页") { queue(.moreComments) } }
                 }
+                if clip.sourceID != nil, ["小红书","酷安"].contains(clip.platform), store.options.mode != .none {
+                    Button("从同帖 HTML 补采评论") { showReplyFiles = true }
+                }
                 if RenderedPage.canOpen(clip) {
                     Button("打开原网页并提取已加载内容") { showBrowser = true }
                 }
             } header: { Text("补采") } footer: {
-                Text("另建收件箱预览，原资料保留。网页需手动确认提取，评论范围按设置执行。")
+                Text("另建收件箱预览，原资料保留。网页需手动确认提取。导入评论页须包含同一帖子的规范链接，页数与条数按设置执行。")
             }
             .disabled(busy || store.current != nil)
+            .fileImporter(isPresented:$showReplyFiles,allowedContentTypes:[.html],allowsMultipleSelection:true) { result in
+                guard case .success(let files) = result else {
+                    if case .failure(let error) = result { store.alert = error.localizedDescription }
+                    return
+                }
+                busy = true
+                store.perform {
+                    let secured = files.filter { $0.startAccessingSecurityScopedResource() }
+                    defer {
+                        for file in secured { file.stopAccessingSecurityScopedResource() }
+                        busy = false
+                    }
+                    try await store.library.enqueueReplyFiles(files,for:clip,options:store.options)
+                    finish()
+                }
+            }
             .sheet(isPresented:$showBrowser) {
                 LivePageSheet(clip:clip) { showBrowser = false; finish() }
             }

@@ -293,6 +293,7 @@ public actor Library {
             c.personal = prior.personal
             if prior.bodyResult == .saved && c.bodyResult != .saved { c.warnings.append("已有完整版本，本次仅另存快照。") }
         }
+        c.bindReplyPictures()
         var total = 0
         for file in input.files {
             try Task.checkCancellation()

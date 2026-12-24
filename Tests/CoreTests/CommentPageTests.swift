@@ -362,4 +362,165 @@ final class CommentPageTests: XCTestCase {
         XCTAssertEqual(c.coverage.stop,"仅有评论计数，未取得原评论")
         XCTAssertTrue(c.comments.isEmpty)
     }
+
+    func testVisibleDOMAndStructuredReplyTargetsBindImagesAfterLimit() async throws {
+        let photo = "https://sns-na-i4.xhscdn.com/photo.jpg"
+        let html = """
+        <div class="note-view-container">
+          <div id="detail-desc">某篇文章</div>
+          <div class="parent-comment">
+             <div class="comment-item" id="comment-p"><div class="content">主评论</div></div>
+             <div class="reply-container"><div class="comment-item" id="comment-q"><div class="content">第一层</div></div>
+             <div class="comment-item" id="comment-r"><div class="content">第二层</div></div></div>
+          </div>
+        </div>
+        <script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{
+        "noteData":{"noteId":"abc","desc":"某篇文章"},
+        "commentData":{"hasMore":true,"commentCount":26,"cursor":"never-store","comments":[
+        {"noteId":"abc","id":"p","content":"主评论","status":0,"subCommentCount":20,"subComments":[
+          {"noteId":"abc","id":"q","content":"第一层","status":0},
+          {"noteId":"abc","id":"r","content":"第二层","status":0,"targetComment":{"id":"q"},
+           "pictures":[{"url":"\(photo)","originUrl":"https://example.com/other.jpg"}]}]},
+        {"noteId":"abc","id":"hidden","content":"已删除","status":4,"pictures":[{"url":"https://sns-na-i4.xhscdn.com/hidden"}]}
+        ]}}};</script>
+        """
+        let server = PageServer([red:html],goodPicture:photo)
+        let store = Library(inbox:inbox,web:server)
+        let receipt = try inbox.start()
+        receipt.input.link = red
+        try receipt.commit()
+        var settings = options
+        settings.pictures = true
+        settings.limit = 2
+        let limited = try await store.prepare(receipt.input,options:settings)
+        XCTAssertEqual(limited.comments.map(\.id),["p","q"])
+        XCTAssertTrue(limited.assets.isEmpty)
+        let saved = try await store.save(limited)
+        try await store.enqueueRepair(saved,kind:.comments)
+        settings.limit = 50
+        let expanded = try await store.prepare(inbox.list()[0],options:settings)
+        XCTAssertEqual(expanded.comments.map(\.parent),[nil,"p","q"])
+        XCTAssertEqual(expanded.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(expanded.commentRows.map(\.capturedReplies),[2,1,0])
+        XCTAssertEqual(expanded.comments.last?.assets,expanded.assets.map(\.id))
+        XCTAssertEqual(expanded.assets.first?.role,.comment)
+        XCTAssertEqual(expanded.assets.first?.result,.saved)
+        XCTAssertFalse(expanded.canContinueComments)
+        XCTAssertEqual(expanded.coverage.total,26)
+        XCTAssertFalse(expanded.markdown.contains("assets/"))
+        let requests = await server.history
+        XCTAssertEqual(requests,[red,red,photo])
+        let archived = try await store.save(expanded)
+        let commentText = try String(contentsOf:store.saved(archived.id).at("comments.md"),encoding:.utf8)
+        XCTAssertTrue(commentText.contains("![评论附件](assets/0.png)"))
+        XCTAssertFalse(try String(contentsOf:store.saved(archived.id).at("article.md"),encoding:.utf8).contains("assets/0.png"))
+        let zip = try await store.export(archived,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let restored = try await Library(inbox:Inbox(root:root.at("clean"))).restore(zip)
+        XCTAssertEqual(restored.comments.last?.assets,archived.comments.last?.assets)
+        XCTAssertTrue(restored.comments.last?.directTarget == true)
+        XCTAssertTrue(try BundleIO.check(store.saved(saved.id)).assets.isEmpty)
+    }
+
+    func testManualHTMLPagesValidateSourceAndKeepThreadPicturesOffline() async throws {
+        let server = PageServer([:])
+        let store = Library(inbox:inbox,web:server)
+        let receipt = try inbox.start()
+        receipt.input.link = cool
+        receipt.input.html = "<div id='feed-detail'><div class='feed-message'>保留原文</div></div>"
+        try receipt.commit()
+        let old = try await store.prepare(receipt.input,options:options)
+        let one = root.at("第一页.html"), two = root.at("第二页.html")
+        func write(_ file:URL,_ url:String,_ content:String) throws {
+            let html = """
+            <head><link rel="canonical" href="\(url)"></head><body>
+            <script>document.write("不运行")</script>
+            <div class="feed-hot-reply">\(content)<a href="?page=3">下一页</a></div>
+            </body>
+            """
+            try Data(html.utf8).write(to:file)
+        }
+        try write(one,cool,"""
+            <div class="hot-reply-item" id="reply-11"><p class="reply-message">主楼</p>
+            <div class="reply-pics"><img src="//image.coolapk.com/reply.jpg"></div>
+            <div class="sub-reply-item" data-reply-id="12"><div class="reply-text">子楼</div></div></div>
+            """)
+        let follow = """
+            <div class="reply-item" data-reply-id="13" data-parent-id="11"><span class="reply-target" data-target-reply-id="12">引用作者</span>
+              <div class="reply-text">楼中楼</div></div>
+            """
+        try write(two,cool+"7",follow)
+        do {
+            try await store.enqueueReplyFiles([one,two],for:old,options:options)
+            XCTFail("不得接受其他帖子或部分提交")
+        } catch {}
+        XCTAssertEqual(try inbox.list().count,1)
+        try write(two,cool+"?page=2",follow)
+        let id = try await store.enqueueReplyFiles([one,two],for:old,options:options)
+        try fm.removeItem(at:one)
+        try fm.removeItem(at:two)
+        let job = try XCTUnwrap(inbox.list().first(where:{ $0.id == id }))
+        XCTAssertNil(job.html)
+        let loaded = try await Library(inbox:inbox,web:server).prepare(job,options:options)
+        XCTAssertEqual(loaded.markdown,"保留原文")
+        XCTAssertEqual(loaded.comments.map(\.content),["主楼","子楼","楼中楼"])
+        XCTAssertEqual(loaded.comments.map(\.parent),[nil,"11","12"])
+        XCTAssertEqual(loaded.comments.first?.assets,loaded.assets.map(\.id))
+        XCTAssertEqual(loaded.assets.first?.result,.skipped)
+        XCTAssertNil(loaded.coverage.cursor)
+        XCTAssertEqual(loaded.coverage.requests,0)
+        XCTAssertTrue(loaded.coverage.scope.contains("HTML"))
+        let calls = await server.history
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testOnlyFollowNextLabelInsideCommentNavigation() async throws {
+        let a = first("?page=2").replacingOccurrences(of:"rel=\"next\" ",with:"")
+        let server = PageServer([cool:a,cool+"?page=2":second])
+        _ = try inbox.enqueue(cool)
+        let library = Library(inbox:inbox,web:server)
+        let c = try await library.prepare(inbox.list()[0],options:options)
+        XCTAssertEqual(c.comments.map(\.id),["11","12","13"])
+        let calls = await server.history
+        XCTAssertEqual(calls,[cool,cool+"?page=2"])
+        let adversarial = "<div class='feed-hot-reply'><div class='hot-reply-item' data-id='11'><p class='reply-text'><a href='?page=3'>下一页</a></p></div></div>"
+        let url = URL(string:cool)!
+        let page = RenderedPage(url:url,html:adversarial,selection:nil)
+        XCTAssertNil(try PageAdapter.forURL(url).commentSlice(page,source:cool,links:true).next)
+    }
+
+    func testImageOnlyRootAndNestedTargetCannotLeakAnotherHostsFile() async throws {
+        let html = """
+        <div id="feed-detail">
+          <div class="feed-message">原文</div>
+          <div class="feed-hot-reply">
+            <div class="hot-reply-item" id="reply-14">
+              <div class="reply-images"><img src="//image.coolapk.com/reply.jpg"></div>
+              <div class="sub-reply-item" data-reply-id="15">
+                <p class="reply-text">第一层</p>
+              </div>
+              <div class="sub-reply-item" data-reply-id="16" data-parent-id="14">
+                <span class="reply-target" data-comment-id="15">引用</span>
+                <p class="reply-text">第二层</p>
+              </div>
+            </div>
+            <div class="hot-reply-item" id="reply-17">
+              <div class="reply-images"><img src="https://image.coolapk.com.example.net/unrelated.jpg"></div>
+            </div>
+          </div>
+        </div>
+        """
+        let server = PageServer([cool:html],goodPicture:"https://image.coolapk.com/reply.jpg")
+        _ = try inbox.enqueue(cool)
+        var settings = options
+        settings.pictures = true
+        let library = Library(inbox:inbox,web:server)
+        let parsed = try await library.prepare(inbox.list()[0],options:settings)
+        XCTAssertEqual(parsed.comments.map(\.content),["","第一层","第二层"])
+        XCTAssertEqual(parsed.comments.map(\.parent),[nil,"14","15"])
+        XCTAssertEqual(parsed.comments.first?.assets.count,1)
+        XCTAssertTrue(parsed.comments.last?.directTarget == true)
+        let requests = await server.history
+        XCTAssertEqual(requests,[cool,"https://image.coolapk.com/reply.jpg"])
+    }
 }

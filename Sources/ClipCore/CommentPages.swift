@@ -39,7 +39,11 @@ extension PageAdapter {
         guard links else { return (rows,nil) }
         let boxes = try scope.select(".comments-container, .comment-list, .feed-hot-reply, .reply-list, .feed-replies, .comment-pagination, .reply-pagination")
         var urls = Set<URL>()
-        for link in try boxes.select("a[rel~=next][href], a.next[href]") {
+        for link in try boxes.select("a[href]") {
+            let label = try link.text()
+            let rel = link.field("rel")?.lowercased().split(separator:" ") ?? []
+            guard rel.contains("next") || link.hasClass("next") ||
+                  ["下一页","下一页评论","更多评论","加载更多评论","下一页回复"].contains(label) else { continue }
             guard let raw = link.field("href"), let url = URL(string:raw,relativeTo:page.url)?.absoluteURL,
                   accepts(url,from:page.url) else { continue }
             urls.insert(url)
@@ -54,7 +58,7 @@ extension Library {
         var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:options.limit)
         guard network, site.supportsCommentPages, options.mode == .first || options.mode == .authorized,
               clip.sourceID != nil, clip.bodyResult != .failed,
-              page.html.contains("next"),
+              (page.html.localizedCaseInsensitiveContains("next") || page.html.contains("下一页") || page.html.contains("更多评论")),
               let next = try? site.commentSlice(page,source:clip.canonical,links:true).next else { return clip }
         if clip.comments.count >= options.limit {
             // If the first page itself was truncated, retry with a larger limit
@@ -147,6 +151,7 @@ public struct VisibleReplies: Codable {
     let identity: String
     private(set) var items: [Comment] = []
     public private(set) var pages = 0
+    var imported: Bool?
     public var count: Int { items.count }
     public init(_ clip:Clip) { identity = clip.identity }
 
@@ -159,10 +164,40 @@ public struct VisibleReplies: Codable {
         let rows = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:false).items
         guard !rows.isEmpty else { throw Problem("未识别到带编号的原评论，请展开后重试。") }
         let combined = Comments.merging(items,with:rows)
-        guard combined.items.count > count else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }
+        let enriched = zip(items,combined.items).contains { old,new in
+            (old.directTarget != true && new.directTarget == true) ||
+                (old.parent == nil && new.parent != nil) ||
+                (old.pendingPictures == nil && new.pendingPictures != nil)
+        }
+        guard combined.items.count > count || enriched else { throw Problem("这一页没有新增评论，请展开回复或翻页。") }
         let updated = Array(combined.items.prefix(options.limit))
         guard try JSONEncoder().encode(updated).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
         items = updated
         pages += 1
+    }
+}
+
+extension Library {
+    /// Explicitly selected HTML pages, never rendered in WebKit. Only the
+    /// attributed comments are frozen, not the input files or next links.
+    @discardableResult public func enqueueReplyFiles(_ files:[URL],for clip:Clip,options:Options) throws -> UUID {
+        guard options.mode != .none, !files.isEmpty, files.count <= options.commentPageBudget,
+              clip.sourceID != nil, ["小红书","酷安"].contains(clip.platform) else {
+            throw Problem("请开启评论并按设置的页数上限选择同帖 HTML。")
+        }
+        var batch = VisibleReplies(clip)
+        batch.imported = true
+        for file in files {
+            try Task.checkCancellation()
+            guard file.isFileURL, ["htm","html"].contains(file.pathExtension.lowercased()), try file.bytes <= 5 << 20 else {
+                throw Problem("每份评论页必须是 5 MiB 以内的 HTML 文件。")
+            }
+            let html = try String(contentsOf:file,encoding:.utf8)
+            guard let url = try PageAdapter.importedPostURL(html) else {
+                throw Problem("评论页缺少可核验的原帖链接，请选择包含规范网址或分享网址的网页。")
+            }
+            try batch.append(RenderedPage(url:url,html:html,selection:nil),for:clip,options:options)
+        }
+        return try enqueueRepair(clip,kind:.comments,replies:batch)
     }
 }

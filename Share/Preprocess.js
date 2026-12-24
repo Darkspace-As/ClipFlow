@@ -47,7 +47,7 @@ var ExtensionPreprocessingJS = {
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
         "data-likes","data-replies","data-src","data-original","data-lazy-src","data-testid","data-e2e","data-ad-preview",
-        "data-published-at","data-root-comment-id","data-parent-reply-id","data-aweme-id","data-note-id","data-feed-id","data-link-id","data-reply-id","data-reply-to","data-target-comment-id"])
+        "data-published-at","data-root-comment-id","data-parent-reply-id","data-target-reply-id","data-aweme-id","data-note-id","data-feed-id","data-link-id","data-reply-id","data-reply-to","data-target-comment-id"])
       root.querySelectorAll("*").forEach(n => {
         for (const a of Array.from(n.attributes)) {
           if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {

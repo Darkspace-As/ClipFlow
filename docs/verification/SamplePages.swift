@@ -31,6 +31,9 @@ import ClipCore
                   "missing",c.pictures.filter { $0.result == .failed }.map { $0.role.rawValue },
                   "comments",c.comments.count,"replies",c.comments.filter { $0.parent != nil }.count,
                   "displayed",c.coverage.total ?? -1)
+            print("comment images",c.assets.filter { $0.role == .comment && $0.path != nil }.count,
+                  "bound",c.comments.filter { !$0.assets.isEmpty }.count,"maxDepth",c.commentRows.map(\.depth).max() ?? 0,
+                  "pageRequests",c.coverage.requests,"continuation",c.canContinueComments)
             let saved = try await library.save(c)
             let recovered = try BundleIO.check(library.saved(saved.id))
             precondition(recovered.original == address && recovered.markdown == c.markdown)
@@ -42,6 +45,12 @@ import ClipCore
             precondition(checked.sourceID == c.sourceID && checked.markdown == c.markdown)
             precondition(checked.assets.map(\.id) == c.assets.map(\.id))
             precondition(checked.comments.map(\.id) == c.comments.map(\.id))
+            precondition(checked.comments.map(\.assets) == c.comments.map(\.assets))
+            precondition(checked.commentRows.map(\.depth) == c.commentRows.map(\.depth))
+            let md = try String(contentsOf:clean.saved(copy.id).appendingPathComponent("comments.md"),encoding:.utf8)
+            for asset in checked.assets where asset.role == .comment && asset.path != nil {
+                precondition(md.contains("](\(asset.path!))") && checked.comments.contains { $0.assets.contains(asset.id) })
+            }
             precondition(checked.comments.map(\.parent) == c.comments.map(\.parent))
             precondition(checked.comments.map(\.content) == c.comments.map(\.content))
             precondition(checked.assets.map(\.role) == c.assets.map(\.role))

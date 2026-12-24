@@ -86,7 +86,7 @@ public enum BundleIO {
         }
         let parents = Dictionary(uniqueKeysWithValues: clip.comments.map { ($0.id,$0.parent) })
         for c in clip.comments {
-            guard !c.id.isEmpty, ids.isSuperset(of:c.assets) else { throw invalid }
+            guard !c.id.isEmpty, c.pendingPictures == nil, ids.isSuperset(of:c.assets) else { throw invalid }
             var seen: Set<String> = [c.id], parent = c.parent
             while let key = parent {
                 guard seen.insert(key).inserted, seen.count <= 128 else { throw invalid }
@@ -110,7 +110,9 @@ public enum BundleIO {
         if let selection = c.selection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
         if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
         if !c.ocr.isEmpty { lines.append("## 图片文字识别（可校订）\n\n" + c.ocr) }
+        let replyAssets = Set(c.comments.flatMap(\.assets))
         for a in c.assets {
+            if a.role == .comment && replyAssets.contains(a.id) { continue }
             guard let path = a.path else {
                 lines.append("- \(a.role.rawValue) · \(a.result.rawValue) \(a.source ?? "")")
                 continue
@@ -143,6 +145,7 @@ public enum BundleIO {
         if let total = c.coverage.total { text.append("来源显示 \(total) 条") }
         text.append(c.coverage.scope + " · " + c.coverage.sort + " · " + c.coverage.stop)
         // Group the readable copy by thread. JSON retains acquisition order.
+        let attachmentIndex = Dictionary(uniqueKeysWithValues:c.assets.map { ($0.id,$0) })
         for row in c.commentRows {
             let item = row.comment
             let title = String(repeating:"#",count:min(6,2+row.depth))
@@ -152,9 +155,20 @@ public enum BundleIO {
             var details: [String] = []
             if let time = item.time { details.append(time) }
             if let count = item.likes { details.append("赞 \(count)") }
-            if let count = item.replies { details.append("来源显示 \(count) 条回复") }
+            if row.capturedReplies > 0 || (item.replies ?? 0) > 0 {
+                details.append("本串已取 \(row.capturedReplies) 条回复")
+                if let count = item.replies { details.append("来源显示 \(count) 条回复") }
+            }
             if !details.isEmpty { lines.append(details.joined(separator:" · ")) }
             lines.append(item.content.replacingOccurrences(of:"<",with:"&lt;"))
+            for id in item.assets {
+                guard let asset = attachmentIndex[id] else { continue }
+                if let path = asset.path {
+                    lines.append((asset.role.picture ? "!" : "") + "[评论附件](\(path))")
+                } else {
+                    lines.append("评论附件 · \(asset.result.rawValue)")
+                }
+            }
             text.append(lines.joined(separator:"\n\n"))
         }
         try Data(text.joined(separator:"\n\n").utf8).write(to: folder.at("comments.md"))

@@ -86,7 +86,7 @@ extension RenderedPage {
     var delay:Duration = .milliseconds(850)
 
     mutating func run(for clip:Clip, read:() async throws -> RenderedPage,
-                      reload:() -> Void, progress:(String) -> Void) async throws -> RenderedPage {
+                      reload:() -> Bool, progress:(String) -> Void) async throws -> RenderedPage {
         var previous:RenderedPage.Signature?
         var hadContent = false
         let deadline = ContinuousClock.now.advanced(by:.seconds(30))
@@ -113,12 +113,18 @@ extension RenderedPage {
                     if failure == .interrupted || failure == .navigation { break }
                 }
             }
-            guard pass == 0, !hadContent, let issue = lastIssue, issue.retryable,
-                  ContinuousClock.now < deadline else { break }
+            guard pass == 0, let issue = lastIssue, ContinuousClock.now < deadline else { break }
+            // If the first pass ended just as the article appeared, preserve
+            // that sample and allow it to settle without discarding navigation.
+            if hadContent && issue != .interrupted && issue != .navigation { continue }
+            guard issue.retryable else { break }
             try Task.checkCancellation()
-            reloads += 1
-            progress("尚未读到正文，正在重新加载原帖（1/1）…")
-            reload()
+            if reload() {
+                reloads += 1
+                progress("尚未读到正文，正在重新加载原帖（1/1）…")
+            } else {
+                progress("原帖仍在加载，继续等候…")
+            }
         }
         throw lastIssue ?? PostFailure.stillLoading
     }

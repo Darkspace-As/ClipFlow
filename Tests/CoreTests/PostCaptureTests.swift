@@ -39,7 +39,7 @@ final class PostCaptureTests: XCTestCase {
         var capture = PostCapture()
         capture.delay = .zero
         let result = try await capture.run(for:clip,read:{ inputs.removeFirst() },
-                                           reload:{ XCTFail("不应重载可用页面") },progress:{ _ in })
+                                           reload:{ XCTFail("不应重载可用页面"); return false },progress:{ _ in })
         XCTAssertEqual(result.html,full.html)
         XCTAssertEqual(capture.samples,5)
         XCTAssertEqual(capture.initialIssue,.empty)
@@ -53,7 +53,7 @@ final class PostCaptureTests: XCTestCase {
         let result = try await capture.run(for:clip,read:{
             if !reset { throw PostFailure.interrupted }
             return full
-        },reload:{ reset = true },progress:{ _ in })
+        },reload:{ reset = true; return true },progress:{ _ in })
         XCTAssertEqual(result.html,full.html)
         XCTAssertEqual(capture.reloads,1)
 
@@ -65,10 +65,28 @@ final class PostCaptureTests: XCTestCase {
             run.delay = .zero
             run.attempts = 2
             do {
-                _ = try await run.run(for:clip,read:{ self.page(html) },reload:{},progress:{ _ in })
+                _ = try await run.run(for:clip,read:{ self.page(html) },reload:{ true },progress:{ _ in })
                 XCTFail("空页和访问提示不能作为正文")
             } catch let error as PostFailure { XCTAssertEqual(error,code) }
             XCTAssertEqual(run.reloads,code == .empty ? 1 : 0)
+        }
+    }
+
+    @MainActor func testSlowNavigationAndLastMomentArticle() async throws {
+        let full = page("<div class='hb-article'>延迟到达的内容</div>")
+        for misses in [1,2] {
+            var capture = PostCapture()
+            capture.attempts = 2
+            capture.delay = .zero
+            var calls = 0
+            let result = try await capture.run(for:clip,read:{
+                calls += 1
+                if calls <= misses { throw PostFailure.stillLoading }
+                return full
+            },reload:{ false },progress:{ _ in })
+            XCTAssertEqual(result.html,full.html)
+            XCTAssertEqual(capture.reloads,0)
+            XCTAssertEqual(capture.samples,misses + 2)
         }
     }
 

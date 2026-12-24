@@ -139,8 +139,11 @@ import WebKit
         guard original.platform == "小黑盒" else { return try await snapshot() }
         var capture = PostCapture()
         defer { diagnostics = capture }
-        let result = try await capture.run(for:original,read:{ try await self.snapshot() },
-                                           reload:{ self.reloadOriginal() },progress:progress)
+        let result = try await capture.run(for:original,read:{ try await self.snapshot() },reload:{
+            if self.view.isLoading && self.navigationIssue == nil { return false }
+            self.reloadOriginal()
+            return true
+        },progress:progress)
         guard !stopped, let last = view.url, PageAdapter.forURL(last).name == original.platform,
               PageAdapter.forURL(last).contentID(last) == PageAdapter.forURL(result.url).contentID(result.url)
         else { throw PostFailure.moved }

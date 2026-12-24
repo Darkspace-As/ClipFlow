@@ -80,12 +80,17 @@ private struct ExpiredPictures: WebClient {
                 }
             }
             precondition(preview.id != old.id && preview.item == old.item)
-            precondition(preview.assets.map(\.id) == old.assets.map(\.id))
+            precondition(preview.assets.prefix(old.assets.count).map(\.id) == old.assets.map(\.id))
+            let additions = preview.assets.dropFirst(old.assets.count)
+            precondition(additions.allSatisfy { $0.role == .comment && kind == .comments })
+            for attachment in additions {
+                precondition(preview.comments.contains { $0.assets.contains(attachment.id) })
+            }
             precondition(preview.personal.notes == old.personal.notes)
             if kind == .images { precondition(preview.failedPictures.count < old.failedPictures.count) }
             if kind == .comments {
                 precondition(preview.comments.count > old.comments.count && preview.markdown == old.markdown)
-                precondition(preview.assets.map(\.path) == old.assets.map(\.path))
+                precondition(preview.assets.prefix(old.assets.count).map(\.path) == old.assets.map(\.path))
             }
             let saved = try await library.save(preview)
             let previous = try BundleIO.check(library.saved(old.id))
@@ -104,6 +109,8 @@ private struct ExpiredPictures: WebClient {
             precondition(verified.markdown == saved.markdown && verified.personal.notes == "verification")
             precondition(verified.assets.map(\.path) == saved.assets.map(\.path))
             precondition(verified.comments.map(\.parent) == saved.comments.map(\.parent))
+            precondition(verified.comments.map(\.assets) == saved.comments.map(\.assets))
+            print("linked comment pictures",verified.assets.filter { $0.role == .comment && $0.path != nil }.count)
             print("PASS · ZIP, files, comments, notes")
         default: throw Problem("未知步骤。")
         }

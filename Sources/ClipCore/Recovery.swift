@@ -62,7 +62,7 @@ extension Library {
             else { throw Problem("来源或帖子编号发生变化。") }
             var settings = options
             settings.mode = mode
-            let refreshed = try await parsePage(page,original:raw,options:settings,network:input.html == nil)
+            let refreshed = try await parsePage(page,original:raw,options:settings,network:input.html == nil && kind != .images)
             guard refreshed.identity == result.identity, refreshed.bodyResult != .failed else {
                 throw Problem("未能核对当前帖子。")
             }
@@ -77,7 +77,13 @@ extension Library {
             if !result.failedPictures.isEmpty, result.sourceID != nil,
                ["小红书","酷安","小黑盒","抖音"].contains(result.platform) {
                 do {
-                    let page = try await readPost(.none)
+                    let includeReplyImages = result.failedPictures.contains { $0.role == .comment }
+                    var page = try await readPost(includeReplyImages ? .first : .none)
+                    if includeReplyImages {
+                        let ids = Set(result.comments.map(\.id))
+                        page.comments.removeAll { !ids.contains($0.id) }
+                        page.bindReplyPictures()
+                    }
                     let updates = result.replacementURLs(from:page)
                     if !updates.isEmpty {
                         let used = result.assets.reduce(0) { $0 + ($1.size ?? 0) }
@@ -113,7 +119,7 @@ extension Library {
                 var slice = Clip()
                 slice.comments = Array(batch.items.prefix(options.limit))
                 slice.coverage = Coverage(mode:.visible,limit:options.limit,requests:0,fetched:slice.comments.count,cursor:result.coverage.cursor,
-                                          scope:"用户选取的 \(batch.pages) 个已加载页面",
+                                          scope:batch.imported == true ? "用户导入的 \(batch.pages) 份同帖 HTML" : "用户选取的 \(batch.pages) 个已加载页面",
                                           stop:batch.count >= options.limit ? "达到条数上限" : "仅用户选取的可见评论")
                 refreshed = slice
             } else {
@@ -122,6 +128,15 @@ extension Library {
             let before = result.comments.count
             let merged = Comments.merging(result.comments,with:refreshed.comments)
             result.comments = merged.items
+            let previousAssets = result.assets.count
+            result.bindReplyPictures()
+            if result.assets.count > previousAssets {
+                if options.pictures {
+                    result = try await downloadPictures(result,to:temp,startingAt:bytes,failedOnly:false,from:previousAssets)
+                } else {
+                    for i in previousAssets..<result.assets.count { result.assets[i].result = .skipped }
+                }
+            }
             let oldTotal = result.coverage.total
             result.coverage = refreshed.coverage
             result.coverage.fetched = result.comments.count
@@ -137,11 +152,11 @@ extension Library {
         return result
     }
 
-    func downloadPictures(_ input: Clip,to folder: URL,startingAt bytes: Int,failedOnly: Bool, replacements: [UUID:String]? = nil) async throws -> Clip {
+    func downloadPictures(_ input: Clip,to folder: URL,startingAt bytes: Int,failedOnly: Bool, replacements: [UUID:String]? = nil,from first:Int = 0) async throws -> Clip {
         var c = input, total = bytes
         let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","image/heic":"heic","image/avif":"avif"]
         let page = c.canonical.flatMap { URL(string:$0) }
-        for i in c.assets.indices {
+        for i in c.assets.indices where i >= first {
             try Task.checkCancellation()
             let asset = c.assets[i]
             guard asset.role.picture, asset.path == nil, !failedOnly || asset.result == .failed,
@@ -167,7 +182,9 @@ extension Library {
                 c.assets[i].path = path
                 c.assets[i].type = fetch.type
                 c.assets[i].size = fetch.data.count
-                c.markdown = c.markdown.replacingOccurrences(of:"](\(str))",with:"](\(path))")
+                if asset.role != .comment {
+                    c.markdown = c.markdown.replacingOccurrences(of:"](\(str))",with:"](\(path))")
+                }
             } catch {
                 try Task.checkCancellation()
                 c.assets[i].result = .failed

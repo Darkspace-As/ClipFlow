@@ -6,7 +6,7 @@ public enum Outcome: String, Codable {
 }
 public enum Role: String, Codable {
     case image, screenshot, avatar, icon, cover, thumbnail, video, subtitle, document, comment
-    public var picture: Bool { [.image,.screenshot,.avatar,.icon,.cover,.thumbnail].contains(self) }
+    public var picture: Bool { [.image,.screenshot,.avatar,.icon,.cover,.thumbnail,.comment].contains(self) }
 }
 public struct Asset: Codable, Identifiable {
     public var id = UUID()
@@ -35,7 +35,12 @@ public struct Comment: Codable, Identifiable {
     public var likes: Int?
     public var replies: Int?
     public var assets: [UUID] = []
+    public var directTarget: Bool?
+    // Temporary while selecting comment pages. Converted to attachment IDs
+    // after de-duplication and limiting, before a preview can be published.
+    var pendingPictures: [String]?
     enum CodingKeys: String, CodingKey {
+        case directTarget, pendingPictures
         case id = "comment_id", parent = "parent_id", author, content, time, source, kind, likes, replies, assets
     }
 }
@@ -176,6 +181,7 @@ public struct CommentRow: Identifiable {
     public let comment: Comment
     public let parentAuthor: String?
     public let depth: Int
+    public fileprivate(set) var capturedReplies = 0
     public var id: String { comment.id }
 }
 
@@ -191,8 +197,10 @@ public extension Clip {
         var seen = Set<String>(), rows: [CommentRow] = []
         func visit(_ item: Comment, depth: Int) {
             guard depth <= 128, seen.insert(item.id).inserted else { return }
+            let start = rows.count
             rows.append(CommentRow(comment:item,parentAuthor:item.parent.flatMap { authors[$0] },depth:depth))
             for child in children[item.id] ?? [] { visit(child,depth:depth+1) }
+            rows[start].capturedReplies = rows.count - start - 1
         }
         for item in comments where item.parent.map({ ids.contains($0) }) != true { visit(item,depth:0) }
         for item in comments where !seen.contains(item.id) { visit(item,depth:0) }
