@@ -11,10 +11,36 @@ private struct ImageOutage: WebClient {
     }
 }
 
+/// Model an expired URL locally, without editing URLs or submitting forged
+/// signatures. The second public page and its rotated URLs are real responses.
+private struct ExpiredPictures: WebClient {
+    let old: Set<String>
+    func get(_ url: URL,image: Bool) async throws -> Fetch {
+        let response = try await PublicWeb().get(url,image:image)
+        if !image, let html = String(data:response.data,encoding:.utf8) {
+            print("previous links still in page",old.filter { html.contains($0) }.count)
+        }
+        return response
+    }
+    func picture(_ url: URL,page: URL?) async throws -> Fetch {
+        guard !old.contains(url.absoluteString) else { throw URLError(.resourceUnavailable) }
+        return try await PublicWeb().picture(url,page:page)
+    }
+}
+
 @main struct RepairPage {
-    static func main() async throws {
+    static func main() async {
+        do { try await verify() }
+        catch {
+            print((error as? Problem)?.message ?? "验证未完成，请检查网络和测试目录。")
+            exit(1)
+        }
+    }
+
+    static func verify() async throws {
         let args = CommandLine.arguments
-        guard args.count == 5, let kind = RepairKind(rawValue:args[2]),
+        let rotated = args.count == 5 && args[2] == "rotated"
+        guard args.count == 5, let kind = RepairKind(rawValue:rotated ? "images" : args[2]),
               let source = URL(string:args[3]), source.web, source.scheme == "https" else {
             throw Problem("需要补采类型、公开 HTTPS 页面及新测试目录。")
         }
@@ -42,7 +68,17 @@ private struct ImageOutage: WebClient {
                   let old = try await library.entries().first else { throw Problem("任务未恢复。") }
             var options = Options()
             options.mode = .first
-            let preview = try await library.prepare(job,options:options)
+            let previousImages = Set(old.pictures.filter { $0.role == .image }.compactMap(\.source))
+            let service = rotated ? Library(inbox:inbox,web:ExpiredPictures(old:previousImages)) : library
+            let preview = try await service.prepare(job,options:options)
+            if rotated {
+                let gallery = preview.pictures.filter { $0.role == .image }
+                let refreshed = gallery.filter { $0.path != nil && !previousImages.contains($0.source ?? "") }
+                print("new URLs saved",refreshed.count,"of",previousImages.count)
+                guard !previousImages.isEmpty, refreshed.count == previousImages.count else {
+                    throw Problem("来源未轮换全部展示图地址，或新地址未能下载。")
+                }
+            }
             precondition(preview.id != old.id && preview.item == old.item)
             precondition(preview.assets.map(\.id) == old.assets.map(\.id))
             precondition(preview.personal.notes == old.personal.notes)

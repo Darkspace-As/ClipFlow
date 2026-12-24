@@ -81,7 +81,7 @@ extension PageAdapter {
             profile = get(".author-wrapper a[href*='/user/profile/'], .author-container a[href*='/user/profile/'], .note-author a","href")
             stamp = get(".publish-time-text, .bottom-container .date, .note-content .date, .note-time")
         case "酷安":
-            title = get(".feed-title, .feed-article-title")
+            title = get(".message-title, .feed-title, .feed-article-title")
             author = get(".feed-user-name, .feed-user .name, .feed-head .username, .feed-author")
             profile = get("a.feed-user-name, .feed-user a[href*='/u/'], a.feed-author","href")
             stamp = get(".feed-time, .feed-dateline, .feed-head time")
@@ -106,7 +106,11 @@ extension PageAdapter {
             stamp = get(clock + "[datetime]","datetime") ?? get(clock)
                 ?? get(".link-section-link-data .link-data__time, .bbs-link-section-author-row2, .post-time, .article-time, .post-info time")
             if let value = get(clock,"data-published-at") ?? get(clock,"title"), let exact = Self.localTime(value) {
-                c.published = exact
+                if stamp?.hasPrefix("编辑于") == true || stamp?.hasPrefix("修改于") == true {
+                    c.modified = c.modified ?? exact
+                } else {
+                    c.published = exact
+                }
             }
         case "抖音":
             title = get(".message-con__content__title")
@@ -127,6 +131,7 @@ extension PageAdapter {
         c.handle = get("[data-author-id]","data-author-id") ?? c.handle
         let raw = name == "小黑盒" ? stamp : get("time[datetime]","datetime") ?? stamp ?? get(".publish-time")
         if let raw, raw.hasPrefix("编辑于") || raw.hasPrefix("修改于") {
+            c.modifiedText = raw
             c.modified = c.modified ?? Self.localTime(raw)
         } else {
             c.publishedText = c.publishedText ?? raw

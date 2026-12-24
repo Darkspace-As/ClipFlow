@@ -7,8 +7,8 @@ extension PageAdapter {
 
     // Follow only a published HTML pagination link on the exact same permalink.
     // No guessed API endpoints or replay of opaque application cursors.
-    private func accepts(_ next: URL, from base: URL) -> Bool {
-        guard supportsCommentPages, next.web, next.scheme == "https", next.port == nil,
+    func accepts(_ next: URL, from base: URL) -> Bool {
+        guard supportsCommentPages, Self.forURL(next).name == name, next.web, next.scheme == "https", next.port == nil,
               next.host == base.host, next.path == base.path, next.fragment == nil,
               let id = contentID(base), id == contentID(next),
               let parts = URLComponents(url:next,resolvingAgainstBaseURL:false),
@@ -28,6 +28,10 @@ extension PageAdapter {
         let doc = try SwiftSoup.parse(page.html)
         try doc.select("script,style,noscript,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true],.recommend-list,.related-posts,.recommend-container,.related-recommend-card").remove()
         let text = try doc.body()?.text() ?? ""
+        if let declared = try doc.select("head link[rel=canonical]").first()?.field("href"),
+           let link = URL(string:declared,relativeTo:page.url)?.absoluteURL,
+           let other = PageAdapter.forURL(link).contentID(link),
+           PageAdapter.forURL(link).name != name || other != id { throw Problem("评论页标注的来源不同。") }
         guard !["登录","安全验证","验证码","请先登录"].contains(try doc.title()),
               !["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains(where:text.contains),
               let scope = try postScope(doc,id:id) else { throw Problem("评论页面不可读或与原帖不符。") }
@@ -49,15 +53,39 @@ extension Library {
         let site = PageAdapter.forURL(page.url)
         var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:options.limit)
         guard network, site.supportsCommentPages, options.mode == .first || options.mode == .authorized,
-              clip.sourceID != nil, clip.bodyResult != .failed, clip.comments.count < options.limit,
+              clip.sourceID != nil, clip.bodyResult != .failed,
               page.html.contains("next"),
-              var next = try? site.commentSlice(page,source:clip.canonical,links:true).next else { return clip }
-        var seen: Set<URL> = [page.url]
+              let next = try? site.commentSlice(page,source:clip.canonical,links:true).next else { return clip }
+        if clip.comments.count >= options.limit {
+            // If the first page itself was truncated, retry with a larger limit
+            // rather than silently skipping the remaining rows of that page.
+            if clip.coverage.stop != "达到条数上限", next != page.url {
+                clip.coverage.cursor = next.absoluteString
+                clip.coverage.stop = "达到条数上限"
+            }
+            return clip
+        }
+        return try await followComments(from:next,base:page.url,clip:clip,options:options,prior:[])
+    }
+
+    func resumeComments(_ base:Clip,options:Options) async throws -> Clip {
+        guard let next = base.commentContinuation, let raw = base.canonical, let url = URL(string:raw),
+              options.mode == .authorized || options.mode == .first else { throw BundleIO.invalid }
+        var slice = Clip()
+        slice.coverage = Coverage(mode:options.mode,limit:options.limit,total:base.coverage.total)
+        return try await followComments(from:next,base:url,clip:slice,options:options,prior:Set(base.comments.map(\.id)))
+    }
+
+    private func followComments(from start:URL,base:URL,clip initial:Clip,options:Options,prior:Set<String>) async throws -> Clip {
+        var clip = initial, next = start
+        let site = PageAdapter.forURL(base)
+        var seen: Set<URL> = [base]
         let budget = options.commentPageBudget
-        clip.coverage.scope = "原页及同帖公开评论页，按评论编号去重"
+        clip.coverage.scope = prior.isEmpty ? "原页及同帖公开评论页，按评论编号去重" : "继续读取同帖公开评论页，按编号去重"
         while true {
             try Task.checkCancellation()
             guard seen.insert(next).inserted else { clip.coverage.stop = "分页链接重复"; break }
+            clip.coverage.cursor = next.absoluteString
             guard clip.coverage.requests < budget else { clip.coverage.stop = "达到页数上限"; break }
             guard Date().timeIntervalSince(clip.coverage.date) < 20 else { clip.coverage.stop = "达到翻页时间上限"; break }
             clip.coverage.requests += 1
@@ -65,12 +93,28 @@ extension Library {
                 let fetch = try await web.get(next,image:false)
                 guard fetch.finalURL == next, let html = String(data:fetch.data,encoding:.utf8) else { throw BundleIO.invalid }
                 let slice = try site.commentSlice(RenderedPage(url:next,html:html,selection:nil),source:next.absoluteString,links:true)
+                clip.coverage.cursor = nil
                 guard !slice.items.isEmpty else { clip.coverage.stop = "后续页无可核验评论"; break }
                 let combined = Comments.merging(clip.comments,with:slice.items)
                 if combined.detached { clip.warnings.append("部分回复关系异常，已解除无效关联。") }
-                clip.comments = Array(combined.items.prefix(options.limit))
+                // A resumed page can repeat the previous rows. They may fill in
+                // counters or parents but must not consume the new-item budget.
+                var additions = 0
+                clip.comments = combined.items.filter {
+                    if prior.contains($0.id) { return true }
+                    additions += 1
+                    return additions <= options.limit
+                }
                 clip.coverage.fetched = clip.comments.count
-                guard clip.comments.count < options.limit else { clip.coverage.stop = "达到条数上限"; break }
+                if additions >= options.limit {
+                    clip.coverage.stop = "达到条数上限"
+                    if additions > options.limit {
+                        clip.coverage.cursor = next.absoluteString
+                    } else if let following = slice.next, !seen.contains(following) {
+                        clip.coverage.cursor = following.absoluteString
+                    }
+                    break
+                }
                 guard let following = slice.next else { clip.coverage.stop = "没有后续可靠分页链接"; break }
                 next = following
             } catch {
@@ -81,6 +125,20 @@ extension Library {
         }
         return clip
     }
+}
+
+extension Clip {
+    // Imported archives may contain arbitrary cursors. Only offer a user-initiated
+    // continuation after checking the platform, post ID, path and page parameter.
+    var commentContinuation: URL? {
+        guard let cursor = coverage.cursor, let url = URL(string:cursor),
+              let canonical, let base = URL(string:canonical), base.web, base.scheme == "https",
+              let sourceID else { return nil }
+        let site = PageAdapter.forURL(base)
+        guard site.name == platform, site.contentID(base) == sourceID, site.accepts(url,from:base) else { return nil }
+        return url
+    }
+    public var canContinueComments: Bool { commentContinuation != nil }
 }
 
 /// A user can expand replies and scroll a virtualized view across several screens.

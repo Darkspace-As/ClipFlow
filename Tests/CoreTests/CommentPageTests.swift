@@ -82,6 +82,12 @@ final class CommentPageTests: XCTestCase {
         let calls = await server.history
         XCTAssertEqual(calls,[cool,cool+"?page=2"])
         let saved = try await library.save(c)
+        let markdown = try String(contentsOf:library.saved(saved.id).at("comments.md"),encoding:.utf8)
+        XCTAssertTrue(markdown.contains("实取 3 条"))
+        XCTAssertTrue(markdown.contains("来源显示 126 条"))
+        XCTAssertTrue(markdown.contains("#### 未知作者 · 13"))
+        XCTAssertTrue(markdown.contains("回复 12"))
+        XCTAssertTrue(markdown.contains("赞 4"))
         let zip = try await library.export(saved,zipped:true)
         defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
         let restored = try await Library(inbox:Inbox(root:root.at("new"))).restore(zip)
@@ -272,9 +278,88 @@ final class CommentPageTests: XCTestCase {
         XCTAssertTrue(long.markdown.contains("## 长文"))
         XCTAssertNotNil(long.published)
         XCTAssertEqual(long.publishedText,"03-19")
+        let edited = try await read(gallery.replacingOccurrences(of:"03-19",with:"编辑于 03-19"))
+        XCTAssertNil(edited.publishedText)
+        XCTAssertNil(edited.published)
+        XCTAssertEqual(edited.modifiedText,"编辑于 03-19")
+        XCTAssertTrue(BundleIO.article(edited).contains("编辑于 03-19"))
         let photo = URL(string:"http://imgheybox1.max-c.com/2.jpg?auth_key=test")!
         let request = PublicWeb.pictureRequest(photo,page:url)
         XCTAssertEqual(request.url?.scheme,"https")
         XCTAssertEqual(request.value(forHTTPHeaderField:"Referer"),"https://www.xiaoheihe.cn/")
+    }
+
+    func testResumePublishedRedNotePaginationWithoutReplayingOldBudget() async throws {
+        let html = """
+        <div class='note-container'><p id='detail-desc'>正文</p>
+          <div class='comments-container'>
+            <div id='comment-p' class='comment-item'><p class='content'>原楼</p></div>
+            <a rel='next' href='?commentPage=2'>更多</a>
+          </div></div>
+        """
+        let next = red + "?commentPage=2"
+        let follow = """
+        <div data-note-id='abc' class='comments-container'>
+            <div id='comment-p' class='comment-item'><p class='content'>重复</p></div>
+            <div id='comment-q' class='comment-item' data-target-comment-id='p'><p class='content'>回复</p></div>
+            <div id='comment-r' class='comment-item' data-target-comment-id='q'><p class='content'>第二层</p></div>
+        </div>
+        """
+        _ = try inbox.enqueue(red)
+        let server = PageServer([red:html,next:follow])
+        let library = Library(inbox:inbox,web:server)
+        var limited = options
+        limited.commentPageBudget = 1
+        let c = try await library.prepare(inbox.list()[0],options:limited)
+        let saved = try await library.save(c)
+        XCTAssertEqual(saved.coverage.cursor,next)
+        var tampered = saved
+        tampered.coverage.cursor = red + "?commentPage=2&other=1"
+        XCTAssertFalse(tampered.canContinueComments)
+        tampered.coverage.cursor = "https://example.org/explore/abc?commentPage=2"
+        XCTAssertFalse(tampered.canContinueComments)
+        try await library.enqueueRepair(saved,kind:.moreComments)
+        limited.limit = 1
+        let resumed = try await Library(inbox:inbox,web:server).prepare(inbox.list()[0],options:limited)
+        XCTAssertEqual(resumed.comments.map(\.id),["p","q"])
+        XCTAssertTrue(resumed.canContinueComments)
+        try await library.enqueueRepair(resumed,kind:.moreComments)
+        let last = try await library.prepare(inbox.list()[0],options:limited)
+        XCTAssertEqual(last.comments.map(\.content),["原楼","回复","第二层"])
+        XCTAssertEqual(last.commentRows.map(\.depth),[0,1,2])
+        XCTAssertFalse(last.canContinueComments)
+        XCTAssertEqual(last.coverage.fetched,3)
+        let requests = await server.history
+        XCTAssertEqual(requests,[red,next,next])
+    }
+
+    func testCoolapkIllustratedArticle() async throws {
+        let url = URL(string:cool)!
+        let html = """
+        <div id='feed-detail'>
+          <div class='message-cover'><img src='/cover.jpg'></div>
+          <div class='message-title'><p>长图文</p></div>
+          <div class='common-userinfo-group'><div class='username-item'><p>作者</p>
+            <p>2024-11-03&nbsp;<span>设备</span></p></div></div>
+          <div class='feed-article-message'><p>第一段<img class='feed-emoji' src='/emoji.png' alt='[笑]'></p>
+            <div class='message-image-item'><img class='message-image' src='/1.jpg'></div>
+            <p>第二段</p><div class='message-image-item'><img class='message-image' src='/2.jpg'></div></div>
+          <div class='feed-status'><div class='feed-reply'><a>159</a></div></div>
+          <div class='feed-hot-reply'><div class='hot-reply-footer'>去应用查看</div></div>
+        </div>
+        """
+        let c = try await PageAdapter.forURL(url).parse(html:html,url:url,original:cool,mode:.first,limit:50)
+        XCTAssertEqual(c.bodyResult,.saved)
+        XCTAssertEqual(c.title,"长图文")
+        XCTAssertEqual(c.author,"作者")
+        XCTAssertEqual(c.publishedText,"2024-11-03")
+        XCTAssertNil(c.published)
+        XCTAssertEqual(c.pictures.map(\.role),[.cover,.image,.image])
+        XCTAssertTrue(c.markdown.contains("第一段[笑]"))
+        XCTAssertTrue(c.markdown.contains("第二段"))
+        XCTAssertFalse(c.markdown.contains("去应用查看"))
+        XCTAssertEqual(c.coverage.total,159)
+        XCTAssertEqual(c.coverage.stop,"仅有评论计数，未取得原评论")
+        XCTAssertTrue(c.comments.isEmpty)
     }
 }

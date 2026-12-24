@@ -102,6 +102,7 @@ public enum BundleIO {
         var lines = ["# " + c.title]
         if let author = c.author { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }
+        if let date = c.modifiedText { lines.append("编辑信息 · \(date)") }
         if let date = c.uploadedText { lines.append("来源上传时间 · " + date) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
         lines.append(c.markdown)
@@ -138,9 +139,23 @@ public enum BundleIO {
         try meta.persist(to: folder.at("metadata.json"))
         try c.comments.persist(to: folder.at("comments.json"))
         try Data(article(c).utf8).write(to: folder.at("article.md"))
-        let text = ["# 原评论 · \(c.comments.count) 条\n\n\(c.coverage.stop)"] + c.comments.map {
-            "## \($0.author ?? "未知作者") · \($0.id) · \($0.kind.rawValue)\n\n" +
-            ($0.parent.map { "回复 \($0)\n\n" } ?? "") + ($0.time ?? "") + "\n\n" + $0.content
+        var text = ["# 原评论 · 实取 \(c.comments.count) 条"]
+        if let total = c.coverage.total { text.append("来源显示 \(total) 条") }
+        text.append(c.coverage.scope + " · " + c.coverage.sort + " · " + c.coverage.stop)
+        // Group the readable copy by thread. JSON retains acquisition order.
+        for row in c.commentRows {
+            let item = row.comment
+            let title = String(repeating:"#",count:min(6,2+row.depth))
+            let author = (item.author ?? "未知作者").replacingOccurrences(of:"<",with:"&lt;")
+            var lines = ["\(title) \(author) · \(item.id) · \(item.kind.rawValue)"]
+            if let id = item.parent { lines.append("回复 \(id)") }
+            var details: [String] = []
+            if let time = item.time { details.append(time) }
+            if let count = item.likes { details.append("赞 \(count)") }
+            if let count = item.replies { details.append("来源显示 \(count) 条回复") }
+            if !details.isEmpty { lines.append(details.joined(separator:" · ")) }
+            lines.append(item.content.replacingOccurrences(of:"<",with:"&lt;"))
+            text.append(lines.joined(separator:"\n\n"))
         }
         try Data(text.joined(separator:"\n\n").utf8).write(to: folder.at("comments.md"))
         let records = try paths.sorted().map { try Record($0, in: folder) }

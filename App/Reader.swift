@@ -23,6 +23,7 @@ struct Preview:View {
                 TextField("标签，以逗号分隔",text:$clip.personal.tags)
                 Text([clip.platform,clip.author,clip.publishedText].compactMap { $0 }.joined(separator:" · "))
                     .foregroundStyle(.secondary)
+                if let edited = clip.modifiedText { Text(edited).foregroundStyle(.secondary) }
                 Text(clip.summary)
                 Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
                 if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
@@ -124,6 +125,8 @@ struct Reader:View {
                 if let id = clip.sourceID { LabeledContent("内容编号",value:id).textSelection(.enabled) }
                 if let handle = clip.handle { LabeledContent("作者账号",value:handle) }
                 if let profile = clip.profile.flatMap({ URL(string:$0) }), profile.web { Link("作者主页",destination:profile) }
+                if let publication = clip.published { LabeledContent("发布时间",value:publication.formatted()) }
+                if let edited = clip.modifiedText { LabeledContent("编辑信息",value:edited) }
                 if let date = clip.uploadedText { LabeledContent("来源上传时间",value:date) }
                 LabeledContent("采集",value:clip.captured.formatted())
                 LabeledContent("正文",value:clip.bodyResult.rawValue)
@@ -190,6 +193,23 @@ struct Article:View {
     }
 }
 
+private extension ClipCore.Role {
+    var displayName: String {
+        switch self {
+        case .image: return "图片"
+        case .cover: return "封面"
+        case .thumbnail: return "缩略图"
+        case .avatar: return "头像"
+        case .icon: return "站点图标"
+        case .video: return "视频"
+        case .screenshot: return "截图"
+        case .subtitle: return "字幕"
+        case .document: return "文件"
+        case .comment: return "评论附件"
+        }
+    }
+}
+
 struct Media:View {
     let clip:Clip
     let root:URL
@@ -209,7 +229,14 @@ struct Media:View {
                             } label: {
                                 HStack {
                                     Photo(url:file,maxPixel:400).frame(width:80,height:74)
-                                    Text(asset.caption?.isEmpty == false ? asset.caption! : path).lineLimit(2)
+                                    VStack(alignment:.leading,spacing:3) {
+                                        Text(asset.role.displayName + " · " + (asset.size.map {
+                                            ByteCountFormatter.string(fromByteCount:Int64($0),countStyle:.file)
+                                        } ?? "已保存"))
+                                        if let caption = asset.caption, !caption.isEmpty {
+                                            Text(caption).lineLimit(2).font(.caption)
+                                        }
+                                    }
                                 }
                             }
                         } else if asset.role == .video {
@@ -217,7 +244,7 @@ struct Media:View {
                         } else { ShareLink(item:file) { Label(path,systemImage:"doc") } }
                     } else {
                         VStack(alignment:.leading,spacing:3) {
-                            Text("\(asset.role == .video ? "视频" : "图片") · \(asset.result.rawValue)")
+                            Text("\(asset.role.displayName) · \(asset.result.rawValue)")
                             if let failure = asset.failure { Text(failure).font(.caption) }
                         }.foregroundStyle(.secondary)
                     }
@@ -264,7 +291,7 @@ struct ThreadView:View {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
             if clip.coverage.mode != .none { Text(clip.coverage.scope).font(.caption) }
             if clip.coverage.requests > 1 {
-                Text("本次尝试读取 \(clip.coverage.requests) 页，含原页").font(.caption)
+                Text("本次尝试读取 \(clip.coverage.requests) 页").font(.caption)
             }
             if let count = clip.coverage.total { Text("来源显示共 \(count) 条").font(.caption) }
             ForEach(clip.commentRows) { row in
@@ -321,6 +348,7 @@ private struct RepairControls: View {
                 }
                 if clip.original != nil {
                     Button("从原文补采评论与回复") { queue(.comments) }
+                    if clip.canContinueComments { Button("继续上次评论分页") { queue(.moreComments) } }
                 }
                 if RenderedPage.canOpen(clip) {
                     Button("打开原网页并提取已加载内容") { showBrowser = true }
@@ -340,6 +368,10 @@ private struct RepairControls: View {
         store.resume()
     }
     private func queue(_ kind: RepairKind) {
+        if kind == .moreComments && ![CommentMode.first,.authorized].contains(store.options.mode) {
+            store.alert = "请先在设置中选择前 N 条或授权内继续。"
+            return
+        }
         if kind == .comments && store.options.mode == .none {
             store.alert = "请先在设置中选择要采集的评论范围。"
             return

@@ -109,6 +109,7 @@ public struct Clip: Codable, Identifiable {
     public var uploadedText: String?
     public var published: Date?
     public var modified: Date?
+    public var modifiedText: String?
     public var captured = Date()
     public var provenance = "用户输入"
     public var adapter = "local/1"

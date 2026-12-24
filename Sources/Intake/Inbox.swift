@@ -6,7 +6,7 @@ public struct Problem: LocalizedError, Equatable {
     public var errorDescription: String? { message }
 }
 
-public enum RepairKind: String, Codable, Sendable { case images, comments }
+public enum RepairKind: String, Codable, Sendable { case images, comments, moreComments }
 
 public struct Input: Codable, Identifiable {
     public var id = UUID()

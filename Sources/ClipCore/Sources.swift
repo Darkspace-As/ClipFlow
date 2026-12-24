@@ -28,7 +28,7 @@ struct PageAdapter: SourceAdapter {
         .init(name:"小红书", hosts:["xiaohongshu.com","xhslink.com"], idPattern:"/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)",
               body:"#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content", comment:".comment-item, .reply-container [data-reply-id], .sub-comment-item"),
         .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"^/feed/([0-9]+)(?:/|$)",
-              body:".feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply, .hot-reply-item, .feed-hot-reply [data-reply-id], .reply-list [data-reply-id], .sub-reply-item"),
+              body:".feed-article-message, .feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply, .hot-reply-item, .feed-hot-reply [data-reply-id], .reply-list [data-reply-id], .sub-reply-item"),
         .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([a-fA-F0-9]+)(?:/|$)",
               body:".image-text__container .image-text__content, .image-text__content, .post__content .hb-article, .bbs-link-article-content .hb-article, .bbs-link-article-content, .hb-article, .article-content, .post-content, #post-static article, .post-body",comment:".link-comment__comment-item, .comment-children-item, .comment-item, .sub-comment-item, .reply-item"),
         .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)",
@@ -148,6 +148,10 @@ struct PageAdapter: SourceAdapter {
             return unavailable()
         }
         if name == "小黑盒" {
+            if try !doc.select(".content .hb-empty").isEmpty(),
+               try doc.select(".hb-bbs-link__content, .hb-article, .image-text__content").isEmpty() {
+                return unavailable()
+            }
             try doc.select(".com-game-card, .com-card-placeholder, .link-section-tags, .hb-bbs-link__reply-target").remove()
         }
         if domestic {
@@ -261,6 +265,9 @@ struct PageAdapter: SourceAdapter {
         if structured && red?.more == true && c.coverage.stop == "仅本页，无分页" {
             c.coverage.stop = "仅分享页附带评论，来源还有更多"
         }
+        if name == "酷安", let cover = try scope.select(".message-cover img").first() {
+            _ = md.add(cover.pictureSource,.cover,cover.field("alt"))
+        }
         if name == "小黑盒" {
             // A gallery is displayed above the caption. A long article's header
             // artwork, thumbnails, game cards and commenter avatars are distinct.
@@ -289,6 +296,9 @@ struct PageAdapter: SourceAdapter {
             c.markdown = caption ?? meta("og:description") ?? (domestic ? nil : meta("description")) ?? ""
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述，未确认正文。")
+        }
+        if name == "小黑盒", let root, try !root.select(".img-placeholder").isEmpty() {
+            c.warnings.append("页面还有图片占位符，可能缺图。请在原网页滚动加载后重新提取。")
         }
         if name == "小黑盒", !c.markdown.isEmpty,
            try !scope.select(".bbs-link-article-collapsed, .article-expand-button").isEmpty() {
@@ -378,6 +388,9 @@ private final class MarkdownDOM {
         case "hr": return "\n\n---\n\n"
         case "img":
             let alt = e.field("alt") ?? ""
+            if e.hasClass("feed-emoji"), PageAdapter.forURL(base).name == "酷安" {
+                return alt.replacingOccurrences(of:"<",with:"&lt;")
+            }
             guard let url = add(e.pictureSource,.image,alt) else { return alt }
             return "![\(alt)](\(url))"
         case "video":

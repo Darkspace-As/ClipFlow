@@ -51,7 +51,10 @@ final class RenderedPageTests: XCTestCase {
                       .filter(k => /^(id|datetime|title|data-(?:[a-z]+-)?(?:id|src|time|url))$/.test(k)))].join(",")
                   const date = document.querySelector(".link-section-user .link-data__time")
                   const fmt = (date?.innerText||"").trim().replace(/[0-9]/g,"#").replace(/[^#.:/ -]/g,"_").slice(0,24)
-                  return ["time",fmt,attrs(".link-data__time"),"commentAttrs",attrs(".link-comment__comment-item,.comment-children-item"),
+                  const inline = list(".hb-article img").filter(img => !img.closest(".com-game-card,.link-section-tags,.com-card-placeholder"))
+                  const visible = inline.filter(img => img.getClientRects().length > 0)
+                  return ["inline",inline.length,"visible",visible.length,"unique",new Set(visible.map(img=>img.currentSrc||img.src)).size,
+                    "time",fmt,attrs(".link-data__time"),"commentAttrs",attrs(".link-comment__comment-item,.comment-children-item"),
                     "lazy",list(".img-placeholder").length,attrs(".img-placeholder"),"loaded",list(".hb-article img").length,
                     "gallery",list(".header-image__item-image img").length].join(" ")
                 })()
@@ -77,6 +80,9 @@ final class RenderedPageTests: XCTestCase {
             let restored = try await other.restore(zip)
             XCTAssertTrue(restored.markdown == c.markdown && restored.sourceID == id)
             XCTAssertTrue(restored.author == c.author && restored.publishedText == c.publishedText)
+            XCTAssertTrue(restored.modifiedText == c.modifiedText && restored.profile == c.profile)
+            XCTAssertTrue(restored.comments.map(\.parent) == c.comments.map(\.parent))
+            XCTAssertTrue(restored.comments.map(\.content) == c.comments.map(\.content))
             XCTAssertTrue(restored.assets.map(\.path) == c.assets.map(\.path))
             let checked = try BundleIO.check(other.saved(restored.id))
             for file in checked.pictures where file.result == .saved {
@@ -88,7 +94,9 @@ final class RenderedPageTests: XCTestCase {
             let missing = c.failedPictures.map { $0.role.rawValue }
             print("HeyBox ZIP",id,c.bodyResult.rawValue,"chars",c.markdown.count,"author",c.author != nil,
                   "profile",c.profile != nil,"time",c.publishedText != nil,"parsed",c.published != nil,
-                  "pictures",c.pictures.count,"saved",savedRoles,"failed",missing,"comments",c.comments.count)
+                  "edit",c.modifiedText != nil,"pictures",c.pictures.count,"saved",savedRoles,"failed",missing,
+                  "comments",c.comments.count,"replies",c.comments.filter { $0.parent != nil }.count,
+                  "displayed",c.coverage.total ?? -1)
             verified += 1
         }
         if verified == 0 { throw XCTSkip("公开页面未提供可核实的小黑盒正文，仍待授权页面验收") }

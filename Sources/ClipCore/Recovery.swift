@@ -7,6 +7,7 @@ extension Library {
     @discardableResult public func enqueueRepair(_ clip: Clip, kind: RepairKind, page: RenderedPage? = nil, replies:VisibleReplies? = nil) throws -> UUID {
         guard kind != .images || !clip.failedPictures.isEmpty else { throw Problem("没有需要重试的失败图片。") }
         guard kind != .comments || clip.original != nil else { throw Problem("缺少可请求的原文地址。") }
+        guard kind != .moreComments || clip.canContinueComments else { throw Problem("缺少可继续的公开分页链接，请重新补采。") }
         if let page {
             try page.validate(for:clip)
             guard clip.sourceID != nil, page.html.utf8.count <= 5 << 20 else {
@@ -100,12 +101,18 @@ extension Library {
         }
         do {
             let refreshed: Clip
-            if let data = input.visibleReplies {
+            if kind == .moreComments {
+                guard options.mode != .visible else {
+                    result.warnings.append("当前设置只取可见评论，未继续翻页。")
+                    return result
+                }
+                refreshed = try await resumeComments(result,options:options)
+            } else if let data = input.visibleReplies {
                 let batch = try JSONDecoder().decode(VisibleReplies.self,from:data)
                 guard batch.identity == result.identity, batch.count > 0 else { throw BundleIO.invalid }
                 var slice = Clip()
                 slice.comments = Array(batch.items.prefix(options.limit))
-                slice.coverage = Coverage(mode:.visible,limit:options.limit,requests:0,fetched:slice.comments.count,
+                slice.coverage = Coverage(mode:.visible,limit:options.limit,requests:0,fetched:slice.comments.count,cursor:result.coverage.cursor,
                                           scope:"用户选取的 \(batch.pages) 个已加载页面",
                                           stop:batch.count >= options.limit ? "达到条数上限" : "仅用户选取的可见评论")
                 refreshed = slice
