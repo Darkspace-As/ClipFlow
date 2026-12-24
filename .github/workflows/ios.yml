@@ -8,23 +8,23 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Select and boot a simulator
+      - name: Select an available iPhone
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,devices in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-" in k for d in devices if d["name"].startswith("iPhone")))')
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-      - name: Check native targets
-        run: |
-          set -o pipefail
           xcodebuild -version
-          xcodebuild -list -project ClipFlow.xcodeproj
-          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ClipBuild" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/build.log" | tail -100
+      - name: Resolve packages and inspect scheme
+        run: xcodebuild -list -project ClipFlow.xcodeproj
+      - name: Build native targets and UI tests before boot
+        run: |
+          set -euo pipefail
+          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ClipBuild" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing
           test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/PlugIns/ClipFlowShare.appex/Preprocess.js"
       - run: swift test
       - name: Launch installed app on an available iPhone simulator
@@ -32,6 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           device="$DEVICE"
+          xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app"
           xcrun simctl launch "$device" org.example.clipflow
@@ -41,7 +42,7 @@ jobs:
         timeout-minutes: 12
         run: |
           set -eo pipefail
-          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/uitest.log" | tail -100
+          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
       - name: Stop simulator
         if: always() && env.DEVICE != ''
-        run: xcrun simctl shutdown "$DEVICE"
+        run: xcrun simctl shutdown "$DEVICE" || true

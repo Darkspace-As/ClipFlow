@@ -14,10 +14,11 @@
 |Windows Chrome headless|[合成页面](verification/preprocess.html)得到 PASS。验证选区、元数据、图片、评论父项及表单、脚本、事件、隐藏项过滤|仅测试系统预处理脚本逻辑。未在 Safari 或分享面板真机执行|
 |115 模拟传输|验证二维码请求参数与 verifier 绑定、25 个并发调用只刷新一次、终态错误停刷、小文件 PUT、9 MiB 分片断网、保留已确认 ETag、远端冲突与完成标记顺序、取回并在独立库重开。新授权不能续传旧任务，取回验证后仅回收冻结的上传副本|[DriveTests](../Tests/CoreTests/DriveTests.swift) 注入内存凭据、脚本 HTTP 或文件存储模拟服务。无真实 115 请求或真实 OSS 回调|
 |GitHub Actions macOS|[4d35d4a 构建步骤](https://github.com/Darkspace-As/ClipFlow/actions/runs/51583658613)使用 Xcode 26.6 为 iOS Simulator 构建 App 与嵌入的扩展，通过脚本资源检查。iPhone 17 Pro 模拟器完成安装、启动、终止|该次运行后续 Swift 测试失败。没有通过 UI 自动化或签名验收|
+|GitHub Actions macOS|[d905f2d 完整运行](https://github.com/Darkspace-As/ClipFlow/actions/runs/51585130074)通过。Xcode 26.6 为模拟器构建主应用并检查扩展内的预处理资源。macOS 的 14 项中 13 通过、1 项外网测试按配置跳过、0 失败。iPhone 17 Pro 模拟器安装、启动、终止成功|分片中断与恢复用例 testResumeAndSmallObject 已单独核对为通过。此提交还没有 UI 测试目标|
 
 ## 补充验证
 
-- d765b35 的跨进程探针再次通过，在 Windows 使用独立的 ZIP 读取器验证 6 个文件的 CRC、清单覆盖、长度、SHA-256 和本地图片引用。检查了两个预览交叠时的版本合并、笔记保护及删除最后一个版本后的个人资料清理。
+- d765b35 与 aa504d6 两次复跑跨进程探针均通过。在 Windows 使用独立的 ZIP 读取器验证 6 个文件的 CRC、清单覆盖、长度、SHA-256 和本地图片引用。检查了两个预览交叠时的版本合并、笔记保护及删除最后一个版本后的个人资料清理。
 - aa504d6 通过 [SamplePages.swift](verification/SamplePages.swift) 从 Linux 使用应用的真实 Swift HTTP 客户端、解析器和保存路径请求[适配表](CAPABILITIES.md)中的八个样本。每次在临时资料区调用 BundleIO.check 检查原链接，结束时移除探针数据。图片下载关闭，评论选择页面节点。全部保留来源，三个取得部分描述，未取得任何可验证原评论。
 - 已添加 ClipFlowUITests 原生 UI 测试。测试输入即时生成，仅在 XCTest 中通过界面录入。检查预览、本机保存、终止、重开和阅读标题。分享、OCR、云盘仍需单独验收。
 
