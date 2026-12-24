@@ -1,0 +1,23 @@
+name: Native checks
+on:
+  push:
+    branches: [codex/clipflow-ios-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check native targets
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -list -project ClipFlow.xcodeproj
+          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ClipBuild" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/build.log" | tail -100
+          test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/PlugIns/ClipFlowShare.appex/Preprocess.js"
+      - run: swift test

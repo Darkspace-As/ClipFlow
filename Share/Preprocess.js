@@ -1,0 +1,24 @@
+// The system runs this script in Safari, never in the main app or on imported files.
+var ExtensionPreprocessingJS = {
+  run: function (args) {
+    const result = { url: location.href, selection: String(window.getSelection() || "").slice(0, 100000) }
+    try {
+      const root = document.documentElement.cloneNode(true)
+      root.querySelectorAll("script,style,iframe,noscript,object,embed,input,textarea,select,form,template,[hidden],[aria-hidden=true],[contenteditable]").forEach(n => n.remove())
+      const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
+        "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
+        "data-likes","data-replies","data-src","data-testid","data-e2e","data-ad-preview"])
+      root.querySelectorAll("*").forEach(n => {
+        for (const a of Array.from(n.attributes)) {
+          if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
+            n.removeAttribute(a.name)
+          }
+        }
+      })
+      const html = root.innerHTML
+      if (new Blob([html]).size <= 5000000) result.html = html
+    } finally {
+      args.completionFunction(result)
+    }
+  }
+}
