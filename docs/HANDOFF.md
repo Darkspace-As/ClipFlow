@@ -6,7 +6,7 @@
 
 国内页面和分享扩展的最新代码在 [696c3ed](https://github.com/Darkspace-As/ClipFlow/commit/696c3ed)。在 Linux 开启联网的 27 项测试全部通过。小红书与小黑盒在线样本仍无可用正文，酷安实取一条动态，抖音图集和两份视频说明通过公开请求与归档恢复。[样本表](CAPABILITIES.md)逐项列出缺失。分享扩展改用不可变复制计划，独立 Swift 6 严格并发测试通过。
 
-第一阶段 [5be3ba3 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51594444156) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试和 iPhone 模拟器的文本保存重开 UI 测试。详情见[验收记录](ACCEPTANCE.md)。
+第二阶段 [696c3ed 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试及 iPhone 17 Pro 模拟器的文本保存重开 UI 测试。已核对完整构建日志，分享控制器之前的两条并发警告均已消失。详情见[验收记录](ACCEPTANCE.md)。
 
 ## 从哪里继续
 

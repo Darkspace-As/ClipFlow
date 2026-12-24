@@ -2,6 +2,10 @@
 
 ## 国内适配与分享接收第二阶段
 
+[GitHub Actions 51601857226](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已在 696c3ed 通过。Xcode 26.6 完成主应用、分享扩展、UI 测试构建并确认 Preprocess.js 已嵌入。macOS 核心测试 27 项，26 通过、1 项外网测试按配置跳过、0 失败。iPhone 17 Pro 模拟器安装和启动成功，testSaveAndReopen 通过 1 项、0 失败，覆盖本机文本收件、预览、保存、重启和重读。未验证真机分享、签名或 115 授权。
+
+对比 51594444156 和 51601857226 的完整日志，两次都有 ShareViewController.swift 编译记录。该文件的警告从 2 条降到 0 条，新日志中没有 Sendable 和 preconcurrency 警告。没有关闭并发检查。仍有部分目标跳过 App Intents 元数据提取及不剥离已签名 XCTest 库的提示。此前 e7cfc34 的工作流仍在排队时取消，最新运行包含其全部代码。
+
 - 代码提交 [bbef4cd](https://github.com/Darkspace-As/ClipFlow/commit/bbef4cd)、[e7cfc34](https://github.com/Darkspace-As/ClipFlow/commit/e7cfc34) 和 [696c3ed](https://github.com/Darkspace-As/ClipFlow/commit/696c3ed)。WSL Swift 6.1.2 开启 CLIPFLOW_LIVE 后 27 项全部通过，含 8 个[国内来源测试](../Tests/CoreTests/DomesticTests.swift)、6 个管线测试、7 个既有来源测试和 6 个 115 模拟测试。W3C 文章另经六个独立进程接收、预览、保存、导出、恢复和重开，读回 17,746 字符及笔记。
 - 通过 `swiftc -swift-version 6 -typecheck -warnings-as-errors Sources/Intake/*.swift`。附件测试在独立任务完成复制后立即删除系统临时文件，再交回接收单。验证未登记无法提交、跨单和重复登记被拒、正式目录文件内容正确。另执行 [share-transfer.sh](verification/share-transfer.sh)，用 Swift 6 完整并发检查与警告即错误设置编译扩展实际复制方法。模拟提供方在后台回调后删除文件，80 个附件逐一核对内容和顺序，缺失附件与取消均未错误提交。只替换了提供方和类型标识，仍需验证真实 UIKit 系统回调。
 - [九个公开输入](CAPABILITIES.md)逐个通过 ZIP 和新库核对，四条取得说明或正文，五条仅来源。抖音四图笔记开启前 N 取得 1 条评论，切回仅页面节点模式实取 0 条，来源显示 1 条。酷安动态取得 368 字符、作者、原始相对时间、评论总数 142，未取得评论正文与图片文件。没有调用第三方代解析、授权 API、账号或音视频下载。
