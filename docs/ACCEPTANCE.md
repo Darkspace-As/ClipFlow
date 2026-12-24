@@ -1,5 +1,24 @@
 # 验收记录 · 2026-12-24 至 25 日
 
+## 未签名真机候选 0.1.0（1） · 2026-12-25
+
+[候选提交 3e01cab3867475d46689eee0d58956826e2cdbd0](https://github.com/Darkspace-As/ClipFlow/commit/3e01cab3867475d46689eee0d58956826e2cdbd0) 由[构建 51641732737 第一次运行](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/job/159625824096)生成。Xcode 26.6（17F113），iOS SDK 26.5，Release，iphoneos，generic/platform=iOS。当前环境无可用签名材料。构建没有请求证书，也未发布商店版本。
+
+|下载文件|字节数|SHA-256|失效时间（UTC+8）|
+|---|---:|---|---|
+|[ClipFlow-unsigned.ipa](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790923308)|2,486,676|`41594d4dbef20b286568148b56efc35ad6204ff00c2099ac3db1db64c5539761`|2027-01-24 02:24:45|
+|[完整 ZIP](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790399397)|2,491,479|`5a5d990757156af380503ca4f20859cfb62c20dc557b114eb5c6e1c2f9ab41f2`|2027-01-24 02:24:44|
+
+两份附件均已从 GitHub 取回，分别核对 GitHub 登记摘要与实际文件。独立下载的 IPA 与完整包中的 IPA 逐字节相同。SHA256SUMS 覆盖 IPA、BUILD-INFO、INSTALL.txt。两个 Info.plist 内的代码提交、配置、版本、构建号与记录一致。
+
+- 主程序在 Payload/ClipFlow.app/ClipFlow，标识 org.example.clipflow。扩展在同一应用下的 PlugIns/ClipFlowShare.appex/ClipFlowShare，标识 org.example.clipflow.Share。两者都有执行权限，设备族为 1 和 2，最低系统 17.0。Xcode vtool 和下载后的独立 Mach-O 检查都显示 arm64 且 LC_BUILD_VERSION.platform 为 iOS 设备 2。没有 UI 测试包、模拟器二进制、Debug 动态库、描述文件或签名。
+- Assets.car、iPhone 120×120 和 iPad 152×152 图标、App Intents 元数据、第三方许可及 ZIPFoundation 隐私清单已嵌入。已校验图标 PNG 数据，核对主应用和扩展的 Preprocess.js 与源码逐字节相同。扩展声明系统分享服务和预处理文件。日志有一次 App Intents 元数据跳过提示，快捷指令需要设备检查。
+- 两个 Release 目标共用 Config/ClipFlow.entitlements，两份 GroupIdentifier 均为 group.org.example.clipflow。只核对了申请值，未取得系统授权。DriveAppID 为空，设置、预览和任务页显示 115 待配置。无实际网盘验收。
+- [下载后检查](verification/CheckCandidate.py) 通过。临时副本的七项反向测试全部按预期拒绝，包括分别把主程序和扩展改为 arm64 模拟器平台、移除扩展程序、缺失 Safari 脚本、移除资源目录、不同共享组和 Debug 配置。
+- 同提交的 Swift 6.1.2 Linux Release 联网测试 53 项全通过。另用 [Restart.swift](verification/Restart.swift) 和 [restart.sh](verification/restart.sh) 运行七个进程，前三个进程接收粘贴的 W3C 链接、真实网络预览与保存。后四个进程分别在只含回环设备且无外网路由的网络命名空间里重开搜索 URIs、导出 ZIP、恢复至空资料区并移除 ZIP、再次重开。恢复后 17,746 字符、笔记和 1/2 张实存图片均通过核对，已存图片逐字节一致。此处没有操作 iOS 系统剪贴板。
+- [同一提交的模拟器任务](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732549/job/159625822694) 独立执行。主应用与分享扩展模拟器构建通过，Swift 常规测试 52 项通过、4 项联网或可选测试按配置跳过、0 失败。iPhone 17 Pro 模拟器安装启动成功，纯文本 UI 用例通过 1 项。UI 用例检查输入、预览、保存、结束应用、再次启动、从资料库重读。没有在模拟器中安装真机 IPA。
+- 待真机检查安装、完整本机流程、Safari 与照片系统分享、App Group 实际收件、多图顺序、截图 OCR、图集及 iPad 交互。测试步骤与签名核对见[设备验收单](DEVICE_CANDIDATE.md)。
+
 ## 正文稳定性与原评论 · dom/2.3 · 12 月 25 日
 
 最新应用代码 [3f182fd](https://github.com/Darkspace-As/ClipFlow/commit/3f182fd894fa5daa48f9540d612e822b2f0cc558)。以下分别记录本机回归、真实网页和原生环境。公开地址与逐帖限制见[样本表](CAPABILITIES.md)。

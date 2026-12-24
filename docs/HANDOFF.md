@@ -2,6 +2,12 @@
 
 仓库 [Darkspace-As/ClipFlow](https://github.com/Darkspace-As/ClipFlow)。工作分支 [codex/clipflow-ios-foundation](https://github.com/Darkspace-As/ClipFlow/tree/codex/clipflow-ios-foundation)。起点 2c34f49aca0a3f6803dfa36378f74edc3b13a3d6。未合入 main，未申请外部审核。接手先 fetch 并检查状态、远端历史及[验收记录](ACCEPTANCE.md)，以实际最新分支为准。
 
+## 先验收设备候选
+
+[0.1.0（1）完整交付包](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790399397) 由 3e01cab 在 [真机构建](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737) 生成。未签名，需同时重签应用和扩展并配置 App Group。保留 30 天。校验值、实际测试范围及截止时间见[验收记录](ACCEPTANCE.md)。后续文档与核验脚本提交不改变该 IPA。可按[设备验收单](DEVICE_CANDIDATE.md)复测或重新生成。
+
+下一步按手机反馈优先解决安装、共享容器、本机归档和恢复问题，之后继续平台适配。115 暂未配置 AppID，保留实现和接入条件，不要求测试者提供密钥或 Cookie。
+
 ## 第二阶段 · dom/2.3
 
 - [小黑盒加载](https://github.com/Darkspace-As/ClipFlow/commit/dadc1e1)后续接入[评论图和精确回复目标](https://github.com/Darkspace-As/ClipFlow/commit/831fe3d)及[同帖文件和导航诊断](https://github.com/Darkspace-As/ClipFlow/commit/3f182fd)。Linux 真实联网回归 53 项通过。[3f182fd 原生验收](https://github.com/Darkspace-As/ClipFlow/actions/runs/51633370192/job/159597918666)已通过 App、分享扩展、iPhone 17 Pro 模拟器保存和重启重读。详情见[实页记录](CAPABILITIES.md)和[验证方式](ACCEPTANCE.md)。

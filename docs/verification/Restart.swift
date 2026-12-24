@@ -13,7 +13,10 @@ import ClipCore
         print("Process",ProcessInfo.processInfo.processIdentifier,step)
         switch step {
         case "receive":
-            try inbox.enqueue("https://www.w3.org/Provider/Style/URI.html")
+            let pasted = "https://www.w3.org/Provider/Style/URI.html"
+            let links = Inbox.links(pasted)
+            precondition(links.count == 1)
+            try inbox.enqueue(pasted,link:links[0])
         case "preview":
             let c = try await source.prepare(inbox.list()[0])
             print(c.title,c.summary,c.markdown.count)
@@ -21,6 +24,13 @@ import ClipCore
         case "save":
             let c = try await source.preview(inbox.list()[0].id)!
             try await source.save(c)
+        case "search":
+            let hits = try await source.entries().filter { $0.matches("URIs") }
+            precondition(hits.count == 1)
+            let c = try BundleIO.check(source.saved(hits[0].id))
+            precondition(c.markdown.count > 5000 && c.markdown == hits[0].markdown)
+            precondition(c.assets.contains { $0.path != nil })
+            print("Read from disk",c.markdown.count,c.summary)
         case "export":
             var c = try await source.entries()[0]
             c.personal.notes = "测试笔记"
@@ -30,13 +40,26 @@ import ClipCore
             try FileManager.default.removeItem(at:tmp.deletingLastPathComponent())
             _ = try await source.restore(zip)
         case "restore":
+            let prior = try await restored.entries()
+            precondition(prior.isEmpty)
             _ = try await restored.restore(zip)
+            try FileManager.default.removeItem(at:zip)
         default:
             let items = try await restored.entries()
             let c = items[0]
             precondition(c.personal.notes == "测试笔记" && c.matches("URIs") && c.markdown.count > 5000)
             print(c.title,c.summary,c.markdown.count,c.personal.notes)
-            _ = try BundleIO.check(restored.saved(c.id))
+            let saved = try BundleIO.check(restored.saved(c.id))
+            let original = try BundleIO.check(source.saved(c.id))
+            precondition(saved.markdown == original.markdown)
+            precondition(saved.assets.map(\.path) == original.assets.map(\.path))
+            for asset in saved.assets {
+                guard let path = asset.path else { continue }
+                let bytes = try Data(contentsOf:restored.saved(c.id).appendingPathComponent(path))
+                let before = try Data(contentsOf:source.saved(c.id).appendingPathComponent(path))
+                precondition(!bytes.isEmpty && bytes == before)
+            }
+            print("PASS · search, ZIP, new library, Markdown and local attachment bytes")
         }
     }
 }

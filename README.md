@@ -4,7 +4,13 @@
 
 **当前为开发版，最低 iOS / iPadOS 17。** 已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
 
-[3f182fd 原生构建与 UI 测试通过](https://github.com/Darkspace-As/ClipFlow/actions/runs/51633370192/job/159597918666)。Xcode 26.6 构建了主应用、分享扩展与 UI 测试。分享扩展原有的两条并发警告已消失。iPhone 17 Pro 模拟器上通过了文本收件、预览、保存、重启与重读。Linux Swift 联网回归通过 53 项。小黑盒 8 个固定地址经三轮 macOS WebKit 复测，每轮取得相同的 6 篇。小红书已验证两层回复与评论配图。酷安样本仅见评论计数，两站真实分页均待验证。设备分享、OCR 和 115 真实授权仍需验收。
+[3e01cab 原生构建与 UI 测试通过](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732549/job/159625822694)。Xcode 26.6 构建了主应用、分享扩展与 UI 测试。分享扩展原有的两条并发警告已消失。iPhone 17 Pro 模拟器上通过了文本收件、预览、保存、重启与重读。Linux Swift Release 联网回归通过 53 项。上轮小黑盒 8 个固定地址经三轮 macOS WebKit 复测，每轮取得相同的 6 篇。小红书已验证两层回复与评论配图。酷安样本仅见评论计数，两站真实分页均待验证。设备分享、OCR 和 115 真实授权仍需验收。
+
+## iPhone / iPad 真机候选 0.1.0（1）
+
+[下载完整交付包](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790399397) · [仅下载 ClipFlow-unsigned.ipa](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737/artifacts/17790923308) · [构建记录](https://github.com/Darkspace-As/ClipFlow/actions/runs/51641732737) · [签名与复测说明](docs/DEVICE_CANDIDATE.md)
+
+**未签名，不能直接安装。** 已从 [3e01cab](https://github.com/Darkspace-As/ClipFlow/commit/3e01cab3867475d46689eee0d58956826e2cdbd0) 构建 Release 真机包，主应用与扩展均为 iOS 设备平台，需用各自匹配的描述文件重签并授权同一 App Group。完整包包含 IPA、SHA256SUMS、BUILD-INFO 与 INSTALL.txt。下载需登录 GitHub，保留 30 天，至北京时间 2027 年 1 月 24 日凌晨 2 时 24 分。115 待配置，本机功能可以独立测试。
 
 ## 启动
 
