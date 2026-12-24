@@ -22,6 +22,10 @@ public struct Input: Codable, Identifiable {
     public var selection: String?
     public var files: [String] = []
     public var screenshots = false
+    public var destination: String?
+    public var forceVersion: Bool?
+    public var duplicatePolicy: String?
+    public var sourceOnly: Bool?
     public init() {}
 }
 
@@ -160,6 +164,13 @@ public final class Receipt {
             throw Problem("仍有附件未登记，请重新分享。")
         }
         guard (input.repair != nil) == (freeze != nil) else { throw Problem("补采任务缺少原有资料。") }
+        #if os(iOS)
+        if let group = Bundle.main.object(forInfoDictionaryKey:"GroupIdentifier") as? String,
+           let prefs = UserDefaults(suiteName:group) {
+            input.duplicatePolicy = input.duplicatePolicy ?? prefs.string(forKey:"futureDuplicates")
+            input.destination = input.destination ?? prefs.string(forKey:"futureDestination")
+        }
+        #endif
         try freeze?(staging.appendingPathComponent("baseline"))
         try input.persist(to: staging.appendingPathComponent("input.json"))
         try FileManager.default.moveItem(at: staging, to: inbox.folder(input.id))

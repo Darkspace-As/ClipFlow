@@ -141,7 +141,24 @@ public actor Library {
         try inbox.root.at("Personal").mkdir()
         try c.personal.persist(to:personal(c.item))
     }
+    @discardableResult public func updatePersonal(_ item:UUID, change:(inout Personal) throws -> Void) throws -> Personal {
+        try recoverPendingBackup()
+        let file = personal(item)
+        var value:Personal
+        if fm.fileExists(atPath:file.path) { value = try file.read(Personal.self) }
+        else if let c = try entries().first(where: { $0.item == item }) { value = c.personal }
+        else { throw Problem("未找到这份收藏。") }
+        let old = value
+        try change(&value)
+        if value != old {
+            try file.deletingLastPathComponent().mkdir()
+            try value.persist(to:file)
+        }
+        return value
+    }
+
     public func entries() throws -> [Clip] {
+        try recoverPendingBackup()
         try root.mkdir()
         let dirs = try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
         var list: [Clip] = []
@@ -151,11 +168,26 @@ public actor Library {
             if fm.fileExists(atPath:personal(c.item).path) { c.personal = try personal(c.item).read(Personal.self) }
             list.append(c)
         }
+        // Old versions had no collection dates. Derive bounds in memory; never
+        // rewrite historical metadata, dates or checksums just because it was read.
+        let groups = Dictionary(grouping:list.indices,by:{ list[$0].item })
+        for indices in groups.values {
+            guard let first = indices.map({ list[$0].firstSaved }).min(),
+                  let last = indices.map({ list[$0].lastSaved }).max() else { continue }
+            for i in indices {
+                list[i].personal.firstCollectedAt = first
+                list[i].personal.lastCollectedAt = last
+            }
+        }
         return list.sorted { $0.captured > $1.captured }
     }
     public func deleteSnapshot(_ id:UUID) throws {
         let current = try entries()
         guard let clip = current.first(where:{ $0.id == id }) else { return }
+        if clip.personal.bodySnapshot == id, clip.personal.bodyOverride != nil,
+           current.contains(where:{ $0.item == clip.item && $0.id != id }) {
+            throw Problem("这份快照关联人工编辑的正文，请保留它或先还原正文。")
+        }
         let trash = root.at(".removing-" + UUID().uuidString)
         try fm.moveItem(at:saved(id),to:trash)
         try fm.removeItem(at:trash)
@@ -210,8 +242,14 @@ public actor Library {
         if let repair = input.repair {
             var result = try await repairSnapshot(input,kind:repair,options:options,to:temp)
             if let prior = try entries().first(where:{ $0.item == result.item }) { result.personal = prior.personal }
+            result.receivedAt = input.received
+            result.parsedAt = Date()
+            result.createdAt = nil
             return try finish(result,temp:temp)
         }
+        var options = options
+        if input.sourceOnly == true { options.sourceOnly = true }
+        else if !options.sourceOnly, try captureAsLinkOnly(input) { options.sourceOnly = true }
         var c = Clip()
         let link = input.link.flatMap { URL(string:$0) }
         c.original = input.link
@@ -283,6 +321,8 @@ public actor Library {
             c.coverage.stop = "无可解析的页面"
         }
         c.id = input.id
+        c.receivedAt = input.received
+        if !options.sourceOnly { c.parsedAt = Date() }
         c.selection = input.selection
         if let link, let text = input.text.blankNil, text != input.link {
             c.sharedText = text
@@ -293,6 +333,7 @@ public actor Library {
             c.personal = prior.personal
             if prior.bodyResult == .saved && c.bodyResult != .saved { c.warnings.append("已有完整版本，本次仅另存快照。") }
         }
+        if let target = input.destination?.blankNil { c.personal.collection = target }
         c.bindReplyPictures()
         var total = 0
         for file in input.files {
@@ -360,16 +401,56 @@ public actor Library {
         default: return false
         }
     }
-    @discardableResult public func save(_ edited:Clip) throws -> Clip {
+    @discardableResult public func save(_ edited:Clip, duplicates:DuplicatePolicy = .version,
+                                        applyRules:Bool = false, at now:Date = Date()) throws -> Clip {
         guard !working.contains(edited.id) else { throw Problem("请等预览更新完成。") }
         var clip = edited
-        // Another preview for this URL may have been committed while this one was open.
-        if let base = try preview(clip.id), let prior = try entries().first(where:{ $0.identity == clip.identity }) {
+        let known = try entries()
+        if let existing = known.first(where:{ $0.id == edited.id }) {
+            // Recover after an interruption between publication and receipt cleanup.
+            guard existing.identity == edited.identity else { throw BundleIO.invalid }
+            _ = try BundleIO.check(saved(existing.id))
+            if fm.fileExists(atPath:inbox.folder(edited.id).path) { try discard(edited.id) }
+            return existing
+        }
+        let preview = try self.preview(clip.id)
+        let matches = known.filter { $0.identity == clip.identity }
+        if let prior = Clip.preferred(matches) {
+            guard !prior.isTrashed else { throw Problem("相同内容在回收站中，请先恢复再收录。") }
+            if duplicates != .version {
+                guard let input = try inbox.list().first(where:{ $0.id == edited.id }), input.files.isEmpty,
+                      input.selection?.blankNil == nil, edited.correction == preview?.correction,
+                      edited.ocr == preview?.ocr, edited.title == preview?.title,
+                      edited.personal.tags == preview?.personal.tags, edited.personal.collection == preview?.personal.collection
+                else { throw Problem("重复内容包含附件、选区或你的修改。请另存为新版本，或保留预览。") }
+                var kept = prior
+                if duplicates == .touch {
+                    let latest = max(prior.lastSaved,now)
+                    kept.personal = try updatePersonal(prior.item) { $0.lastCollectedAt = latest }
+                }
+                try discard(edited.id)
+                return kept
+            }
             clip.item = prior.item
             clip.personal = prior.personal
-            if edited.personal.tags != base.personal.tags { clip.personal.tags = edited.personal.tags }
-            if edited.personal.collection != base.personal.collection { clip.personal.collection = edited.personal.collection }
+            if let preview {
+                if edited.personal.tags != preview.personal.tags && prior.personal.tags == preview.personal.tags {
+                    clip.personal.tags = edited.personal.tags
+                }
+                if edited.personal.collection != preview.personal.collection && prior.personal.collection == preview.personal.collection {
+                    clip.personal.collection = edited.personal.collection
+                }
+            }
+        } else {
+            if applyRules { clip = try applyCaptureRules(to:clip) }
+            clip.personal.firstCollectedAt = clip.personal.firstCollectedAt ?? now
         }
+        if let preview, clip.title != preview.title {
+            clip.personal.titleOverride = clip.title
+            clip.personal.editedAt = now
+        }
+        clip.createdAt = now
+        clip.personal.lastCollectedAt = max(clip.personal.lastCollectedAt ?? now,now)
         let temp = root.at("." + UUID().uuidString)
         defer { try? fm.removeItem(at:temp) }
         if !fm.fileExists(atPath:saved(clip.id).path) {

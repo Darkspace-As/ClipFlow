@@ -1,0 +1,375 @@
+import Foundation
+import Intake
+import ZIPFoundation
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
+
+public struct LocalBackup: Identifiable, Sendable {
+    public let id: UUID
+    public let created: Date
+    public let bytes: Int
+    public let url: URL
+}
+
+public struct BackupReport: Sendable {
+    public let added: Int
+    public let existing: Int
+    public let keptPersonal: Int
+    public let disabledRules: Int
+}
+
+// A backup preserves the exact archive bytes AND today's editable sidecars.
+// A batch export instead renders separate, readable documents and contains no backup index.
+private struct BackupIndex: Codable {
+    let kind: String
+    let version: Int
+    let created: Date
+    let files: [Record]
+
+    static let name = "ClipFlowBackup.json"
+    static let rules = "Rules.json"
+    static let invalid = Problem("备份损坏、版本不支持或超出容量限制。请选取原始的整库备份 ZIP。")
+    static let conflict = Problem("本机与备份含相同编号但内容不同的记录。请在空资料库恢复，本次未覆盖记录。")
+    static let maxBytes = 16 << 30
+    static let maxFiles = 50_000
+    static let maxIndex = 24 << 20
+
+    static func snapshot(_ id: UUID) -> String { "Library/" + id.uuidString }
+    static func personal(_ id: UUID) -> String { "Personal/" + id.uuidString + ".json" }
+
+    static func uuid(_ string: String) -> UUID? {
+        guard let id = UUID(uuidString:string), id.uuidString == string else { return nil }
+        return id
+    }
+
+    static func sizeLimit(_ path: String) -> Int? {
+        if path == name || path == rules { return maxIndex }
+        let parts = path.components(separatedBy:"/")
+        if parts.count == 2, parts[0] == "Personal",
+           let id = uuid(String(parts[1].dropLast(5))), path == personal(id) { return maxIndex }
+        guard (3...4).contains(parts.count), parts[0] == "Library", uuid(parts[1]) != nil else { return nil }
+        let file = parts.dropFirst(2).joined(separator:"/")
+        guard BundleIO.valid(file) else { return nil }
+        return BundleIO.limit(file)
+    }
+
+    // The same streaming path checks a freshly written copy before publication
+    // and verifies incoming files during extraction, without a second ZIP in RAM.
+    static func read(_ input: URL, to stage: URL? = nil) throws -> [String: Record] {
+        guard input.isFileURL, try input.bytes <= maxBytes + (64 << 20) else { throw invalid }
+        let archive = try Archive(url:input, accessMode:.read)
+        var checked: [String:(size:Int, sha256:String)] = [:]
+        var manifest = Data()
+        var total = 0
+        for entry in archive {
+            try Task.checkCancellation()
+            let path = entry.path
+            guard entry.type == .file, checked.count <= maxFiles, checked[path] == nil,
+                  let limit = sizeLimit(path), entry.uncompressedSize <= UInt64(limit) else { throw invalid }
+            var handle: FileHandle?
+            if let stage, path != name {
+                let file = stage.at(path)
+                try file.deletingLastPathComponent().mkdir()
+                guard !fm.fileExists(atPath:file.path), fm.createFile(atPath:file.path,contents:nil) else { throw invalid }
+                handle = try FileHandle(forWritingTo:file)
+            }
+            defer { try? handle?.close() }
+            var count = 0
+            var hash = SHA256()
+            let crc = try archive.extract(entry) { data in
+                try Task.checkCancellation()
+                count += data.count
+                total += data.count
+                guard count <= entry.uncompressedSize, total <= maxBytes + maxIndex else { throw invalid }
+                if path == name { manifest.append(data) }
+                hash.update(data:data)
+                try handle?.write(contentsOf:data)
+            }
+            guard count == entry.uncompressedSize, crc == entry.checksum else { throw invalid }
+            try handle?.close()
+            handle = nil
+            checked[path] = (count, hash.finalize().map { String(format:"%02x",$0) }.joined())
+        }
+        guard checked.removeValue(forKey:name) != nil, total - manifest.count <= maxBytes else { throw invalid }
+        let index = try JSONDecoder().decode(Self.self, from:manifest)
+        guard index.kind == "ClipFlow.Library", index.version == 1, index.files.count == checked.count,
+              checked.keys.contains(where:{ $0.hasPrefix("Library/") }) else { throw invalid }
+        for record in index.files {
+            try Task.checkCancellation()
+            guard let file = checked.removeValue(forKey:record.path),
+                  file.size == record.size, file.sha256 == record.sha256 else { throw invalid }
+        }
+        return Dictionary(uniqueKeysWithValues:index.files.map { ($0.path, $0) })
+    }
+}
+
+// All pending moves are within the App Group volume. The journal lists only
+// additions. Its atomic deletion commits the batch. On interruption, entries()
+// runs recovery before exposing the library. No existing file is replaced.
+struct BackupTransaction {
+    let root: URL
+    var stage: URL { root.at(".ClipFlowRestore") }
+    var journal: URL { stage.at(".moves.json") }
+
+    func publish(_ additions: [Record]) throws {
+        try additions.persist(to:journal)
+        do {
+            for record in additions {
+                try Task.checkCancellation()
+                let target = root.at(record.path)
+                try target.deletingLastPathComponent().mkdir()
+                guard !fm.fileExists(atPath:target.path) else { throw BackupIndex.conflict }
+                try fm.moveItem(at:stage.at(record.path),to:target)
+            }
+            try fm.removeItem(at:journal)
+        } catch {
+            try recover()
+            throw error
+        }
+    }
+
+    func recover() throws {
+        guard fm.fileExists(atPath:stage.path) else { return }
+        let flags = try stage.resourceValues(forKeys:[.isDirectoryKey, .isSymbolicLinkKey])
+        guard flags.isDirectory == true, flags.isSymbolicLink != true else { throw BackupIndex.invalid }
+        if fm.fileExists(atPath:journal.path) {
+            let moves = try journal.read([Record].self)
+            for move in moves.reversed() {
+                let source = stage.at(move.path), installed = root.at(move.path)
+                let parts = move.path.components(separatedBy:"/")
+                let folder = parts.count == 2 && parts.first == "Library" && BackupIndex.uuid(parts[1]) != nil
+                guard folder || move.path == BackupIndex.rules ||
+                        (move.path.hasPrefix("Personal/") && BackupIndex.sizeLimit(move.path) != nil)
+                else { throw BackupIndex.invalid }
+                guard !fm.fileExists(atPath:source.path), fm.fileExists(atPath:installed.path) else { continue }
+                // Never roll back a user change made after an unexpected shutdown.
+                if folder {
+                    guard (try? BundleIO.check(installed)) != nil,
+                          try Record("manifest.json",in:installed).sha256 == move.sha256 else { continue }
+                } else {
+                    guard try Record(move.path,in:root) == move else { continue }
+                }
+                try source.deletingLastPathComponent().mkdir()
+                try fm.moveItem(at:installed,to:source)
+            }
+            try fm.removeItem(at:journal)
+        }
+        try fm.removeItem(at:stage)
+    }
+}
+
+extension Library {
+    public func recoverPendingBackup() throws {
+        try BackupTransaction(root:inbox.root).recover()
+    }
+
+    private var automaticFolder: URL { inbox.root.at(".ClipFlowAutomaticBackups") }
+
+    public func automaticBackups() throws -> [LocalBackup] {
+        let folder = automaticFolder
+        guard fm.fileExists(atPath:folder.path) else { return [] }
+        let flags = try folder.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard flags.isDirectory == true, flags.isSymbolicLink != true else { throw BackupIndex.invalid }
+        let children = try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
+        return try children.compactMap { url -> LocalBackup? in
+            let parts = url.deletingPathExtension().lastPathComponent.components(separatedBy:"_")
+            guard url.pathExtension == "zip", parts.count == 3, parts[0] == "ClipFlow",
+                  let id = BackupIndex.uuid(parts[2]), let seconds = Int(parts[1]),
+                  (0...253402300799).contains(seconds), String(seconds) == parts[1] else { return nil }
+            return LocalBackup(id:id,created:Date(timeIntervalSince1970:Double(seconds)),bytes:try url.bytes,url:url)
+        }.sorted { $0.created > $1.created }
+    }
+
+    // Called only on an opted-in foreground transition. A temporary archive in
+    // the same container is checked before rename and before pruning old copies.
+    @discardableResult public func automaticBackupIfDue(at date:Date = Date(), calendar:Calendar = .current) throws -> Bool {
+        let copies = try automaticBackups()
+        guard let seconds = Int(exactly:date.timeIntervalSince1970.rounded(.down)),
+              (0...253402300799).contains(seconds) else { throw BackupIndex.invalid }
+        if let last = copies.first, last.created >= calendar.startOfDay(for:date) { return false }
+        var folder = automaticFolder
+        try folder.mkdir()
+        #if canImport(Darwin)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        #endif
+        let pending = folder.at(".pending")
+        if fm.fileExists(atPath:pending.path) { try fm.removeItem(at:pending) }
+        let archive = try makeBackup(at:date,in:pending)
+        defer { try? fm.removeItem(at:pending) }
+        try Task.checkCancellation()
+        let destination = folder.at("ClipFlow_\(seconds)_\(UUID().uuidString).zip")
+        try fm.moveItem(at:archive,to:destination)
+        for old in copies.dropFirst(2) { try fm.removeItem(at:old.url) }
+        return true
+    }
+
+    public func verifyBackup(_ url:URL) throws {
+        _ = try BackupIndex.read(url)
+    }
+
+    public func removeAutomaticBackup(_ id: UUID) throws {
+        guard let copy = try automaticBackups().first(where:{ $0.id == id }) else {
+            throw Problem("备份已被移除，请刷新。")
+        }
+        try fm.removeItem(at:copy.url)
+    }
+
+    public func makeBackup() throws -> URL {
+        try makeBackup(at:Date(),in:fm.temporaryDirectory.at(UUID().uuidString))
+    }
+
+    private func makeBackup(at date:Date,in temporary:URL) throws -> URL {
+        let clips = try entries()
+        guard !clips.isEmpty else { throw Problem("请先保存至少一条收藏，再创建整库备份。") }
+        let root = inbox.root
+        let result = temporary.at("ClipFlow-Backup-\(UUID().uuidString).zip")
+        try temporary.mkdir()
+        var complete = false
+        defer { if !complete { try? fm.removeItem(at:temporary) } }
+        let zip = try Archive(url:result,accessMode:.create)
+        var records: [Record] = []
+        var total = 0
+        func append(_ path: String) throws {
+            try Task.checkCancellation()
+            guard let cap = BackupIndex.sizeLimit(path), try root.at(path).bytes <= cap,
+                  records.count < BackupIndex.maxFiles else { throw BackupIndex.invalid }
+            let record = try Record(path,in:root)
+            total += record.size
+            guard total <= BackupIndex.maxBytes else { throw BackupIndex.invalid }
+            try zip.addEntry(with:path,relativeTo:root)
+            records.append(record)
+        }
+
+        var items = Set<UUID>()
+        for clip in clips {
+            try Task.checkCancellation()
+            let folder = saved(clip.id)
+            let raw = try BundleIO.check(folder)
+            guard raw.id == clip.id, raw.item == clip.item else { throw BackupIndex.invalid }
+            items.insert(raw.item)
+            for name in try BundleIO.inventory(folder).sorted() {
+                try append(BackupIndex.snapshot(clip.id) + "/" + name)
+            }
+        }
+        for item in items.sorted(by:{ $0.uuidString < $1.uuidString }) {
+            let path = BackupIndex.personal(item)
+            if fm.fileExists(atPath:root.at(path).path) { try append(path) }
+        }
+        let rules = root.at(BackupIndex.rules)
+        if fm.fileExists(atPath:rules.path) {
+            try rules.read(RuleBook.self).validate()
+            try append(BackupIndex.rules)
+        }
+        let manifest = temporary.at(BackupIndex.name)
+        try BackupIndex(kind:"ClipFlow.Library",version:1,created:date,files:records).persist(to:manifest)
+        guard try manifest.bytes <= BackupIndex.maxIndex else { throw BackupIndex.invalid }
+        try zip.addEntry(with:BackupIndex.name,relativeTo:temporary)
+        try fm.removeItem(at:manifest)
+        _ = try BackupIndex.read(result)
+        try Task.checkCancellation()
+        complete = true
+        return result
+    }
+
+    public func restoreBackup(_ source: URL, includeRules: Bool = false) throws -> BackupReport {
+        let root = inbox.root
+        let existing = try entries()
+        let transaction = BackupTransaction(root:root)
+        let stage = transaction.stage
+        try stage.mkdir()
+        defer {
+            // Leave the journal intact if an I/O error also interrupted rollback.
+            if !fm.fileExists(atPath:transaction.journal.path) { try? fm.removeItem(at:stage) }
+        }
+        let records = try BackupIndex.read(source,to:stage)
+        let snapshotIDs = Set(records.keys.compactMap { path -> UUID? in
+            let parts = path.components(separatedBy:"/")
+            return parts.first == "Library" ? BackupIndex.uuid(parts[1]) : nil
+        })
+        guard !snapshotIDs.isEmpty else { throw BackupIndex.invalid }
+
+        let existingItems = Set(existing.map(\.item))
+        var identities: [UUID:String] = [:]
+        for clip in existing { identities[clip.item] = clip.identity }
+        var additions: [Record] = []
+        var owners = Set<UUID>()
+        for id in snapshotIDs.sorted(by:{ $0.uuidString < $1.uuidString }) {
+            try Task.checkCancellation()
+            let path = BackupIndex.snapshot(id), folder = stage.at(path)
+            try folder.at("assets").mkdir()
+            let clip = try BundleIO.check(folder)
+            guard clip.id == id else { throw BackupIndex.invalid }
+            if let prior = identities[clip.item], prior != clip.identity { throw BackupIndex.conflict }
+            identities[clip.item] = clip.identity
+            owners.insert(clip.item)
+            var entry = try Record("manifest.json",in:folder)
+            if fm.fileExists(atPath:saved(id).path) {
+                _ = try BundleIO.check(saved(id))
+                guard try Record("manifest.json",in:saved(id)) == entry else { throw BackupIndex.conflict }
+                continue
+            }
+            entry.path = path
+            additions.append(entry)
+        }
+        let added = additions.count
+        var preserved = 0
+        for record in records.values where record.path.hasPrefix("Personal/") {
+            let file = stage.at(record.path)
+            guard let owner = BackupIndex.uuid(file.deletingPathExtension().lastPathComponent),
+                  owners.contains(owner) else { throw BackupIndex.invalid }
+            _ = try file.read(Personal.self)
+            if existingItems.contains(owner) || fm.fileExists(atPath:root.at(record.path).path) {
+                preserved += 1
+            } else {
+                additions.append(record)
+            }
+        }
+        var disabled = 0
+        if records[BackupIndex.rules] != nil {
+            let file = stage.at(BackupIndex.rules)
+            var book = try file.read(RuleBook.self)
+            try book.validate()
+            if includeRules && !fm.fileExists(atPath:root.at(BackupIndex.rules).path) {
+                for index in book.rules.indices { book.rules[index].enabled = false }
+                disabled = book.rules.count
+                try RuleBook(rules:book.rules).persist(to:file)
+                additions.append(try Record(BackupIndex.rules,in:stage))
+            }
+        }
+        try Task.checkCancellation()
+        try transaction.publish(additions)
+        return BackupReport(added:added,existing:snapshotIDs.count-added,keptPersonal:preserved,disabledRules:disabled)
+    }
+
+    public func batchExport(_ clips: [Clip]) throws -> URL {
+        guard !clips.isEmpty else { throw Problem("请先选择要导出的收藏。") }
+        let current = try entries()
+        let temporary = fm.temporaryDirectory.at(UUID().uuidString)
+        try temporary.mkdir()
+        let output = temporary.at("ClipFlow-Markdown-\(UUID().uuidString).zip")
+        var complete = false
+        defer { if !complete { try? fm.removeItem(at:temporary) } }
+        let archive = try Archive(url:output,accessMode:.create)
+        var seen = Set<UUID>()
+        for requested in clips where seen.insert(requested.id).inserted {
+            try Task.checkCancellation()
+            guard let clip = current.first(where:{ $0.id == requested.id && $0.item == requested.item }) else {
+                throw Problem("有收藏已变更，请刷新列表后重选。")
+            }
+            let folder = try export(clip,zipped:false)
+            defer { try? fm.removeItem(at:folder.deletingLastPathComponent()) }
+            for path in try BundleIO.inventory(folder).sorted() {
+                try Task.checkCancellation()
+                try archive.addEntry(with:"\(seen.count)-\(clip.id.uuidString)/\(path)",fileURL:folder.at(path))
+            }
+        }
+        try Task.checkCancellation()
+        complete = true
+        return output
+    }
+}

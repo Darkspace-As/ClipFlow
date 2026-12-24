@@ -91,7 +91,29 @@ public enum Comments {
     }
 }
 
-public struct Personal: Codable {
+public enum DuplicatePolicy: String, Codable, CaseIterable {
+    case touch = "仅更新最近收藏时间"
+    case ignore = "保持原样"
+    case version = "保存新版本"
+}
+
+public struct Personal: Codable, Equatable {
+    // New properties are optional so v1 sidecars and archived snapshots decode without a destructive migration.
+    public var starred: Bool?
+    public var archived: Bool?
+    public var trashedAt: Date?
+    public var readAt: Date?
+    public var editedAt: Date?
+    public var firstCollectedAt: Date?
+    public var lastCollectedAt: Date?
+    public var titleOverride: String?
+    public var authorOverride: String?
+    public var bodyOverride: String?
+    public var bodySnapshot: UUID?
+    public var space: String?
+    public var albums: [String]?
+    public var hidden: Bool?
+
     public var notes = ""
     public var highlights = ""
     public var tags = ""
@@ -116,6 +138,9 @@ public struct Clip: Codable, Identifiable {
     public var modified: Date?
     public var modifiedText: String?
     public var captured = Date()
+    public var receivedAt: Date?
+    public var parsedAt: Date?
+    public var createdAt: Date?
     public var provenance = "用户输入"
     public var adapter = "local/1"
     public var markdown = ""
@@ -135,11 +160,30 @@ public struct Clip: Codable, Identifiable {
         if let url = canonical ?? original { return platform + ":url:" + url }
         return item.uuidString
     }
+    public var displayTitle:String { personal.titleOverride ?? title }
+    public var displayAuthor:String? { personal.authorOverride ?? author }
+    public var displayBody:String {
+        if let source = personal.bodySnapshot, source != id { return markdown }
+        return personal.bodyOverride ?? markdown
+    }
+    public var isStarred:Bool { personal.starred == true }
+    public var isArchived:Bool { personal.archived == true }
+    public var isTrashed:Bool { personal.trashedAt != nil }
+    public var firstSaved:Date { personal.firstCollectedAt ?? createdAt ?? captured }
+    public var lastSaved:Date { personal.lastCollectedAt ?? createdAt ?? captured }
+    public var tagNames:[String] {
+        var known = Set<String>()
+        return personal.tags.components(separatedBy:CharacterSet(charactersIn:" ,，\n\t"))
+            .filter { !$0.isEmpty && known.insert($0).inserted }
+    }
     public var pictures: [Asset] { assets.filter { $0.role.picture } }
     public var failedPictures: [Asset] { pictures.filter { $0.result == .failed && $0.source != nil } }
 
     /// A failed recapture remains accessible without displacing a readable snapshot.
     public static func preferred(_ versions:[Clip]) -> Clip? {
+        if let edited = versions.first(where:{ $0.personal.bodyOverride != nil && $0.personal.bodySnapshot == $0.id }) {
+            return edited
+        }
         func rank(_ c:Clip) -> Int {
             if c.bodyResult == .saved {
                 return c.assets.contains(where:{ $0.result == .failed || $0.result == .skipped }) ? 3 : 4
@@ -171,9 +215,12 @@ public struct Clip: Codable, Identifiable {
                     && coverage.mode == .none && (original == nil || bodyResult == .saved) ? .saved : .partial]
     }
     public func matches(_ search: String) -> Bool {
-        search.isEmpty || ([title, markdown, correction ?? "", author ?? "", original ?? "", ocr, selection ?? "", sharedText ?? "",
-                            personal.notes,personal.tags,personal.highlights] + comments.map(\.content))
-            .contains { $0.localizedCaseInsensitiveContains(search) }
+        guard !search.isEmpty else { return true }
+        let fields = [title, displayTitle, displayBody, markdown, correction ?? "", author ?? "", displayAuthor ?? "",
+                      original ?? "", ocr, selection ?? "", sharedText ?? "", platform, personal.space ?? "",
+                      personal.notes, personal.tags, personal.highlights, personal.collection]
+        if fields.contains(where:{ $0.localizedCaseInsensitiveContains(search) }) { return true }
+        return comments.contains { $0.content.localizedCaseInsensitiveContains(search) }
     }
 }
 

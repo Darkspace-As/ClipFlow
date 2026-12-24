@@ -99,13 +99,14 @@ public enum BundleIO {
     }
 
     static func article(_ c: Clip) -> String {
-        var lines = ["# " + c.title]
-        if let author = c.author { lines.append("作者 · " + author) }
+        var lines = ["# " + c.displayTitle]
+        if let author = c.displayAuthor { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }
         if let date = c.modifiedText { lines.append("编辑信息 · \(date)") }
         if let date = c.uploadedText { lines.append("来源上传时间 · " + date) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
-        lines.append(c.markdown)
+        lines.append(c.displayBody)
+        if c.displayBody != c.markdown { lines.append("## 来源原文\n\n" + c.markdown) }
         if let correction = c.correction, !correction.isEmpty { lines.append("## 用户补充\n\n" + correction) }
         if let selection = c.selection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
         if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
