@@ -45,6 +45,12 @@ final class PlaybackTests: XCTestCase {
         clip.assets = [Asset(role: .video, order: 0, path: "assets/1.mov", result: .saved)]
         let key = PlaybackKey(clip.id, video: clip.assets[0].id)
         XCTAssertTrue(key.accepts(clip))
+        XCTAssertNil(key.spectrumFileSize(in: clip))
+        clip.assets[0].size = 123
+        XCTAssertEqual(key.spectrumFileSize(in: clip), 123)
+        clip.assets[0].source = "https://example.org/movie.mp4"
+        XCTAssertNil(key.spectrumFileSize(in: clip))
+        clip.assets[0].source = nil
         for path in ["https://example.org/movie.mp4", "assets/../1.mov", "assets/1.m3u8", "assets/1.jpg"] {
             clip.assets[0].path = path
             XCTAssertFalse(key.accepts(clip))
@@ -80,5 +86,46 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(doc.boundary(offset + 1), offset)
         XCTAssertNil(doc.passage(from: Int.max))
         XCTAssertNil(Narration(markdown: "![图](assets/0.jpg)").passage(from: 0))
+    }
+}
+
+final class PlaybackSpectrumTests: XCTestCase {
+    func testSilenceAndImpulseAcrossPresentationTimestamps() throws {
+        // Numeric FFT fixtures only. No sound file, audio output or recording.
+        var analysis = PlaybackSpectrum()
+        let zeros = [Float](repeating: 0, count: 512)
+        XCTAssertTrue(analysis.append(zeros, channels: 1, rate: 44100, time: 4))
+        XCTAssertTrue(analysis.frames.isEmpty)
+        XCTAssertTrue(analysis.append(zeros, channels: 1, rate: 44100, time: 4 + 512.0 / 44100))
+        let silent = try XCTUnwrap(analysis.frames.first)
+        XCTAssertTrue(silent.levels.allSatisfy { $0 == 0 })
+        XCTAssertTrue(silent.covers(4.1))
+        XCTAssertFalse(silent.covers(4.125))
+        var impulse = [Float](repeating: 0, count: 2048)
+        impulse[1024] = 1
+        XCTAssertTrue(analysis.append(impulse, channels: 2, rate: 44100, time: 8))
+        let frame = try XCTUnwrap(analysis.frames.last)
+        XCTAssertEqual(frame.start, 8)
+        XCTAssertEqual(frame.levels.count, 16)
+        XCTAssertTrue(frame.levels.allSatisfy { $0.isFinite && $0 > 0 && $0 <= 1 })
+        // A center impulse has unit DFT magnitude outside DC and its nearest bins.
+        XCTAssertEqual(frame.levels[8], 1 + 20 * log10(4.0 / 1024.0) / 72, accuracy: 0.00001)
+        XCTAssertFalse(frame.covers(7.999))
+    }
+
+    func testGapsDoNotJoinUnrelatedBuffersOrInventBars() throws {
+        var analysis = PlaybackSpectrum()
+        XCTAssertFalse(analysis.append([0], channels: 2, rate: 44100, time: 0))
+        XCTAssertFalse(analysis.append([0], channels: 1, rate: .infinity, time: 0))
+        XCTAssertFalse(analysis.append([.nan], channels: 1, rate: 44100, time: 0))
+        let partial = [Float](repeating: 0, count: 512)
+        XCTAssertTrue(analysis.append(partial, channels: 1, rate: 44100, time: 1))
+        XCTAssertTrue(analysis.append(partial, channels: 1, rate: 44100, time: 9))
+        XCTAssertTrue(analysis.frames.isEmpty)
+        var other = [Float](repeating: 0, count: 2048)
+        other[1025] = 1
+        XCTAssertTrue(analysis.append(other, channels: 2, rate: 48000, time: 12))
+        let firstChannel = try XCTUnwrap(analysis.frames.first)
+        XCTAssertTrue(firstChannel.levels.allSatisfy { $0 == 0 })
     }
 }

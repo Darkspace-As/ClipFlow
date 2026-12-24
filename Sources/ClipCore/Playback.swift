@@ -18,6 +18,15 @@ public struct PlaybackKey: Identifiable, Codable, Hashable, Sendable {
         return !clip.displayBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The intake path for a user-provided file has no remote source.
+    /// Never opt an extracted web reference into audio analysis.
+    public func spectrumFileSize(in clip: Clip) -> Int? {
+        guard localVideo(in: clip) != nil, let asset,
+              let entry = clip.assets.first(where: { $0.id == asset }),
+              entry.source == nil, let size = entry.size, size > 0 else { return nil }
+        return size
+    }
+
     public func localVideo(in clip: Clip) -> String? {
         guard clip.id == snapshot, !clip.isTrashed, clip.personal.hidden != true, let asset,
               let entry = clip.assets.first(where: { $0.id == asset }),
@@ -122,5 +131,113 @@ public struct Narration {
             }
         }
         return text.substring(with: NSRange(location: start, length: end - start))
+    }
+}
+
+/// Spectrum of a short, measured PCM window. The amplitudes are peak
+/// magnitudes in logarithmic bands, mapped from -72...0 dBFS to 0...1.
+public struct PlaybackSpectrum: Sendable {
+    public struct Frame: Sendable {
+        public let start: Double
+        public let levels: [Double]
+        public func covers(_ time: Double) -> Bool {
+            time >= start && time < start + PlaybackSpectrum.interval
+        }
+    }
+
+    private static let count = 1024
+    private static let interval = 0.125
+    private static let limits: [Double] = [80, 125, 180, 250, 355, 500, 710, 1000,
+                                            1400, 2000, 2800, 4000, 5600, 8000, 11200, 16000]
+    private static let hann = (0..<count).map { 0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(count)) }
+    private static let roots = (0..<(count / 2)).map { i -> (Double, Double) in
+        let angle = -2 * Double.pi * Double(i) / Double(count)
+        return (cos(angle), sin(angle))
+    }
+    public private(set) var frames: [Frame] = []
+    private var samples: [Double] = []
+    private var rate = 0.0
+    private var start = 0.0
+    private var next = 0.0
+
+    public init() {}
+
+    /// Preserve the presentation timeline across short decoder buffers.
+    /// Deliberately use channel one so opposite-phase stereo cannot cancel.
+    @discardableResult public mutating func append(_ pcm: [Float], channels: Int, rate: Double, time: Double) -> Bool {
+        guard (1...8).contains(channels), (8000...192000).contains(rate), time.isFinite,
+              !pcm.isEmpty, pcm.count % channels == 0 else { return false }
+        if self.rate != rate || (!samples.isEmpty && abs(start + Double(samples.count) / rate - time) > 2 / rate) {
+            self.rate = rate
+            samples.removeAll(keepingCapacity: true)
+            next = time
+        }
+        let available = pcm.count / channels
+        var cursor = 0
+        while cursor < available {
+            if samples.isEmpty {
+                let advance = (next - time) * rate
+                if advance >= Double(available) { break }
+                if advance > 0 { cursor = max(cursor, Int(advance.rounded())) }
+                guard cursor < available else { break }
+                start = time + Double(cursor) / rate
+            }
+            let end = min(available, cursor + Self.count - samples.count)
+            for i in cursor..<end {
+                let sample = pcm[i * channels]
+                guard sample.isFinite else { return false }
+                samples.append(Double(sample))
+            }
+            cursor = end
+            if samples.count == Self.count {
+                frames.append(Frame(start: start, levels: Self.analyze(samples, rate: rate)))
+                next = start + Self.interval
+                samples.removeAll(keepingCapacity: true)
+            }
+        }
+        return true
+    }
+
+    private static func analyze(_ x: [Double], rate: Double) -> [Double] {
+        let mean = x.reduce(0, +) / Double(count)
+        var real = [Double](repeating: 0, count: count)
+        var imag = real
+        var j = 0
+        for i in 0..<count {
+            real[j] = (x[i] - mean) * hann[i]
+            var bit = count / 2
+            while bit > 0 && j & bit != 0 { j ^= bit; bit >>= 1 }
+            j ^= bit
+        }
+        var size = 2
+        while size <= count {
+            let half = size / 2
+            for base in stride(from: 0, to: count, by: size) {
+                for k in 0..<half {
+                    let a = base + k, b = a + half
+                    let (c, s) = roots[k * (count / size)]
+                    let r = real[b] * c - imag[b] * s
+                    let im = real[b] * s + imag[b] * c
+                    real[b] = real[a] - r
+                    imag[b] = imag[a] - im
+                    real[a] += r
+                    imag[a] += im
+                }
+            }
+            size *= 2
+        }
+        var peaks = [Double](repeating: 0, count: limits.count)
+        var band = 0
+        for bin in 1..<(count / 2) {
+            let frequency = Double(bin) * rate / Double(count)
+            while band < limits.count && frequency > limits[band] { band += 1 }
+            if band == limits.count { break }
+            peaks[band] = max(peaks[band], real[bin] * real[bin] + imag[bin] * imag[bin])
+        }
+        let scale = 4.0 / Double(count)
+        return peaks.map { power in
+            guard power > 0 else { return 0 }
+            return max(0, min(1, 1 + 10 * log10(power * scale * scale) / 72))
+        }
     }
 }

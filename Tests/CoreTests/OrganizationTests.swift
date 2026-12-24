@@ -68,4 +68,58 @@ final class OrganizationTests:XCTestCase {
         XCTAssertThrowsError(try book.put(.init(.tagGroup,name:"标签组",conditions:[.hidden])))
         XCTAssertEqual(book.entries,[rule])
     }
+
+    func testRenameSubtreeIncludesArchivedAndRestoresOnlyUnchangedFields() async throws {
+        let inbox = Inbox(root:base)
+        let library = Library(inbox:inbox)
+        var items:[UUID] = []
+        for path in ["旅行/上海","旅行/杭州","旅行","旅行社","旅行/隐藏","旅行/回收"] {
+            try inbox.enqueue(path)
+            let c = try await library.prepare(inbox.list()[0])
+            let saved = try await library.save(c)
+            try await library.updatePersonal(saved.item) { value in
+                value.collection = path
+                value.tags = "优先, 旅拍/照片"
+                value.hidden = path.hasSuffix("隐藏")
+                value.archived = path.hasSuffix("上海")
+                value.trashedAt = path.hasSuffix("回收") ? Date() : nil
+            }
+            items.append(saved.item)
+        }
+        var book = OrganizationBook()
+        try book.put(.init(.folder,name:"旅行/待去"))
+        try book.put(.init(.smart,name:"目的地",conditions:[.folder("旅行"),.tag("旅拍")]))
+        _ = try await library.saveOrganization(book)
+        let plan = try await library.previewRename(.folder,from:"旅行",to:"出游")
+        XCTAssertEqual(plan.count,3)
+        XCTAssertEqual(plan.archived,1)
+        XCTAssertEqual(plan.definitions,2)
+        let unmodified = try await library.lastRename()
+        XCTAssertNil(unmodified)
+        let run = try await library.applyRename(plan)
+        let reopened = Library(inbox:inbox)
+        let renamed = try await reopened.entries()
+        XCTAssertEqual(Set(renamed.map(\.personal.collection)),Set(["出游/上海","出游/杭州","出游","旅行社","旅行/隐藏","旅行/回收"]))
+        let now = try await reopened.organizationBook()
+        XCTAssertTrue(now.entries[1].conditions.contains(.folder("出游")))
+        try await reopened.updatePersonal(items[0]) { $0.notes = "后来补充" }
+        try await reopened.updatePersonal(items[1]) { $0.collection = "人工修改" }
+        let reverse = try await reopened.resumeRename(run.id,undo:true)
+        XCTAssertEqual(reverse.skipped,1)
+        let rows = try await reopened.entries()
+        XCTAssertEqual(rows.first { $0.item == items[0] }?.personal.notes,"后来补充")
+        XCTAssertEqual(rows.first { $0.item == items[1] }?.personal.collection,"人工修改")
+        let restored = try await reopened.organizationBook()
+        XCTAssertEqual(restored.entries,book.entries)
+        let tags = try await reopened.previewRename(.tag,from:"旅拍",to:"拍摄")
+        try await reopened.updatePersonal(items[0]) { $0.tags = "旅拍, 新标签" }
+        do { _ = try await reopened.applyRename(tags); XCTFail("应拦截失效预览") } catch is Problem {}
+        let current = try await reopened.previewRename(.tag,from:"旅拍",to:"拍摄")
+        let changed = try await reopened.applyRename(current)
+        XCTAssertEqual(changed.changed,4)
+        let tagged = try await reopened.entries()
+        XCTAssertEqual(tagged.first { $0.item == items[0] }?.personal.tags,"拍摄, 新标签")
+        XCTAssertEqual(tagged.first { $0.item == items[1] }?.personal.tags,"优先, 拍摄/照片")
+        do { _ = try await reopened.previewRename(.tag,from:"拍摄",to:"优先"); XCTFail("不可合并到现有标签") } catch is Problem {}
+    }
 }
