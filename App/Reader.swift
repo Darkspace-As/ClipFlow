@@ -45,14 +45,14 @@ struct Preview:View {
                 saving = true
                 store.perform {
                     defer { saving = false }
-                    try await store.library.save(clip)
+                    let committed = try await store.library.save(clip)
                     try await store.refresh()
                     dismiss()
                     store.tab = upload ? 2 : 1
-                    if upload { cloud.enqueue(clip,store:store) }
+                    if upload { cloud.enqueue(committed,store:store) }
                 }
             } label: { Label("保存到本机",systemImage:"tray.and.arrow.down.fill").frame(maxWidth:.infinity) }
-            .modifier(SaveButtonStyle()).controlSize(.large).padding()
+            .modifier(SaveButtonStyle()).controlSize(.large).padding().accessibilityIdentifier("capture.save")
             .disabled(saving || store.current != nil || clip.title.isEmpty)
         }
     }
@@ -78,6 +78,7 @@ struct Reader:View {
         List {
             Section {
                 Text(clip.title).font(.system(.largeTitle,design:.serif,weight:.bold)).textSelection(.enabled)
+                    .accessibilityIdentifier("reader.title")
                 Text([clip.author,clip.publishedText,clip.platform].compactMap{$0}.joined(separator:" · ")).foregroundStyle(.secondary)
                 if let s = clip.selection, !s.isEmpty { Text("选中文字\n"+s).font(.callout).textSelection(.enabled) }
                 if let s = clip.sharedText { Text(s).foregroundStyle(.secondary) }
@@ -97,6 +98,17 @@ struct Reader:View {
                 Text(clip.provenance+" · "+clip.adapter)
                 LabeledContent("采集",value:clip.captured.formatted())
                 LabeledContent("正文",value:clip.bodyResult.rawValue)
+                let versions = store.clips.filter { $0.item == clip.item }
+                if versions.count > 1 {
+                    Picker("保存版本",selection:Binding(get:{ clip.id },set:{ id in
+                        if let item = versions.first(where:{ $0.id == id }) { clip = item }
+                    })) {
+                        ForEach(versions) { snapshot in
+                            Text(snapshot.captured.formatted(date:.numeric,time:.standard) + " · " + snapshot.bodyResult.rawValue)
+                                .tag(snapshot.id)
+                        }
+                    }
+                }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
             }
             Section("个人资料") {

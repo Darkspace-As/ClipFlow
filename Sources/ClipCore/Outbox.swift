@@ -14,6 +14,7 @@ public struct Job:Codable, Identifiable {
     public var snapshot:UUID
     public var title:String
     public var parent:String
+    var grant:UUID?
     public var state = CloudState.queued
     public var message:String?
     public var created = Date()
@@ -47,8 +48,10 @@ public actor Outbox {
     }
 
     /// Freeze the exported bytes once. Each job has its own never-reused remote directory.
-    @discardableResult public func enqueue(_ clip:Clip, archive:URL, parent:String) throws -> Job {
-        let job = Job(snapshot:clip.id,title:clip.title,parent:parent)
+    @discardableResult public func enqueue(_ clip:Clip, archive:URL, parent:String, expectedGrant:UUID? = nil) async throws -> Job {
+        let grant = try await storage.grantID()
+        guard expectedGrant == nil || grant == expectedGrant else { throw changedGrant }
+        let job = Job(snapshot:clip.id,title:clip.title,parent:parent,grant:grant)
         let temp = root.at("." + job.id.uuidString)
         try temp.mkdir()
         defer { try? fm.removeItem(at:temp) }
@@ -63,6 +66,7 @@ public actor Outbox {
         return job
     }
     private let conflict = Problem("云端存在冲突或未完成的文件。请检查目录后重试，或另建归档。")
+    private let changedGrant = Problem("此任务来自上一次授权。请确认当前目录，并从资料库重新排队。")
     private func find(_ name:String, in list:[Remote]) throws -> Remote? {
         let matches = list.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
         guard matches.count <= 1 else { throw conflict }
@@ -80,8 +84,13 @@ public actor Outbox {
         guard active == nil else { throw Problem("正在执行其他网盘任务。") }
         active = id
         defer { active = nil }
-        let local = path(id)
-        var job = try local.at("job.json").read(Job.self)
+        let job = try path(id).at("job.json").read(Job.self)
+        guard try await storage.grantID() == job.grant else { throw changedGrant }
+        try await OAuth115.$requiredGrant.withValue(job.grant) { try await transfer(job) }
+    }
+    private func transfer(_ original:Job) async throws {
+        var job = original
+        let local = path(job.id)
         guard ![.sent,.verified].contains(job.state) else { return }
         do {
             let marker = try local.at(seal).read(Seal.self)
@@ -118,7 +127,13 @@ public actor Outbox {
     }
 
     /// Also works on a fresh device using only the selected remote directory.
-    public func recover(folder:String,into library:Library,expected:UUID? = nil) async throws -> Clip {
+    public func recover(folder:String,into library:Library) async throws -> Clip {
+        let grant = try await storage.grantID()
+        return try await OAuth115.$requiredGrant.withValue(grant) {
+            try await restore(folder:folder,into:library,expected:nil)
+        }
+    }
+    private func restore(folder:String,into library:Library,expected:Seal?) async throws -> Clip {
         let files = try await storage.list(folder)
         guard let mark = try find(seal,in:files), mark.size <= 8192, let bundle = try find(zip,in:files),
               bundle.size <= 900 << 20 else { throw Problem("云端缺少完成标记或归档，暂时无法取回。") }
@@ -128,7 +143,8 @@ public actor Outbox {
         try await storage.download(mark,to:temp.at(seal))
         let info = try temp.at(seal).read(Seal.self)
         guard info.version == 1, info.package.path == zip, info.package.size == bundle.size,
-              expected == nil || info.snapshot == expected else { throw BundleIO.invalid }
+              expected == nil || (info.snapshot == expected?.snapshot && info.package == expected?.package)
+        else { throw BundleIO.invalid }
         try await storage.download(bundle,to:temp.at(zip))
         guard try Record(zip,in:temp) == info.package else { throw BundleIO.invalid }
         let fresh = Library(inbox:Inbox(root:temp.at("Fresh")))
@@ -139,12 +155,23 @@ public actor Outbox {
         return try await library.restore(fresh.saved(clip.id))
     }
     public func verify(_ id:UUID,into library:Library) async throws -> Clip {
+        guard active == nil else { throw Problem("正在执行其他网盘任务。") }
+        active = id
+        defer { active = nil }
         var job = try path(id).at("job.json").read(Job.self)
         guard [.sent,.verified].contains(job.state) else { throw conflict }
-        let remote = try await folder(job,create:false)
-        let clip = try await recover(folder:remote,into:library,expected:job.snapshot)
+        guard try await storage.grantID() == job.grant else { throw changedGrant }
+        let marker = try path(id).at(seal).read(Seal.self)
+        guard marker.snapshot == job.snapshot else { throw BundleIO.invalid }
+        let clip = try await OAuth115.$requiredGrant.withValue(job.grant) {
+            let remote = try await folder(job,create:false)
+            return try await restore(folder:remote,into:library,expected:marker)
+        }
         job.state = .verified
+        job.transfers.removeAll()
         try record(job)
+        // Only the frozen upload copy is disposable once a verified local import exists.
+        try? fm.removeItem(at:path(id).at(zip))
         return clip
     }
 }

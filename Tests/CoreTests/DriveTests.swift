@@ -57,6 +57,8 @@ private actor ScriptedHTTP:Transport {
 private final class FakeStorage:Storage {
     let root:URL
     var uploads:[String] = []
+    var grant = UUID()
+    func grantID() async throws -> UUID? { grant }
     var interrupt = true
     init(_ root:URL) { self.root = root }
     func list(_ parent:String) async throws -> [Remote] {
@@ -97,7 +99,10 @@ final class DriveTests:XCTestCase {
         let count = await http.requests.count
         XCTAssertEqual(count,1)
         XCTAssertEqual(vault.value?.refresh,"rotated")
+        let originalGrant = try await auth.grantID()
         let newActor = OAuth115(appID:"test",vault:vault,http:http)
+        let restoredGrant = try await newActor.grantID()
+        XCTAssertEqual(originalGrant,restoredGrant)
         let token = try await newActor.access(rejecting:"fixture")
         XCTAssertEqual(token,"second")
     }
@@ -175,11 +180,26 @@ final class DriveTests:XCTestCase {
         XCTAssertEqual(c.id,clip.id)
         let list = try await second.jobs()
         XCTAssertEqual(list.first?.state,.verified)
+        XCTAssertFalse(fm.fileExists(atPath:root.at("Outbox").at(job.id.uuidString).at("ClipFlow.zip").path))
+        _ = try await second.verify(job.id,into:fresh)
         let conflict = try await second.enqueue(clip,archive:zip,parent:"0")
         let dir = root.at("remote/0").at(conflict.remoteName)
         try dir.mkdir()
         try Data("unrelated".utf8).write(to:dir.at("ClipFlow.zip"))
         do { try await second.run(conflict.id); XCTFail() } catch {}
         XCTAssertEqual(storage.uploads.count,2)
+    }
+    func testNewGrantCannotResumePreviousUpload() async throws {
+        let storage = FakeStorage(root.at("remote"))
+        let outbox = Outbox(root:root,storage:storage)
+        let clip = Clip(), archive = root.at("snapshot"), zip = root.at("pending.zip")
+        try BundleIO.write(clip,files:root,to:archive)
+        try BundleIO.zip(archive,to:zip)
+        let job = try await outbox.enqueue(clip,archive:zip,parent:"0")
+        storage.grant = UUID()
+        do { try await outbox.run(job.id); XCTFail("must not transfer after reauthorization") }
+        catch let problem as Problem { XCTAssertTrue(problem.message.contains("上一次授权")) }
+        XCTAssertTrue(storage.uploads.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath:storage.root.path))
     }
 }

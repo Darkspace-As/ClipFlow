@@ -46,6 +46,8 @@ struct Pair: Codable {
     var expires: Date
     var refreshDeadline: Date
     var attempted: Date?
+    // Local authorization identity survives refresh, but a new scan creates a new grant.
+    var grant:UUID? = UUID()
 }
 protocol TokenVault {
     func read() throws -> Pair?
@@ -147,7 +149,20 @@ public actor OAuth115 {
         self.vault = vault
         self.http = http
     }
-    public func connected() throws -> Bool { try vault.read().map { $0.refreshDeadline > Date() } ?? false }
+    @TaskLocal static var requiredGrant:UUID?
+    public func grantID() throws -> UUID {
+        guard let pair = try vault.read(), pair.refreshDeadline > Date(), let id = pair.grant else { throw signIn }
+        return id
+    }
+    public func connected() throws -> Bool {
+        try vault.read().map { $0.refreshDeadline > Date() && $0.grant != nil } ?? false
+    }
+    private func checkGrant() throws {
+        try Task.checkCancellation()
+        if let required = Self.requiredGrant, try grantID() != required {
+            throw Problem("授权已更换。为避免传到其他账号，请确认目录并从资料库重新排队。")
+        }
+    }
     public func forget() throws {
         challenge = nil
         generation = UUID()
@@ -222,6 +237,7 @@ public actor OAuth115 {
                 guard self.generation == epoch else { throw CancellationError() }
                 var pair = try Self.parse(json.payload,deadline:previous.refreshDeadline)
                 pair.attempted = previous.attempted
+                pair.grant = previous.grant
                 try self.vault.store(pair)
                 return pair
             } catch let error as Rejected where [40140116,40140119,40140120,40140137].contains(error.code) {
@@ -234,10 +250,14 @@ public actor OAuth115 {
     }
     func api(_ route:String, _ fields:[String:String], get:Bool = false) async throws -> JSON {
         let url = "https://proapi.115.com/open/" + route
+        try checkGrant()
         let bearer = try await access()
+        try checkGrant()
         do { return try await form(http,url,fields,get:get,token:bearer) }
         catch let error as Rejected where [40140125,40140126].contains(error.code) {
+            try checkGrant()
             let replacement = try await access(rejecting:bearer)
+            try checkGrant()
             return try await form(http,url,fields,get:get,token:replacement)
         }
     }

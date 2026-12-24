@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -37,4 +37,11 @@ jobs:
           xcrun simctl launch "$device" org.example.clipflow
           sleep 6
           xcrun simctl terminate "$device" org.example.clipflow
-          xcrun simctl shutdown "$device"
+      - name: Verify capture, preview, save and reopen from the UI
+        timeout-minutes: 12
+        run: |
+          set -eo pipefail
+          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | tee "$RUNNER_TEMP/uitest.log" | tail -100
+      - name: Stop simulator
+        if: always() && env.DEVICE != ''
+        run: xcrun simctl shutdown "$DEVICE"

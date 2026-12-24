@@ -73,12 +73,48 @@ final class SourceTests:XCTestCase {
         try await store.save(second)
         let all = try await store.entries()
         XCTAssertEqual(all.count,2)
+        XCTAssertEqual(Clip.preferred(all)?.id,first.id)
         XCTAssertTrue(all.contains { $0.markdown.contains("原件") && $0.bodyResult == .saved })
         var a = Clip(), b = Clip()
         a.title = "同名"; b.title = a.title
         a.platform = "酷安"; b.platform = "小黑盒"
         a.sourceID = "12"; b.sourceID = "12"
         XCTAssertNotEqual(a.identity,b.identity)
+    }
+
+    func testOverlappingPreviewsAndVersionDeletion() async throws {
+        let inbox = Inbox(root:base)
+        let store = Library(inbox:inbox,web:Offline())
+        let link = "https://example.org/post?required=1"
+        func preview() async throws -> Clip {
+            let r = try inbox.start()
+            r.input.link = link
+            r.input.html = "<article>内容</article>"
+            try r.commit()
+            return try await store.prepare(r.input)
+        }
+        var first = try await preview()
+        var next = try await preview()
+        try await store.save(first)
+        first.personal.notes = "预览之后补写"
+        first.personal.highlights = "重点"
+        first.personal.tags = "标签 A"
+        try await store.annotate(first)
+        next.personal.collection = "阅读"
+        let result = try await store.save(next)
+        XCTAssertEqual(result.item,first.item)
+        XCTAssertEqual(result.personal.notes,first.personal.notes)
+        XCTAssertEqual(result.personal.highlights,"重点")
+        XCTAssertEqual(result.personal.tags,"标签 A")
+        XCTAssertEqual(result.personal.collection,"阅读")
+        try await store.deleteSnapshot(first.id)
+        let remaining = try await store.entries()
+        XCTAssertEqual(remaining.map(\.id),[next.id])
+        XCTAssertEqual(remaining.first?.personal.notes,"预览之后补写")
+        try await store.deleteSnapshot(next.id)
+        let empty = try await store.entries()
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:base.at("Personal").path).isEmpty)
     }
 
     func testUnavailablePages() async throws {

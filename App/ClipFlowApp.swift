@@ -35,7 +35,11 @@ struct SaveToInboxIntent: AppIntent {
     @Published var alert: String?
     @Published var tab = 0
     @Published var exportURL: URL?
-    @Published var options = Options()
+    @Published var options = Options() {
+        didSet {
+            if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data,forKey:"capture.options") }
+        }
+    }
     let localOnly: Bool
     init() {
         if let shared = try? Inbox.shared() {
@@ -45,6 +49,8 @@ struct SaveToInboxIntent: AppIntent {
             library = Library(inbox:Inbox(root:URL.applicationSupportDirectory.appending(path:"ClipFlow")))
             localOnly = true
         }
+        if let data = UserDefaults.standard.data(forKey:"capture.options"),
+           let options = try? JSONDecoder().decode(Options.self,from:data) { self.options = options }
     }
     func perform(_ work: @escaping @MainActor () async throws -> Void) {
         Task { do { try await work() } catch { alert = error.localizedDescription } }
@@ -158,6 +164,7 @@ struct Home: View {
 struct CaptureList:View {
     @EnvironmentObject var store:Store
     @State private var text = ""
+    @FocusState private var typing:Bool
     @State private var importing = false
     @State private var screenshots = false
     var body: some View {
@@ -165,12 +172,13 @@ struct CaptureList:View {
             if store.localOnly { Text("仅主应用可用。请为两个目标配置相同的 App Group 后使用分享。").foregroundStyle(.orange) }
             Section {
                 TextField("粘贴链接、分享文本或笔记",text:$text,axis:.vertical).lineLimit(2...6)
+                    .focused($typing).accessibilityIdentifier("capture.input")
                 HStack {
                     PasteButton(payloadType:String.self) { values in text = values.joined(separator:"\n") }
                     Spacer()
                     Button("加入收件箱",systemImage:"plus.circle.fill") {
-                        do { try store.add(text); text = "" } catch { store.alert = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
+                        do { try store.add(text); text = ""; typing = false } catch { store.alert = error.localizedDescription }
+                    }.buttonStyle(.borderedProminent).disabled(text.isEmpty).accessibilityIdentifier("capture.add")
                 }
                 Menu {
                     Button("文件、图片或本地视频") { screenshots = false; importing = true }
@@ -186,6 +194,7 @@ struct CaptureList:View {
                 ForEach(store.queue) { input in
                     if let clip = store.previews[input.id] {
                         NavigationLink { Preview(input:input,initial:clip) } label: { ClipRow(clip:clip) }
+                            .accessibilityIdentifier("capture.preview")
                             .swipeActions { Button("丢弃", role:.destructive) {
                                 store.perform { try await store.library.discard(input.id); try await store.refresh() }
                             } }
@@ -225,13 +234,25 @@ struct Shelf:View {
     private var matches:[Clip] {
         store.clips.filter { c in
             (source.isEmpty || source == c.platform) && (folder.isEmpty || folder == c.personal.collection) &&
-            (category.isEmpty || category == c.category) && (tag.isEmpty || c.personal.tags.contains(tag)) && c.matches(query)
+            (category.isEmpty || category == c.category) &&
+            (tag.isEmpty || c.personal.tags.components(separatedBy:CharacterSet(charactersIn:",， ")).contains(tag)) &&
+            c.matches(query)
         }
     }
     var body:some View {
+        let groups = Dictionary(grouping:matches,by:\.item)
+        let preferred = groups.values.compactMap { Clip.preferred($0) }.sorted { $0.captured > $1.captured }
         List {
-            ForEach(matches) { clip in
-                NavigationLink { Reader(initial:clip) } label: { ClipRow(clip:clip) }
+            ForEach(preferred) { clip in
+                NavigationLink { Reader(initial:clip) } label: {
+                    VStack(alignment:.leading) {
+                        ClipRow(clip:clip)
+                        if let versions = groups[clip.item], versions.count > 1 {
+                            Text("\(versions.count) 个匹配版本 · 优先显示可读版本")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }.accessibilityIdentifier("shelf.open")
             }
         }
         .overlay { if matches.isEmpty { ContentUnavailableView("没有匹配的资料",systemImage:"books.vertical") } }
@@ -279,7 +300,7 @@ struct Preferences:View {
     @EnvironmentObject var store:Store
     var body:some View {
         Form {
-            Section("本次打开期间的采集设置") {
+            Section("采集设置") {
                 Toggle("保存页面图片",isOn:$store.options.pictures)
                 Picker("评论",selection:$store.options.mode) {
                     ForEach(CommentMode.allCases,id:\.self) { Text($0.rawValue).tag($0) }

@@ -128,6 +128,21 @@ public struct Clip: Codable, Identifiable {
         return item.uuidString
     }
     public var pictures: [Asset] { assets.filter { $0.role.picture } }
+
+    /// A failed recapture remains accessible without displacing a readable snapshot.
+    public static func preferred(_ versions:[Clip]) -> Clip? {
+        func rank(_ c:Clip) -> Int {
+            if c.bodyResult == .saved {
+                return c.assets.contains(where:{ $0.result == .failed || $0.result == .skipped }) ? 3 : 4
+            }
+            if !c.markdown.isEmpty || c.assets.contains(where:{ $0.result == .saved }) { return 2 }
+            return c.bodyResult == .failed ? 0 : 1
+        }
+        return versions.max {
+            let a = rank($0), b = rank($1)
+            return a == b ? $0.captured < $1.captured : a < b
+        }
+    }
     public var category: String {
         if assets.contains(where: { $0.role == .video }) { return "视频" }
         if !pictures.isEmpty && markdown.isEmpty { return "图集" }

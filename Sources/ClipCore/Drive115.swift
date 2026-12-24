@@ -28,6 +28,7 @@ struct Transfer: Codable {
     var bytes = 0
 }
 protocol Storage {
+    func grantID() async throws -> UUID?
     func list(_ parent:String) async throws -> [Remote]
     func create(_ name:String,in parent:String) async throws -> String
     func upload(_ file:URL,to parent:String,from state:Transfer,checkpoint:(Transfer) throws -> Void) async throws
@@ -37,6 +38,7 @@ protocol Storage {
 public struct Drive115: Storage {
     let auth:OAuth115
     public init(auth:OAuth115) { self.auth = auth }
+    func grantID() async throws -> UUID? { try await auth.grantID() }
 
     public func list(_ parent:String) async throws -> [Remote] {
         var results:[Remote] = [], ids = Set<String>()

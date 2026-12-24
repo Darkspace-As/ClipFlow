@@ -57,7 +57,7 @@ public struct PublicWeb: WebClient {
     }
 }
 
-public struct Options {
+public struct Options: Codable {
     public var pictures = true
     public var mode: CommentMode = .none
     public var limit = 50
@@ -241,16 +241,28 @@ public actor Library {
         default: return false
         }
     }
-    public func save(_ clip:Clip) throws {
-        guard !working.contains(clip.id) else { throw Problem("请等预览更新完成。") }
+    @discardableResult public func save(_ edited:Clip) throws -> Clip {
+        guard !working.contains(edited.id) else { throw Problem("请等预览更新完成。") }
+        var clip = edited
+        // Another preview for this URL may have been committed while this one was open.
+        if let base = try preview(clip.id), let prior = try entries().first(where:{ $0.identity == clip.identity }) {
+            clip.item = prior.item
+            clip.personal = prior.personal
+            if edited.personal.tags != base.personal.tags { clip.personal.tags = edited.personal.tags }
+            if edited.personal.collection != base.personal.collection { clip.personal.collection = edited.personal.collection }
+        }
         let temp = root.at("." + UUID().uuidString)
         defer { try? fm.removeItem(at:temp) }
         if !fm.fileExists(atPath:saved(clip.id).path) {
             try BundleIO.write(clip,files:draft(clip.id),to:temp)
             try fm.moveItem(at:temp,to:saved(clip.id))
-        } else { _ = try BundleIO.check(saved(clip.id)) }
+        } else {
+            clip = try BundleIO.check(saved(clip.id))
+            if fm.fileExists(atPath:personal(clip.item).path) { clip.personal = try personal(clip.item).read(Personal.self) }
+        }
         try annotate(clip)
         try discard(clip.id)
+        return clip
     }
 
     public func export(_ clip:Clip, zipped:Bool) throws -> URL {

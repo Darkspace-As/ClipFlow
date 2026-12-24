@@ -67,9 +67,10 @@ import ClipCore
         guard connected else { store.alert = "请先在设置中连接 115 并选择归档目录。"; return }
         let target = directory
         store.perform {
+            let grant = try await self.auth.grantID()
             let url = try await store.library.export(clip,zipped:true)
             defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
-            let job = try await self.box.enqueue(clip,archive:url,parent:target)
+            let job = try await self.box.enqueue(clip,archive:url,parent:target,expectedGrant:grant)
             await self.refresh()
             if self.running == nil { self.start(job,store:store) }
             else { store.alert = "已加入 115 队列，可在任务页继续。" }
