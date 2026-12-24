@@ -50,6 +50,12 @@ var ExtensionPreprocessingJS = {
         "data-likes","data-replies","data-src","data-original","data-lazy-src","data-testid","data-e2e","data-ad-preview",
         "data-published-at","data-root-comment-id","data-parent-reply-id","data-target-reply-id","data-aweme-id","data-note-id","data-feed-id","data-link-id","data-reply-id","data-reply-to","data-target-comment-id","data-root-reply-id","itemid"])
       root.querySelectorAll("*").forEach(n => {
+        // Stripping a handler must never turn a script-dependent control
+        // into a trusted next-page link in the native comment collector.
+        if (n.matches("a[onclick]")) n.setAttribute("aria-disabled","true")
+        if (n.matches("a[title]:not([aria-label])") && /^(下一页|下一页评论|更多评论|加载更多评论|下一页回复)$/.test(n.title)) {
+          n.setAttribute("aria-label",n.title)
+        }
         for (const a of Array.from(n.attributes)) {
           if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
             n.removeAttribute(a.name)

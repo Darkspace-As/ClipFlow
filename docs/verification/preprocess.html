@@ -18,6 +18,9 @@
 <div class="link-section-user"><span class="link-data__time" title="2026-12-20 16:05">12-20</span></div>
 <div data-root-comment-id="20" data-parent-reply-id="12" data-target-comment-id="21" data-target-reply-id="18"></div>
 <div data-comment-id="42" data-parent-id="41" onclick="void 0">回复</div>
+<div data-feed-id="123"><a title="下一页" onclick="void 0" href="?page=2">→</a></div>
+<div data-link-id="456"><div class="hb-article">上半
+下半</div></div>
 </article>
 <script>
 const range = document.createRange()
@@ -31,6 +34,11 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     result.html.includes("第一段<br>第二段 &lt;strong&gt;"),
     result.html.includes("https://example.org/test.png"),
     result.html.includes('data-parent-id="41"'),
+    result.html.includes('data-feed-id="123"'),
+    result.html.includes('aria-label="下一页"'),
+    result.html.includes('aria-disabled="true"'),
+    result.html.includes('data-link-id="456"'),
+    result.html.includes("上半<br>下半"),
     result.html.includes('data-note-id="abc"'),
     result.html.includes('data-root-comment-id="20"'),
     result.html.includes('data-parent-reply-id="12"'),
