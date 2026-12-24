@@ -1,12 +1,21 @@
-# 开发交接 · 2026-12-24
+# 开发交接 · 2026-12-25
 
 仓库 [Darkspace-As/ClipFlow](https://github.com/Darkspace-As/ClipFlow)。工作分支 [codex/clipflow-ios-foundation](https://github.com/Darkspace-As/ClipFlow/tree/codex/clipflow-ios-foundation)。起点 2c34f49aca0a3f6803dfa36378f74edc3b13a3d6。未合入 main，未申请外部审核。接手先 fetch 并检查状态、远端历史及[验收记录](ACCEPTANCE.md)，以实际最新分支为准。
 
-## 已通过的基线
+## 第二阶段 · dom/2.2
+
+应用代码 [be5148c](https://github.com/Darkspace-As/ClipFlow/commit/be5148c) 接续 [59fb729](https://github.com/Darkspace-As/ClipFlow/commit/59fb729)。支持小黑盒图文和长文、酷安长图文、可见回复逐页合并、同帖公开评论链接的有限翻页与续采，以及地址轮换后的图片补采。Linux 开启实际联网 40 项通过。小红书展示图 9/9 通过轮换重取。3 条酷安公开页面实存 42 个图片文件，均没有返回评论正文。小红书的公开分享页取得部分原评论和回复，没有可用的公开评论翻页链接。
+
+- [Xcode 26.6 构建与模拟器测试](https://github.com/Darkspace-As/ClipFlow/actions/runs/51618858453/job/159549359004)通过主应用、分享扩展和文本收件保存重开。此前两轮模拟器查询或启动超时，详见验收记录。设备分享、Vision 识别及 115 正式授权需单独验收。
+- 检查 [dom/2.2 样本和限制](CAPABILITIES.md) 与[原生及跨进程验收](ACCEPTANCE.md)，分别查看真实内容、来源显示总数、合成测试和未验证的接口。
+- 重测 `CLIPFLOW_REPAIR=rotated` 需要真实可访问的小红书移动分享页，默认等待 75 秒。旧地址不可用是在客户端模拟，轮换后的地址由公开页面提供。失败时检查数量和新链接实际下载结果，不记录签名参数。
+- 翻页只跟随明确的同帖公开 HTML 链接。网站仅提供内部游标、引导打开 App 或要求扫码时，请保留输入。下一批样本应覆盖有稳定评论编号的酷安公开动态、含展开回复的小红书页面、真实分页与登录或访问过期。仅合成输入通过的行为仍待实际页面验证。
+
+## 前一轮基线
 
 应用代码 [9fbe3df](https://github.com/Darkspace-As/ClipFlow/commit/9fbe3df) 增加了小红书公开笔记和回复、酷安图片保存、小黑盒已加载页面提取，以及持久化补采任务。Linux Swift 6.1.2 开启真实网络后 32 项通过。实测小红书 9 张展示图、头像、12 条评论含 8 条回复，酷安配图和头像已保存，两项补采均跨进程恢复。小黑盒的匿名静态链接仍需用户打开并确认页面。[样本表](CAPABILITIES.md)逐项列出缺失。
 
-[9fbe3df 原生检查](https://github.com/Darkspace-As/ClipFlow/actions/runs/51608637489) 通过 Xcode 26.6 主应用、扩展、macOS 核心测试和 iPhone 17 Pro 模拟器的文本保存重开测试。Mac 上使用应用的 WebKit 路径实取一篇小黑盒文章 3,415 字符，另两篇未取得。请优先复核同一分享页在 iPhone 和 iPad 上的作者、时间及评论，后续补图片有效性和不同文章布局。
+[9fbe3df 原生检查](https://github.com/Darkspace-As/ClipFlow/actions/runs/51608637489) 通过 Xcode 26.6 主应用、扩展、macOS 核心测试和 iPhone 17 Pro 模拟器的文本保存重开测试。Mac 上使用应用的 WebKit 路径实取一篇小黑盒文章 3,415 字符，另两篇未取得。该次未下载图片，后续已按同组样本扩大验证。
 
 此前 [696c3ed 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试及 iPhone 17 Pro 模拟器的文本保存重开 UI 测试。已核对完整构建日志，分享控制器之前的两条并发警告均已消失。详情见[验收记录](ACCEPTANCE.md)。
 

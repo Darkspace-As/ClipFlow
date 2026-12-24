@@ -1,4 +1,18 @@
-# 验收记录 · 2026-12-24
+# 验收记录 · 2026-12-24 至 25 日
+
+## 小黑盒图文、评论翻页和失效地址 · dom/2.2
+
+[be5148c 原生构建与 UI 测试](https://github.com/Darkspace-As/ClipFlow/actions/runs/51618858453/job/159549359004)于 12 月 25 日通过。Xcode 26.6 编译主应用、分享扩展及 UI 测试，核对两个目标中的 Preprocess.js。macOS 常规 Swift 测试 42 项中 39 通过、3 项按配置跳过、0 失败。跳过的是 W3C 外网、可选页面结构检查和另设任务运行的小黑盒联网测试。iPhone 17 Pro 模拟器安装和启动成功，testSaveAndReopen 通过 1 项、0 失败，覆盖纯文本录入、预览、保存和重开。未发现分享扩展并发警告。仍有 App Intents 元数据提取跳过和签名测试库的构建提示。未验证真机系统分享和新网页按钮的端到端操作。
+
+[be5148c](https://github.com/Darkspace-As/ClipFlow/commit/be5148c) 在 Windows 工作区的 WSL 中使用 Swift 6.1.2。设置 CLIPFLOW_LIVE=1 后共 40 项通过，0 失败，包含 W3C 真实网络文章。SwiftPM 仍有 ZIPFoundation 未声明资源的提示。另行通过 Swift 6 严格并发类型检查、[80 个临时附件交接](verification/share-transfer.sh)和 Windows Chrome 的[本地预处理样本](verification/preprocess.html)。另用 [restart.sh](verification/restart.sh) 在 6 个独立进程中完成真实 W3C 文章收件、预览、保存、导出、恢复和重开，恢复 17,746 字符、1/2 张图及笔记。本机没有 Xcode。
+
+- [8 个新增核心测试](../Tests/CoreTests/CommentPageTests.swift)包括两种小黑盒版式、时间与编辑信息边界、酷安热评与多层回复、酷安长图文、翻页预算和中断、错帖与跨站链接拒绝、合并可见页面后重启、小红书连续两次续采、过期地址对应及更换顺序。使用合成页面与替换传输，不能视为取得实际授权。
+- 真实 HTTP 取回小红书 9 张展示图和头像、12 条评论含 8 条回复，酷安一条动态和两篇长图文共取得 37 张正文图、2 张封面与 3 个头像。另测酷安扫码页与小黑盒静态空页。6 份 ZIP 均在新资料区恢复，核对已取得内容。扫码页和空页只验来源。[样本](CAPABILITIES.md)列出未取得项目。
+- 先前固定的三个小黑盒地址中只有一篇能通过 WebKit 取得正文。扩展样本前先用旧代码对照。[页面结构检查](https://github.com/Darkspace-As/ClipFlow/actions/runs/51615983596/job/159539681653)确认 5 个不同编号中 1 篇长文已识别、2 篇图文显示正文但未识别、2 篇返回空状态。后续使用同一批地址对照。可选的 `[inspect-pages]` 任务用于检查页面结构，不记录正文或账号值。
+- [最早的结构诊断构建](https://github.com/Darkspace-As/ClipFlow/actions/runs/51615983596/job/159539682059)在 d2902a7 构建和 macOS 测试通过，模拟器 UI 测试在第一次查询 capture.input 时超时失败。该次未完成录入和保存。[59fb729 的模拟器 UI 测试](https://github.com/Darkspace-As/ClipFlow/actions/runs/51617295564/job/159544107107)也在请求应用启动状态时超时。两次失败保留，未更改断言或关闭并发检查，后续 be5148c 完整通过。
+- [第一次实页复测](https://github.com/Darkspace-As/ClipFlow/actions/runs/51617295564/job/159544106787)使用 59fb729，3/5 取得正文、作者和主页。2 篇有发布时间原文，另 1 篇需区分编辑时间。实存 5 张正文图、1 张封面、3 个站点图标和 3 个头像。验证导出后在空资料区核对清单、图片文件头与正文。此次运行没有对后两篇空页补写内容。
+- [be5148c 首次在线复测](https://github.com/Darkspace-As/ClipFlow/actions/runs/51618858453/job/159549359390)取得 1/5，另两篇先前可读的帖子本次没有拿到快照。成功的图文在恢复后比对了作者、编辑时间原文、主页、3 个图片文件、评论正文和父关系，含 1 条回复。故不能把上一次的 3/5 作为稳定成功率。
+- 补采验证用 [RepairPage.swift](verification/RepairPage.swift) 和 [pages.sh](verification/pages.sh)。图片、评论、轮换链接三种情形分别用三个独立进程接收、补采和恢复。轮换测试在客户端模拟旧地址不可用，所有新 URL 来自第二次真实请求。首次不间隔请求时没有通过全部图片轮换的断言，改为间隔 75 秒后核对旧地址、新地址、实际文件、原版本和 ZIP。两次间隔复测均取得全部 9 个新地址并下载成功，恢复后原快照未变。页面图标仍未保存。本测试不证明地址的有效期是 75 秒。
 
 ## 国内正文、回复与补采 · dom/2.1
 
