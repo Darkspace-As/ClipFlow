@@ -1,6 +1,6 @@
 # 工程与数据流
 
-`ClipFlow.xcodeproj` 直接引用根目录 Swift Package。两个原生目标共享配置和 App Group entitlement。主应用使用 SwiftUI、Vision、AVKit、AppIntents 和 Keychain。分享扩展只链接 Intake，减少驻留时间。没有应用后端或 WebView。
+`ClipFlow.xcodeproj` 直接引用根目录 Swift Package。两个原生目标共享配置和 App Group entitlement。主应用使用 SwiftUI、Vision、AVKit、AppIntents 和 Keychain。分享扩展只链接 Intake，减少驻留时间。不依赖后端。只有用户主动打开支持的来源时，才用临时 WKWebView 读取加载后的网页。
 
 ## 边界
 
@@ -11,6 +11,8 @@
 |Sources/ClipCore/Library.swift|单写入 actor、解析队列、预览、附件、快照、个人资料与恢复|
 |Sources/ClipCore/Sources.swift、StructuredPost.swift|SwiftSoup 解析、来源 ID、结构化数据、Markdown 与评论范围|
 |Sources/ClipCore/Domestic.swift、DouyinShare.swift、PageComments.swift|国内页面路由、当前帖子范围、移动分享页数据和评论树|
+|Sources/ClipCore/RedNote.swift、RenderedPage.swift|小红书公开移动页数据、隔离的 WebKit 阅读及用户确认提取|
+|Sources/ClipCore/Recovery.swift|冻结原快照、失败图片重试、评论补采和快照合并|
 |Sources/ClipCore/Archive.swift|版本化目录、SHA-256、ZIP、导入边界|
 |Sources/ClipCore/OAuth115.swift、Drive115.swift、Outbox.swift|授权、传输和可重试的云端归档，协议可替换|
 |App|主线程状态、iPhone 标签栏、iPad 侧栏、预览和阅读、云端目录与操作|
@@ -34,11 +36,18 @@
 4. 抖音的移动页只按允许的作品路由和 ID 读取严格 JSON。绝对时间戳转换成 ISO 8601。国内页面带完整年月日、时分且没有时区的本地时间按 UTC+8 解释。原文只有相对时间、月日或年月日时保留文本。编辑时间单列。分享附文只在单链接且缺正文时提供标题或明确署名，来源标成分享附文。
 5. 用户补充 HTML 会新建收件记录，在收件箱暂存最多 5 MiB 的 UTF-8 页面和原链接。如果页面给出可识别的国内平台规范链接或 og:url，会核对来源和已知内容 ID。无编号页面靠用户确认关联。补充入口提取后保留归档结果，独立文件导入则另存原文件。两种输入都不执行页面脚本，按设置请求公开图片。
 
+## 补采与页面边界
+
+- 公开页面请求始终独立于临时浏览器。小红书只读取已匹配笔记的正文、图片、作者、时间和按模式允许的评论字段。非正常状态、不同笔记或没有稳定标识的评论跳过。实际图集只保存静态图。酷安配图和头像、小红书展示图的已知来源与对应 CDN 匹配时升级 HTTPS。图片请求带页面的 HTTPS 站点来源，不发送完整路径、查询参数或 Cookie。跨主机跳转移除该来源头。
+- 用户在预览或阅读页打开原网页后，应用仅允许选定平台的 HTTPS 主页面导航。WebKit 使用[临时网站数据存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())，要求用户操作才能播放媒体，并通过[资源规则](https://webkit.org/blog/3476/content-blockers-first-look/)阻止媒体。点击提取时在[隔离的客户端脚本环境](https://developer.apple.com/documentation/webkit/wkcontentworld/defaultclient)执行同一份 Preprocess.js。后台不会自动读取这个页面。用户点提取后再次核对网址、平台和内容 ID，识别到正文才发布新收件记录。网页运行自身的脚本并可能发起正常网络请求，导入文件和保存的 HTML 不进入 WebKit。
+- 失败图片或评论补采会在隐藏收件目录下写入一份经过校验的 `baseline/` 归档，任务类型记在 `input.json` 的可选 repair 字段。提交后不再依赖原预览和原快照。图片只重试有来源且状态为失败的项，其余已保存资产从基线复制。过期 URL 不猜测替代地址。评论补采按当前设置重新请求公开原页，核对同一条目后按 ID 合并，不替换旧正文和已有评论文字。更新明确的计数，补齐缺失父节点，原评论按采集顺序保存，阅读时按父子关系分组。
+- 补采产生独立预览。目录替换期间留存上一份预览，意外退出后可从 `.previous` 恢复。确认新版本时才加入资料库，丢弃任务会同时移除其基线。收件箱、预览和最终归档可能同时保有副本，大图或本地视频需预留空间。
+
 ## 数据和隐私
 
 Clip 中独立记录来源、平台、时间文本、可解释的解析时间、采集时间、附件及各阶段结果。Asset 使用 UUID 和序号区分同名及不同角色。Comment 支持 parent_id、种类、计数、作者、时间、来源及附件引用。Coverage 记录条数、可取得总数、排序、范围、停止原因和预算。无实际 API 游标时只处理输入，不能据此宣称全部评论。
 
-SwiftSoup 仅以数据方式解析 HTML，首选平台节点或 article/main。Safari 移除输入框、脚本、表单及大部分属性，保留浏览器选区与受限标记。此过滤不构成通用 HTML 安全清理。阅读器使用 SwiftUI 文本和本机图片，手动链接仅打开 HTTP(S)。导入不会主动访问归档内 URL。来源链接可能包含访问参数，附文、原始 HTML 文件和笔记也可能含敏感信息，导出前应检查。
+SwiftSoup 仅以数据方式解析 HTML，首选平台节点或 article/main。预处理脚本移除输入框、脚本、表单及大部分属性，保留浏览器选区与受限标记。此过滤不构成通用 HTML 安全清理。阅读器使用 SwiftUI 文本和本机图片，手动链接仅打开 HTTP(S)。导入不会主动访问归档内 URL。来源链接可能包含访问参数，附文、原始 HTML 文件和笔记也可能含敏感信息，导出前应检查。
 
 ## 依赖与许可
 

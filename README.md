@@ -47,9 +47,15 @@ DRIVE_APP_ID =
 ### 国内分享链接
 
 - 抖音支持移动分享页、短链和无查询参数的作品直链。图集按页面给出的顺序保存。视频保留说明、作者、封面与作品页链接。评论默认关闭，选择「前 N 条」后才会读取页面附带的结构化评论。「当前可见」只读已加载的评论节点。
-- 部分酷安动态可取得正文、作者、时间文本、配图引用和回复总数。页面只给扫码提示时会保留来源。小红书和小黑盒的匿名链接实测仍有访问限制或只返回空页面，不能保证取得正文。
+- 小红书移动分享页支持当前笔记正文、作者、时间、按序展示图和页面附带的部分评论及回复。实测一条九图笔记可离线恢复。仅限 App 查看或失效的短链保留来源和已确认的内容编号。
+- 酷安公开动态实测可保存配图与头像。需要扫码的动态只能保留来源。来源显示的评论总数与实际取得的评论分开统计。
+- 小黑盒原始链接常返回空页面。可在预览或阅读页点「打开原网页并提取已加载内容」，等原文出现，手动展开要保留的内容后点「提取」。这个入口也支持小红书、酷安的部分来源，使用单独的临时网页会话。
 - 预览里可用「为此链接补充 HTML，另建预览」选择自己有权保存的 UTF-8 网页，原任务保留。也可在 Safari 打开能阅读的页面再分享，或导入截图进行识别。分享附文、用户补充与原文分开展示。
 - 只有实际保存的图片能离线打开。页面显示的评论总数与已取得的条数分开统计。各平台的[样本和限制](docs/CAPABILITIES.md)列出真实结果。
+
+### 补采失败图片与评论
+
+在预览或阅读页找到「补采」。点「仅重试失败图片」会再次请求失败的地址，跳过已保存和主动跳过的图片。地址过期时请重新采集原文。在设置中开启评论后，点「从原文补采评论与回复」会读取当前公开页面，按评论 ID 去重，保留旧评论和正文。两种操作均另建收件箱任务，回到预览确认后才保存新版本。临时副本会额外占用磁盘空间。
 
 ## 验证与开发
 
@@ -62,7 +68,10 @@ CLIPFLOW_LIVE=1 swift test
 # Linux Swift 6.1 的跨进程重启验证
 bash docs/verification/restart.sh
 # 仅在确认有权保存公开材料时显式启用图片和前 N 条评论
-CLIPFLOW_IMAGES=1 CLIPFLOW_COMMENTS=first bash docs/verification/pages.sh 'https://v.douyin.com/G8Oggg_IXMA/'
+CLIPFLOW_IMAGES=1 CLIPFLOW_COMMENTS=first bash docs/verification/pages.sh 'https://xhslink.com/o/3XsMXiGpArk'
+# 三个独立进程验证图片、评论补采和 ZIP 恢复
+CLIPFLOW_REPAIR=images bash docs/verification/pages.sh 'https://www.coolapk.com/feed/75606989'
+CLIPFLOW_REPAIR=comments bash docs/verification/pages.sh 'https://xhslink.com/o/3XsMXiGpArk'
 ```
 
 |文档|内容|

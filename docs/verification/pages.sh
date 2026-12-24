@@ -9,6 +9,20 @@ build=${CLIPFLOW_SCRATCH:-.build}
 swift test --scratch-path "$build" -j 4
 bin=$(swift build --scratch-path "$build" --show-bin-path)
 grep -v '/[^/]*Tests[^/]*\.build/' "$bin/ClipFlowKitPackageTests.product/Objects.LinkFileList" > "$build/pages.objects"
+probe=SamplePages
+if [[ -n "${CLIPFLOW_REPAIR:-}" ]]; then
+    [[ "$#" == 1 && ("$CLIPFLOW_REPAIR" == images || "$CLIPFLOW_REPAIR" == comments) ]] || exit 2
+    probe=RepairPage
+fi
 swiftc -parse-as-library -I "$bin/Modules" -I "$build/checkouts/ZIPFoundation/Sources/CZLib" \
-    docs/verification/SamplePages.swift @"$build/pages.objects" -lstdc++ -lz -o "$build/pages"
-"$build/pages" "$@"
+    "docs/verification/$probe.swift" @"$build/pages.objects" -lstdc++ -lz -o "$build/$probe"
+if [[ "$probe" == RepairPage ]]; then
+    tmp=$(mktemp -d "$build/repair.XXXXXXXX")
+    trap 'rm -rf -- "$tmp"' EXIT
+    for step in receive repair restore
+    do
+        "$build/$probe" "$step" "$CLIPFLOW_REPAIR" "$1" "$tmp"
+    done
+else
+    "$build/$probe" "$@"
+fi

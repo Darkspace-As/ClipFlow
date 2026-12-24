@@ -4,9 +4,9 @@
 
 ## 已通过的基线
 
-国内页面和分享扩展的最新代码在 [696c3ed](https://github.com/Darkspace-As/ClipFlow/commit/696c3ed)。在 Linux 开启联网的 27 项测试全部通过。小红书与小黑盒在线样本仍无可用正文，酷安实取一条动态，抖音图集和两份视频说明通过公开请求与归档恢复。[样本表](CAPABILITIES.md)逐项列出缺失。分享扩展改用不可变复制计划，独立 Swift 6 严格并发测试通过。
+应用代码 [9fbe3df](https://github.com/Darkspace-As/ClipFlow/commit/9fbe3df) 增加了小红书公开笔记和回复、酷安图片保存、小黑盒已加载页面提取，以及持久化补采任务。Linux Swift 6.1.2 开启真实网络后 32 项通过。实测小红书 9 张展示图、头像、12 条评论含 8 条回复，酷安配图和头像已保存，两项补采均跨进程恢复。小黑盒的匿名静态链接仍需用户打开并确认页面。[样本表](CAPABILITIES.md)逐项列出缺失。
 
-第二阶段 [696c3ed 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试及 iPhone 17 Pro 模拟器的文本保存重开 UI 测试。已核对完整构建日志，分享控制器之前的两条并发警告均已消失。详情见[验收记录](ACCEPTANCE.md)。
+此前 [696c3ed 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试及 iPhone 17 Pro 模拟器的文本保存重开 UI 测试。已核对完整构建日志，分享控制器之前的两条并发警告均已消失。详情见[验收记录](ACCEPTANCE.md)。
 
 ## 从哪里继续
 
@@ -19,7 +19,7 @@
 
 - Linux Swift 6.1 和 zlib 环境中执行 `CLIPFLOW_LIVE=1 swift test`，再执行 `bash docs/verification/share-transfer.sh`。后一个脚本只测试分享扩展的文件交接。
 - 按 [README](../README.md) 使用 pages.sh 复测公开页面。用户保存的预处理结果可用 `CLIPFLOW_HTML_FILE=/path/to/page.html bash docs/verification/pages.sh 'https://www.coolapk.com/feed/75606989'` 本机验证，替换为文件对应的真实网址。勿将原始页面、签名资源地址、个人笔记或登录信息提交到仓库。
-- App 内从失败预览选择补充 HTML，回收件箱打开新增任务。恢复前后检查正文、来源、显示总数与实取评论、图片结果、原有笔记。此前的任务仍会保留。
+- App 内可以手动打开原网页并提取已加载内容，或单独重试失败图片及补采评论。也可从失败预览选择补充 HTML，回收件箱打开新增任务。恢复前后检查正文、来源、显示总数与实取评论、图片结果、原有笔记。此前的任务仍会保留。
 
 ## 需要具备的条件
 

@@ -1,6 +1,14 @@
 # 验收记录 · 2026-12-24
 
-## 国内适配与分享接收第二阶段
+## 国内正文、回复与补采 · dom/2.1
+
+[9fbe3df](https://github.com/Darkspace-As/ClipFlow/commit/9fbe3df) 在 Linux Swift 6.1.2 启用 CLIPFLOW_LIVE 后 32 项全部通过。包括新增的 [5 个补采测试](../Tests/CoreTests/RecoveryTests.swift)，覆盖旧输入删除、任务中断、网络失败、重试范围、重复与异常回复、错误目的地、当前笔记匹配及移动端 DOM。严格并发接收测试仍通过。当前 macOS 专属 WebKit 测试不在 Linux 数量内。
+
+- 真实公开 HTTP 和归档测试见[样本表](CAPABILITIES.md)。小红书笔记实存 9 张图片、头像及 12 条评论含 8 条回复。酷安动态实存配图和头像。小黑盒匿名 HTTP 只有脚本外壳。
+- [RepairPage.swift](verification/RepairPage.swift) 配合 [pages.sh](verification/pages.sh) 用三个独立进程依次建立原版并提交补采、重启后执行补采并导出、空库导入并核对资料。酷安首次仅模拟图片断网，页面真实请求，图片失败 2 个。第二个进程真实重试后两张全部保存。小红书首次当前页面模式取得 0 条评论，切换前 N 后取得 12 条。两项均核对旧版未变、附件顺序与路径、评论父 ID 和个人笔记。
+- [小黑盒 WebKit 探针](../Tests/CoreTests/RenderedPageTests.swift) 只用于 macOS，在明确启用时请求三个固定的公开移动分享页。无可确认正文时按跳过记录。默认 swift test 不联网，使用 `CLIPFLOW_WEBKIT_LIVE=1 swift test --filter testPublicHeyBox` 单独运行。工作流在推送提交说明包含 `[probe-heybox]` 时启用。测试仅输出计数和布尔值，不提交原始页面。该检查不验证真实 iOS 浏览器操作或带登录态的文章。
+
+## 国内适配与分享接收第二阶段 · dom/2.0
 
 [GitHub Actions 51601857226](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已在 696c3ed 通过。Xcode 26.6 完成主应用、分享扩展、UI 测试构建并确认 Preprocess.js 已嵌入。macOS 核心测试 27 项，26 通过、1 项外网测试按配置跳过、0 失败。iPhone 17 Pro 模拟器安装和启动成功，testSaveAndReopen 通过 1 项、0 失败，覆盖本机文本收件、预览、保存、重启和重读。未验证真机分享、签名或 115 授权。
 
