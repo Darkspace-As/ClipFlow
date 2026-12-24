@@ -32,6 +32,29 @@ public struct ICloudResolution {
     fileprivate let chosen: String?
 }
 
+public struct ICloudDefinitionVersion: Identifiable {
+    public let id: String
+    public let entry: OrganizationEntry?
+}
+
+public struct ICloudDefinitionReview: Identifiable {
+    public enum Reason { case divergent, nameInUse, deleted }
+    public let id: UUID
+    public let reason: Reason
+    public let local: OrganizationEntry?
+    public let versions: [ICloudDefinitionVersion]
+    fileprivate let heads: [String]
+    public func resolve(_ version:ICloudDefinitionVersion, rename:String? = nil) -> ICloudDefinitionChoice {
+        ICloudDefinitionChoice(review:self,chosen:version.id,rename:rename)
+    }
+}
+
+public struct ICloudDefinitionChoice {
+    fileprivate let review: ICloudDefinitionReview
+    fileprivate let chosen: String
+    fileprivate let rename: String?
+}
+
 public struct ICloudReport {
     public fileprivate(set) var published = 0
     public fileprivate(set) var imported = 0
@@ -40,6 +63,8 @@ public struct ICloudReport {
     public fileprivate(set) var unconfirmed = 0
     public fileprivate(set) var issues: [String] = []
     public fileprivate(set) var conflicts: [ICloudConflict] = []
+    public fileprivate(set) var definitionUpdates = 0
+    public fileprivate(set) var definitions: [ICloudDefinitionReview] = []
 }
 
 private func hash(_ data: Data) -> String {
@@ -116,11 +141,11 @@ private struct CloudGrant: Codable {
 #endif
 
 private struct SyncFile {
-    enum Kind: String { case base, web, edit }
+    enum Kind: String { case base, web, edit, group }
     let kind: Kind
     let id: UUID
     let digest: String
-    var name: String { "\(kind.rawValue)_\(id.uuidString)_\(digest)." + (kind == .edit ? "json" : "zip") }
+    var name: String { "\(kind.rawValue)_\(id.uuidString)_\(digest)." + (kind == .edit || kind == .group ? "json" : "zip") }
 
     init(_ kind: Kind, _ id: UUID, _ digest: String) {
         self.kind = kind
@@ -146,12 +171,25 @@ private struct EditEvent: Codable {
     let value: Personal
 }
 
+// One history per stable definition ID. A nil value is an intentional removal
+// of the definition alone. Parent records keep a recoverable prior version.
+private struct DefinitionEvent: Codable {
+    let device: UUID
+    let id: UUID
+    let parents: [String]
+    let removed: Bool
+    let value: OrganizationEntry?
+}
+
 private struct SyncLedger: Codable {
     var device = UUID()
     var sent: [UUID:[String]] = [:]
     var received: Set<UUID> = []
     var projections: [UUID:UUID] = [:]
     var anchors: [UUID:String] = [:]
+    var definitionAnchors: [UUID:String]? = [:]
+    var awaitingDefinitions: Set<UUID>?
+    var definitionCheckpoint: String?
     var checkpoints: [UUID:String]? = [:]
     var installing: [UUID:String]? = [:]
 
@@ -297,10 +335,10 @@ private final class Exchange {
         if written { report.published += 1 }
     }
 
-    func countUnconfirmed(includeImages:Bool) throws {
+    func countUnconfirmed(includeImages:Bool,definitions:Bool) throws {
         #if canImport(Darwin)
         guard system else { return }
-        for file in files.values where includeImages || file.kind != .web {
+        for file in files.values where (includeImages || file.kind != .web) && (definitions || file.kind != .group) {
             try authorize()
             try Task.checkCancellation()
             let state = try? cloud.at(file.name).resourceValues(forKeys:[.ubiquitousItemIsUploadedKey,.ubiquitousItemHasUnresolvedConflictsKey])
@@ -493,10 +531,156 @@ extension Library {
         }
     }
 
+    private func mergeDefinition(_ id:UUID, files:[SyncFile], exchange:Exchange, book:inout OrganizationBook,
+                                 allowRemoval:Bool, decision:ICloudDefinitionChoice?) throws {
+        let current = book.entries.first { $0.id == id }
+        var events: [String:DefinitionEvent] = [:]
+        for file in files {
+            let event = try exchange.read(file) { url -> DefinitionEvent in
+                guard try url.bytes <= 4 << 20 else { throw damaged }
+                let data = try Data(contentsOf:url)
+                guard hash(data) == file.digest else { throw damaged }
+                return try JSONDecoder().decode(DefinitionEvent.self,from:data)
+            }
+            guard event.id == id, event.removed == (event.value == nil),
+                  event.removed ? !event.parents.isEmpty : event.value?.id == id,
+                  Set(event.parents).count == event.parents.count else { throw damaged }
+            try event.value?.validate()
+            events[file.digest] = event
+        }
+        let parents = Set(events.values.flatMap(\.parents))
+        let anchor = exchange.ledger.definitionAnchors?[id]
+        guard parents.isSubset(of:events.keys), anchor.map({ events[$0] != nil }) ?? true else {
+            throw AwaitingDownload()
+        }
+        var heads = Set(events.keys).subtracting(parents).sorted()
+        guard !heads.isEmpty || events.isEmpty else { throw damaged }
+        func publish(_ entry:OrganizationEntry?, parents:[String]) throws -> String {
+            let event = DefinitionEvent(device:exchange.ledger.device,id:id,parents:parents.sorted(),
+                                        removed:entry == nil,value:entry)
+            let temp = fm.temporaryDirectory.at(UUID().uuidString)
+            defer { try? fm.removeItem(at:temp) }
+            try event.persist(to:temp)
+            guard try temp.bytes <= 4 << 20 else { throw damaged }
+            let key = try temp.digest(SHA256.self)
+            try exchange.publish(temp,as:SyncFile(.group,id,key))
+            events[key] = event
+            return key
+        }
+        func acknowledge(_ key:String) throws {
+            let recovered = exchange.ledger.awaitingDefinitions?.remove(id) != nil
+            guard recovered || exchange.ledger.definitionAnchors?[id] != key else { return }
+            if exchange.ledger.definitionAnchors == nil { exchange.ledger.definitionAnchors = [:] }
+            exchange.ledger.definitionAnchors?[id] = key
+            try exchange.save()
+        }
+        func review(_ reason:ICloudDefinitionReview.Reason, _ keys:[String]) {
+            let versions = keys.map { ICloudDefinitionVersion(id:$0,entry:events[$0]?.value) }
+            let installed = book.entries.first { $0.id == id }
+            exchange.report.definitions.append(ICloudDefinitionReview(id:id,reason:reason,local:installed,
+                                                                      versions:versions,heads:heads))
+        }
+
+        let choice = decision?.review.id == id ? decision : nil
+        var desired: OrganizationEntry?
+        if let choice {
+            guard choice.review.heads == heads, choice.review.local == current,
+                  choice.review.versions.contains(where:{ $0.id == choice.chosen }),
+                  let event = events[choice.chosen] else { throw changed }
+            desired = event.value
+            if let rename = choice.rename?.trimmingCharacters(in:.whitespacesAndNewlines), !rename.isEmpty {
+                desired?.name = rename
+            }
+        } else {
+            // Absence on a new device or a lost Organization.json cannot imply
+            // mass deletion. Only a saved removal of a known entry can publish.
+            let localChanged = anchor.map { events[$0]?.value != current } ?? (current != nil)
+            if localChanged, current != nil || (anchor != nil && allowRemoval),
+               !heads.contains(where:{ events[$0]?.value == current }) {
+                let branch = try publish(current,parents:anchor.map { [$0] } ?? [])
+                heads.removeAll { $0 == anchor }
+                heads.append(branch)
+                heads.sort()
+                try acknowledge(branch)
+            }
+            guard let first = heads.first else { return }
+            desired = events[first]?.value
+            guard heads.allSatisfy({ events[$0]?.value == desired }) else {
+                review(.divergent,heads)
+                return
+            }
+        }
+        var draft = book
+        if let desired {
+            if draft.entries.contains(where:{ $0.id != id && $0.kind == desired.kind &&
+                $0.name.lowercased() == desired.name.lowercased() }) {
+                review(.nameInUse,heads)
+                return
+            }
+            try draft.put(desired)
+        } else {
+            draft.entries.removeAll { $0.id == id }
+        }
+        let next = choice != nil || heads.count > 1 ? try publish(desired,parents:heads) : heads[0]
+        try exchange.authorize()
+        if draft != book {
+            book = try saveOrganization(draft)
+            exchange.report.definitionUpdates += 1
+        }
+        try acknowledge(next)
+        if desired == nil {
+            heads = [next]
+            var frontier = [next], visited = Set<String>()
+            while !frontier.isEmpty {
+                let prior = frontier.flatMap { events[$0]?.parents ?? [] }.filter { visited.insert($0).inserted }
+                let available = prior.filter { events[$0]?.value != nil }
+                if !available.isEmpty { review(.deleted,available); break }
+                frontier = prior
+            }
+        }
+    }
+
+    private func mergeDefinitions(_ exchange: Exchange, choice:ICloudDefinitionChoice?) throws {
+        var book = try organizationBook()
+        func checkpoint(_ revision:UUID?) -> String? {
+            guard let revision else { return nil }
+            let ids = exchange.files.values.filter { $0.kind == .group }.map(\.name).sorted()
+            return hash(Data((revision.uuidString + "|" + ids.joined()).utf8))
+        }
+        if choice == nil, let cached = exchange.ledger.definitionCheckpoint,
+           checkpoint(book.revision) == cached { return }
+        let groups = exchange.files.values.filter { $0.kind == .group }
+        let events = Dictionary(grouping:groups,by:\.id)
+        let anchors = exchange.ledger.definitionAnchors ?? [:]
+        if book.revision == nil && !anchors.isEmpty {
+            // Restoring the first arriving definition creates a new local file.
+            // Keep the absent IDs protected across launches and partial downloads.
+            exchange.ledger.awaitingDefinitions = Set(anchors.keys)
+            try exchange.save()
+        }
+        let ids = Set(events.keys).union(book.entries.map(\.id)).union(anchors.keys)
+        let before = exchange.report.pending + exchange.report.issues.count
+        for id in ids.sorted(by:{ $0.uuidString < $1.uuidString }) {
+            let allowRemoval = book.revision != nil && exchange.ledger.awaitingDefinitions?.contains(id) != true
+            try exchange.attempt {
+                try mergeDefinition(id,files:events[id] ?? [],exchange:exchange,book:&book,
+                                    allowRemoval:allowRemoval,decision:choice)
+            }
+        }
+        let complete = exchange.report.definitions.isEmpty &&
+            before == exchange.report.pending + exchange.report.issues.count
+        let mark = complete ? checkpoint(book.revision) : nil
+        if mark != exchange.ledger.definitionCheckpoint {
+            exchange.ledger.definitionCheckpoint = mark
+            try exchange.save()
+        }
+    }
+
     /// Local directories are used by the package tests. Only the consent-bound
     /// iCloud entry point below is exposed to the app.
     func exchangeFiles(in container:URL, scope:String, enabled:Bool, webImages:Bool,
-                       decision:ICloudResolution? = nil, system:Bool = false,
+                       decision:ICloudResolution? = nil, definitions:Bool = false,
+                       definitionChoice:ICloudDefinitionChoice? = nil, system:Bool = false,
                        authorize:@escaping () throws -> Void = {}) throws -> ICloudReport {
         guard enabled else { return ICloudReport() }
         try Task.checkCancellation()
@@ -519,7 +703,7 @@ extension Library {
         for clip in existing where !clip.isTrashed && !exchange.ledger.received.contains(clip.id) {
             try exchange.attempt { try exchange.send(clip,from:saved(clip.id),includeImages:webImages) }
         }
-        let snapshots = Dictionary(grouping:exchange.files.values.filter { $0.kind != .edit },by:\.id)
+        let snapshots = Dictionary(grouping:exchange.files.values.filter { $0.kind == .base || $0.kind == .web },by:\.id)
         let notes = Dictionary(grouping:exchange.files.values.filter { $0.kind == .edit },by:\.id)
         var present = Set(existing.map(\.id))
         for (id,variants) in snapshots {
@@ -548,7 +732,10 @@ extension Library {
                 try mergeEdits(versions,files:notes[item] ?? [],exchange:exchange,decision:decision)
             }
         }
-        try exchange.countUnconfirmed(includeImages:webImages)
+        if definitions {
+            try exchange.attempt { try mergeDefinitions(exchange,choice:definitionChoice) }
+        }
+        try exchange.countUnconfirmed(includeImages:webImages,definitions:definitions)
         return exchange.report
     }
 
@@ -560,14 +747,15 @@ extension Library {
     }
 
     public func syncICloud(container:String, consent:String, webImages:Bool,
-                           decision:ICloudResolution? = nil) throws -> ICloudReport {
+                           decision:ICloudResolution? = nil, definitions:Bool = false,
+                           definitionChoice:ICloudDefinitionChoice? = nil) throws -> ICloudReport {
         guard !consent.isEmpty, let identity = fm.ubiquityIdentityToken as? NSObject else { throw account }
         let grant = try CloudGrant.validate(container:container,consent:consent,token:identity)
         guard let root = fm.url(forUbiquityContainerIdentifier:container) else { throw account }
         // This actor runs off the UI thread. Recheck identity at every provider
         // boundary so an account change cannot silently redirect the next write.
         return try exchangeFiles(in:root,scope:grant.scope.uuidString,enabled:true,webImages:webImages,
-                                 decision:decision,system:true) {
+                                 decision:decision,definitions:definitions,definitionChoice:definitionChoice,system:true) {
             try Task.checkCancellation()
             guard identity.isEqual(fm.ubiquityIdentityToken) else { throw account }
         }

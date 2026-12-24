@@ -5,6 +5,7 @@ import ClipCore
 private enum SyncPreference {
     static let account = "library.iCloud.accountConsent"
     static let images = "library.iCloud.webImages"
+    static let definitions = "library.iCloud.definitionConsent"
     static let container = (Bundle.main.object(forInfoDictionaryKey:"ClipFlowICloudContainer") as? String) ?? ""
     static var configured: Bool { container.hasPrefix("iCloud.") && !container.contains("$") }
 }
@@ -69,7 +70,8 @@ private enum SyncPreference {
         message = "同步已暂停。本机和 iCloud 中的既有资料保留。"
     }
 
-    func run(_ store: Store, consent: String, images: Bool, resolution: ICloudResolution? = nil, evict: Bool = false) {
+    func run(_ store: Store, consent: String, images: Bool, resolution: ICloudResolution? = nil,
+             definitionChoice:ICloudDefinitionChoice? = nil, evict: Bool = false) {
         guard job == nil, SyncPreference.configured, !consent.isEmpty else { return }
         debounce?.cancel()
         message = evict ? "正在核对可释放的副本…" : "正在检查 iCloud 中的版本…"
@@ -83,12 +85,14 @@ private enum SyncPreference {
                     return
                 }
                 let before = revision(store.clips)
+                let definitions = UserDefaults.standard.string(forKey:SyncPreference.definitions) == consent
                 let result = try await store.library.syncICloud(container:SyncPreference.container,consent:consent,
-                                                                webImages:images,decision:resolution)
+                                                                webImages:images,decision:resolution,
+                                                                definitions:definitions,definitionChoice:definitionChoice)
                 try Task.checkCancellation()
                 report = result
                 message = "上次检查 \(Date.now.formatted())"
-                if result.imported + result.edits > 0 { try await store.refresh() }
+                if result.imported + result.edits + result.definitionUpdates > 0 { try await store.refresh() }
                 // Only acknowledge what was in the library before the exchange.
                 // An edit queued behind the library actor must get a fresh pass.
                 synced = before
@@ -113,6 +117,7 @@ private enum SyncPreference {
     @Environment(\.scenePhase) private var phase
     @AppStorage(SyncPreference.account) private var consent = ""
     @AppStorage(SyncPreference.images) private var images = false
+    @AppStorage(SyncPreference.definitions) private var definitionConsent = ""
 
     @State private var query = NSMetadataQuery()
 
@@ -127,8 +132,10 @@ private enum SyncPreference {
     private func observeDrive() {
         guard !query.isStarted else { return }
         query.searchScopes = [NSMetadataQueryUbiquitousDataScope]
+        var keys = ["base_","web_","edit_"]
+        if definitionConsent == consent { keys.append("group_") }
         query.predicate = NSCompoundPredicate(orPredicateWithSubpredicates:
-            ["base_","web_","edit_"].map { NSPredicate(format:"%K BEGINSWITH %@",NSMetadataItemFSNameKey,$0) })
+            keys.map { NSPredicate(format:"%K BEGINSWITH %@",NSMetadataItemFSNameKey,$0) })
         query.notificationBatchingInterval = 2
         _ = query.start()
     }
@@ -136,11 +143,19 @@ private enum SyncPreference {
     func body(content: Content) -> some View {
         let active = phase == .active && !consent.isEmpty && SyncPreference.configured
         return content
-            .task(id: active) {
+            .task(id: active ? consent + "/" + definitionConsent : "") {
+                if query.isStarted { query.stop() }
                 if active {
-                    observeDrive()
                     SyncSession.shared.run(store,consent:consent,images:images)
-                } else if query.isStarted { query.stop() }
+                    if let job = SyncSession.shared.job { await job.value }
+                    guard !Task.isCancelled, !consent.isEmpty else { return }
+                    observeDrive()
+                }
+            }
+            .onChange(of:store.organization.revision) { _,_ in
+                if active && definitionConsent == consent {
+                    SyncSession.shared.remoteChanged(store:store,consent:consent)
+                }
             }
             .onChange(of: phase) { _, value in
                 if value == .background { SyncSession.shared.cancel() }
@@ -158,6 +173,7 @@ private enum SyncPreference {
             .onReceive(NotificationCenter.default.publisher(for:.NSUbiquityIdentityDidChange).receive(on:DispatchQueue.main)) { _ in
                 if !consent.isEmpty {
                     consent = ""
+                    definitionConsent = ""
                     SyncSession.shared.stop()
                 }
             }
@@ -169,6 +185,8 @@ private enum SyncPreference {
     @ObservedObject private var session = SyncSession.shared
     @AppStorage(SyncPreference.account) private var consent = ""
     @AppStorage(SyncPreference.images) private var images = false
+    @AppStorage(SyncPreference.definitions) private var definitionConsent = ""
+    @State private var confirmDefinitions = false
     @State private var confirming = false
     @State private var checking = false
     @State private var decision: ICloudResolution?
@@ -181,7 +199,7 @@ private enum SyncPreference {
                     get: { !consent.isEmpty },
                     set: { value in
                         if value { confirming = true }
-                        else { consent = ""; session.stop() }
+                        else { consent = ""; definitionConsent = ""; session.stop() }
                     }
                 )).disabled(checking || (consent.isEmpty && (!SyncPreference.configured || session.job != nil)))
                 Toggle("同步网页图片", isOn: $images)
@@ -189,6 +207,19 @@ private enum SyncPreference {
                     .onChange(of: images) { _, value in
                         session.run(store,consent:consent,images:value)
                     }
+                Toggle("同步分类定义和智能筛选",isOn:Binding(
+                    get: { !consent.isEmpty && definitionConsent == consent },
+                    set: { enabled in
+                        if enabled { confirmDefinitions = true } else { definitionConsent = "" }
+                    }
+                ))
+                .disabled(consent.isEmpty || session.job != nil)
+                .confirmationDialog("同步分类定义到当前 iCloud 账号？",isPresented:$confirmDefinitions,titleVisibility:.visible) {
+                    Button("同意同步分类定义及其删除记录") { definitionConsent = consent }
+                    Button("取消",role:.cancel) {}
+                } message: {
+                    Text("会交换固定文件夹、标签组、智能筛选的名称、条件、关键词和隐藏状态。已同步定义的删除可在此恢复，不删除任何收藏。关闭后保留已上传的定义。")
+                }
                 if !SyncPreference.configured {
                     Text("此构建尚未配置 iCloud Documents 容器。可在“文件连接”中手动另存副本。")
                         .foregroundStyle(.secondary)
@@ -206,6 +237,9 @@ private enum SyncPreference {
                     LabeledContent("写入容器文件", value: "\(result.published)")
                     LabeledContent("接收快照", value: "\(result.imported)")
                     LabeledContent("更新个人资料", value: "\(result.edits)")
+                    if definitionConsent == consent && !consent.isEmpty {
+                        LabeledContent("更新本机分类定义",value:"\(result.definitionUpdates)")
+                    }
                     LabeledContent("等待下载或关联版本", value: "\(result.pending)")
                     LabeledContent("系统尚未确认上传", value: "\(result.unconfirmed)")
                     if let issue = result.issues.first {
@@ -221,9 +255,19 @@ private enum SyncPreference {
             } header: {
                 Text("检查结果")
             } footer: {
-                Text("文件写入后由系统安排网络传输。关闭同步不会删除已有云端副本。回收站、删除操作、分类定义、智能筛选、规则、搜索索引、备份及 115 队列不参与同步。")
+                Text("文件写入后由系统安排网络传输。关闭同步不会删除已有云端副本。收藏的回收站和删除操作、规则、搜索索引、备份及 115 队列不参与同步。")
             }
 
+            if definitionConsent == consent && !consent.isEmpty,
+               let reviews = session.report?.definitions, !reviews.isEmpty {
+                Section("分类冲突与已删除定义") {
+                    ForEach(reviews) { review in
+                        DefinitionReviewRow(review:review) { choice in
+                            session.run(store,consent:consent,images:images,definitionChoice:choice)
+                        }
+                    }
+                }.disabled(session.job != nil)
+            }
             if let conflicts = session.report?.conflicts, !conflicts.isEmpty {
                 Section("个人资料有不同版本") {
                     ForEach(conflicts) { conflict in
@@ -283,6 +327,60 @@ private enum SyncPreference {
             defer { checking = false }
             do { consent = try await store.library.iCloudConsent(container:SyncPreference.container) }
             catch { session.message = error.localizedDescription }
+        }
+    }
+}
+
+private struct DefinitionReviewRow: View {
+    let review: ICloudDefinitionReview
+    let apply: (ICloudDefinitionChoice) -> Void
+    @State private var rename = ""
+    @State private var selected: ICloudDefinitionVersion?
+    @State private var confirming = false
+
+    private var title: String {
+        let name = review.local?.name ?? review.versions.compactMap { $0.entry?.name }.first ?? "分类定义"
+        switch review.reason {
+        case .divergent: return "不同修改 · \(name)"
+        case .deleted: return "已删除 · \(name)"
+        case .nameInUse: return "同名冲突 · \(name)"
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup(title) {
+            TextField("另取名称（可选）", text:$rename)
+            if review.reason == .nameInUse {
+                Text("已有其他同名定义。请为传入的定义取一个不同的名称。").font(.footnote)
+            }
+            ForEach(review.versions) { version in
+                VStack(alignment:.leading,spacing:6) {
+                    if let entry = version.entry {
+                        Text("\(entry.kind.rawValue) · \(entry.name)").font(.headline)
+                        if !entry.query.isEmpty { Text("关键词 · \(entry.query)") }
+                        Text(entry.conditions.map(\.title).sorted().joined(separator:"、"))
+                        Text("\(entry.order.rawValue) · \(entry.any ? "任一条件" : "全部条件") · \(entry.hidden ? "隐藏" : "显示") · \(entry.includeArchived ? "含归档" : "不含归档")")
+                            .font(.caption)
+                    } else {
+                        Text("删除这项分类定义").foregroundStyle(.red)
+                    }
+                    if version.entry == review.local { Text("本机版本").font(.caption) }
+                    Button(review.reason == .deleted ? "恢复定义" : "选用这个版本") {
+                        selected = version
+                        confirming = true
+                    }
+                    .disabled(review.reason == .nameInUse && rename.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .confirmationDialog("同步所选分类定义？",isPresented:$confirming,titleVisibility:.visible,presenting:selected) { choice in
+            Button(choice.entry == nil ? "确认删除定义" : "确认同步",
+                   role:choice.entry == nil ? .destructive : nil) {
+                apply(review.resolve(choice,rename:rename))
+            }
+            Button("取消",role:.cancel) {}
+        } message: { _ in
+            Text("操作会影响开启了分类同步的设备。收藏、标签和个人笔记保持原样。")
         }
     }
 }
