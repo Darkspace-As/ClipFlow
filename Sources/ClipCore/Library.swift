@@ -71,7 +71,9 @@ public struct PublicWeb: WebClient {
         let cool = ["coolapk.com","www.coolapk.com"].contains(host) &&
             ["image.coolapk.com","avatar.coolapk.com"].contains(cdn)
         let red = ["xiaohongshu.com","www.xiaohongshu.com"].contains(host) && cdn.hasSuffix(".xhscdn.com")
-        guard cool || red else { return request }
+        let box = ["www.xiaoheihe.cn","xiaoheihe.cn","api.xiaoheihe.cn"].contains(host) &&
+            ["imgheybox1.max-c.com","imgheybox.max-c.com","heyboxbj.max-c.com","cdn.max-c.com"].contains(cdn)
+        guard cool || red || box else { return request }
         if source.scheme == "http", var parts = URLComponents(url:source,resolvingAgainstBaseURL:false) {
             parts.scheme = "https"
             request.url = parts.url
@@ -118,6 +120,11 @@ public struct Options: Codable {
     public var pictures = true
     public var mode: CommentMode = .none
     public var limit = 50
+    private var pageLimit: Int?
+    public var commentPageBudget: Int {
+        get { min(8,max(1,pageLimit ?? 3)) }
+        set { pageLimit = min(8,max(1,newValue)) }
+    }
     public var sourceOnly = false
     public init() {}
 }
@@ -246,8 +253,13 @@ public actor Library {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
                     final = declared
                 }
-                c = try await PageAdapter.forURL(final).parse(html:html,url:final,original:input.link ?? final?.absoluteString,
-                                                             mode:options.mode,limit:options.limit)
+                let original = input.link ?? final?.absoluteString
+                if let final {
+                    c = try await parsePage(RenderedPage(url:final,html:html,selection:nil),original:original,
+                                            options:options,network:origin == "公开链接")
+                } else {
+                    c = try await PageAdapter.web.parse(html:html,url:nil,original:original,mode:options.mode,limit:options.limit)
+                }
                 c.sourceID = c.sourceID ?? input.resolvedPostID
                 c.provenance = origin
             } else if link == nil {
@@ -342,6 +354,7 @@ public actor Library {
         case "png": return data.starts(with:[137,80,78,71,13,10,26,10])
         case "gif": return data.starts(with:"GIF8".utf8)
         case "webp": return data.starts(with:"RIFF".utf8) && data.dropFirst(8).starts(with:"WEBP".utf8)
+        case "avif": return data.dropFirst(4).starts(with:"ftypavif".utf8)
         case "heic": return data.dropFirst(4).starts(with:"ftyphei".utf8)
         default: return false
         }

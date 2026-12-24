@@ -306,7 +306,10 @@ struct Preferences:View {
                     ForEach(CommentMode.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
                 Stepper("最多 \(store.options.limit) 条",value:$store.options.limit,in:1...500)
-                Text("网页仅处理本页可识别的评论。没有授权接口时不会翻页。").font(.footnote)
+                if store.options.mode != .none {
+                    Stepper("每次最多 \(store.options.commentPageBudget) 页",value:$store.options.commentPageBudget,in:1...8)
+                    Text("小红书和酷安可手动逐页添加已展开的回复。前 N 条和授权内继续还会跟随原帖明确给出的公开评论分页链接，含首页。").font(.footnote)
+                }
             }
             Section("115 网盘") {
                 NavigationLink("连接与归档目录") { CloudSettings() }

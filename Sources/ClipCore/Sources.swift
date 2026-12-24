@@ -18,19 +18,19 @@ struct PageAdapter: SourceAdapter {
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { domestic ? "dom/2.1" : "dom/1.2" }
+    var version: String { domestic ? "dom/2.2" : "dom/1.2" }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
-         "评论":.partial, "回复":.partial, "分页":.unavailable, "授权":.permission,
+         "评论":.partial, "回复":.partial, "分页":supportsCommentPages ? .partial : .unavailable, "授权":.permission,
          "导出":.partial, "保留":.partial]
     }
     static let sites: [Self] = [
         .init(name:"小红书", hosts:["xiaohongshu.com","xhslink.com"], idPattern:"/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)",
-              body:"#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content", comment:".comment-item"),
+              body:"#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content", comment:".comment-item, .reply-container [data-reply-id], .sub-comment-item"),
         .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"^/feed/([0-9]+)(?:/|$)",
-              body:".feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply"),
+              body:".feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply, .hot-reply-item, .feed-hot-reply [data-reply-id], .reply-list [data-reply-id], .sub-reply-item"),
         .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([a-fA-F0-9]+)(?:/|$)",
-              body:".bbs-link-article-content .hb-article, .bbs-link-article-content, .hb-article, .article-content, .post-content, #post-static article, .post-body",comment:".comment-item, .sub-comment-item, .reply-item"),
+              body:".image-text__container .image-text__content, .image-text__content, .post__content .hb-article, .bbs-link-article-content .hb-article, .bbs-link-article-content, .hb-article, .article-content, .post-content, #post-static article, .post-body",comment:".link-comment__comment-item, .comment-children-item, .comment-item, .sub-comment-item, .reply-item"),
         .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)",
               body:"[data-e2e=video-desc], .message-con__content, .video-info .desc",comment:"[data-e2e=comment-item]"),
         .init(name:"YouTube",hosts:["youtube.com","youtu.be"],idPattern:"/(?:shorts/|embed/)?([\\w-]{11})(?:/|$)",
@@ -147,6 +147,9 @@ struct PageAdapter: SourceAdapter {
         if blocked || gate || inaccessible || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && meta("og:description") == nil) {
             return unavailable()
         }
+        if name == "小黑盒" {
+            try doc.select(".com-game-card, .com-card-placeholder, .link-section-tags, .hb-bbs-link__reply-target").remove()
+        }
         if domestic {
             try doc.select(".recommend-list, .related-posts, .recommend-container, .related-recommend-card, .swiper-slide-duplicate, [data-e2e=related-video-list]").remove()
         }
@@ -154,7 +157,7 @@ struct PageAdapter: SourceAdapter {
         displayedCount = get("[data-comment-count]","data-comment-count",scope).flatMap(Int.init)
         if name == "小红书", let raw = get(".comments-container .total",nil,scope),
            let count = raw.firstMatch(of:#/共\s*([0-9]+)\s*条评论/#) { displayedCount = Int(count.1) }
-        if name == "小黑盒", let raw = get(".section-comments .nav-title",nil,scope),
+        if name == "小黑盒", let raw = get(".section-comments .nav-title, .link-comment .comment__comment-header",nil,scope),
            let count = raw.firstMatch(of:#/评论\s*[（(]?\s*([0-9]+)\s*[）)]?\s*$/#) { displayedCount = Int(count.1) }
         if name == "酷安", let value = get(".feed-status .feed-reply a",nil,scope), let total = Int(value), total >= 0 {
             displayedCount = total
@@ -166,7 +169,7 @@ struct PageAdapter: SourceAdapter {
             visible += schema.comments(source:c.canonical)
         }
         if domestic {
-            try scope.select(".comments-container, .comment-list, .reply-list, [data-e2e=comment-list]").remove()
+            try scope.select(".comments-container, .comment-list, .reply-list, .feed-hot-reply, .link-comment, .section-comments, [data-e2e=comment-list]").remove()
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? get("[rel=author], [itemprop=author], .author-name, .author .name",nil,scope)
             c.profile = md.resolve(get("a[rel=author], .author a","href",scope) ?? schema.author.str("url").blankNil)
             c.handle = schema.author.str("identifier").blankNil
@@ -241,19 +244,35 @@ struct PageAdapter: SourceAdapter {
                 }
             }
         }
-        c.published = red?.published ?? date(c.publishedText) ?? (domestic ? Self.localTime(c.publishedText) : nil)
+        c.published = red?.published ?? date(c.publishedText) ?? c.published
+        if c.published == nil, domestic { c.published = Self.localTime(c.publishedText) }
+        let unique = Comments.merging([],with:visible)
+        if unique.detached { c.warnings.append("部分回复关系异常，已保留内容并解除无效关联。") }
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
-            CommentPage(items:visible,total:displayedCount ?? schema.data.int("commentCount"))
+            CommentPage(items:unique.items,total:displayedCount ?? schema.data.int("commentCount"))
         }
         if mode != .none {
-            let safe = Comments.merging([],with:c.comments)
-            c.comments = safe.items
-            if safe.detached { c.warnings.append("部分回复关系异常，已保留内容并解除无效关联。") }
             c.coverage.scope = mode == .visible ? "页面节点中有标识的评论" : "页面节点及结构化数据中有标识的评论"
-            c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : Set(visible.map(\.id)).count > limit ? "达到条数上限" : "仅本页，无分页"
+            c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : unique.items.count > limit ? "达到条数上限" : "仅本页，无分页"
+        }
+        if mode != .none, name == "酷安", visible.isEmpty, let count = displayedCount, count > 0 {
+            c.coverage.stop = "仅有评论计数，未取得原评论"
         }
         if structured && red?.more == true && c.coverage.stop == "仅本页，无分页" {
             c.coverage.stop = "仅分享页附带评论，来源还有更多"
+        }
+        if name == "小黑盒" {
+            // A gallery is displayed above the caption. A long article's header
+            // artwork, thumbnails, game cards and commenter avatars are distinct.
+            for img in try scope.select(".header-image__item-image img") {
+                _ = md.add(img.pictureSource,.image,img.field("alt"))
+            }
+            if let header = try scope.select(".post__header-image img.post_header-image-item").first() {
+                _ = md.add(header.pictureSource,.cover,header.field("alt"))
+            }
+            if let thumb = try scope.select(".bbs-link-section-thumb img").first() {
+                _ = md.add(thumb.pictureSource,.thumbnail,thumb.field("alt"))
+            }
         }
         if let description = red?.body ?? douyin?.text {
             c.markdown = description.replacingOccurrences(of:"<",with:"&lt;")
@@ -306,7 +325,7 @@ struct PageAdapter: SourceAdapter {
         if meta("og:image") != thumbnail { _ = md.add(meta("og:image"), name == "YouTube" ? .thumbnail : .cover, nil) }
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
         if douyin == nil {
-            let avatar = get(".author img, img.avatar, .author-wrapper img, .feed-user img, .common-userinfo-group .avatar-item img, .post-author img, .author-avatar img, .bbs-link-section-author-avatar img","src",scope)
+            let avatar = get(".link-section-user .hb-avatar__image, .author img, img.avatar, .author-wrapper img, .feed-user img, .common-userinfo-group .avatar-item img, .post-author img, .author-avatar img, .bbs-link-section-author-avatar img","src",scope)
             _ = md.add(red?.avatar ?? avatar, .avatar, nil)
         }
         _ = md.add(meta("og:video") ?? meta("og:video:secure_url") ?? meta("og:video:url"), .video, nil)

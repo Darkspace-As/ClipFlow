@@ -263,6 +263,9 @@ struct ThreadView:View {
         Section("原评论 · \(clip.comments.count) 条") {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
             if clip.coverage.mode != .none { Text(clip.coverage.scope).font(.caption) }
+            if clip.coverage.requests > 1 {
+                Text("本次尝试读取 \(clip.coverage.requests) 页，含原页").font(.caption)
+            }
             if let count = clip.coverage.total { Text("来源显示共 \(count) 条").font(.caption) }
             ForEach(clip.commentRows) { row in
                 let c = row.comment
@@ -314,7 +317,7 @@ private struct RepairControls: View {
         if !clip.failedPictures.isEmpty || clip.original != nil {
             Section {
                 if !clip.failedPictures.isEmpty {
-                    Button("仅重试失败图片（\(clip.failedPictures.count)）") { queue(.images) }
+                    Button("重试并更新失效图片（\(clip.failedPictures.count)）") { queue(.images) }
                 }
                 if clip.original != nil {
                     Button("从原文补采评论与回复") { queue(.comments) }
@@ -363,6 +366,7 @@ private struct LivePageSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var browser: PostBrowser?
+    @State private var batch: VisibleReplies?
     @State private var issue: String?
     @State private var busy = false
     var body: some View {
@@ -371,7 +375,26 @@ private struct LivePageSheet: View {
                 Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
                 if let issue { Text(issue).foregroundStyle(.orange).padding(.horizontal) }
-                if let browser { PostView(browser:browser) }
+                if let browser {
+                    PostView(browser:browser)
+                    if clip.sourceID != nil {
+                        VStack(spacing:6) {
+                            if ["小红书","酷安"].contains(clip.platform) && store.options.mode != .none {
+                                Text("可逐页添加已展开的回复。提交后合并到新预览，关闭会丢弃未提交的选择。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                HStack {
+                                    Button("添加本页评论") { addPage() }
+                                    if let batch {
+                                        Button("提交 \(batch.count) 条 · \(batch.pages) 页") { submit(batch) }
+                                    }
+                                }
+                            }
+                            if !clip.failedPictures.isEmpty {
+                                Button("用本页更新失效图片") { capture(images:true) }.disabled(batch != nil)
+                            }
+                        }.buttonStyle(.bordered).disabled(busy).padding(.horizontal)
+                    }
+                }
                 else if issue == nil { ProgressView() }
                 else { Spacer() }
             }
@@ -379,7 +402,7 @@ private struct LivePageSheet: View {
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) {
-                    Button("提取") { capture() }.disabled(busy || browser == nil)
+                    Button("提取全文") { capture() }.disabled(busy || browser == nil || batch != nil)
                 }
             }
             .task {
@@ -392,14 +415,42 @@ private struct LivePageSheet: View {
             }
         }
     }
-    private func capture() {
+    private func addPage() {
+        guard let browser else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                var pending = batch ?? VisibleReplies(clip)
+                let page = try await browser.snapshot()
+                try pending.append(page,for:clip,options:store.options)
+                batch = pending
+                issue = nil
+            } catch { issue = error.localizedDescription }
+        }
+    }
+    private func submit(_ replies:VisibleReplies) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await store.library.enqueueRepair(clip,kind:.comments,replies:replies)
+                complete()
+            } catch { issue = error.localizedDescription }
+        }
+    }
+    private func capture(images:Bool = false) {
         guard let browser else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
                 let page = try await browser.snapshot()
-                try await store.library.enqueuePage(page,for:clip)
+                if images {
+                    try await store.library.enqueueRepair(clip,kind:.images,page:page)
+                } else {
+                    try await store.library.enqueuePage(page,for:clip)
+                }
                 complete()
             } catch { issue = error.localizedDescription }
         }

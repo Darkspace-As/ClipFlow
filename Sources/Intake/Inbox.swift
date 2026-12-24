@@ -16,6 +16,7 @@ public struct Input: Codable, Identifiable {
     public var html: String?
     public var suppliedPage: Bool?
     public var repair: RepairKind?
+    public var visibleReplies: Data?
     public var renderedURL: String?
     public var resolvedPostID: String?
     public var selection: String?
@@ -90,7 +91,7 @@ public final class Receipt {
     private let staging: URL
     private var total = 0
     private var committed = false
-    public static let allowed = Set("png jpg jpeg heic heif gif webp tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt".split(separator: " ").map(String.init))
+    public static let allowed = Set("png jpg jpeg heic heif gif webp avif tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt".split(separator: " ").map(String.init))
     init(inbox: Inbox) throws {
         self.inbox = inbox
         staging = inbox.pending.appendingPathComponent("." + input.id.uuidString)

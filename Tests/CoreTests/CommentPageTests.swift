@@ -1,0 +1,280 @@
+import Foundation
+import XCTest
+import Intake
+@testable import ClipCore
+
+private actor PageServer: WebClient {
+    var history: [String] = []
+    let pages:[String:String]
+    let goodPicture:String?
+    let redirect:URL?
+    init(_ pages:[String:String], goodPicture:String? = nil, redirect:URL? = nil) {
+        self.pages = pages
+        self.goodPicture = goodPicture
+        self.redirect = redirect
+    }
+    func get(_ url:URL,image:Bool) async throws -> Fetch {
+        let key = url.absoluteString
+        history.append(key)
+        if image, key == goodPicture {
+            let png = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+            return Fetch(data:png,finalURL:url,type:"image/png")
+        }
+        guard let html = pages[key] else { throw URLError(.networkConnectionLost) }
+        return Fetch(data:Data(html.utf8),finalURL:redirect ?? url,type:"text/html")
+    }
+}
+
+final class CommentPageTests: XCTestCase {
+    let cool = "https://www.coolapk.com/feed/42"
+    let red = "https://www.xiaohongshu.com/explore/abc"
+    let root = FileManager.default.temporaryDirectory.at(UUID().uuidString)
+    var inbox: Inbox { Inbox(root:root) }
+    override func tearDownWithError() throws {
+        if fm.fileExists(atPath:root.path) { try fm.removeItem(at:root) }
+    }
+    var options: Options {
+        var opt = Options()
+        opt.mode = .first
+        opt.pictures = false
+        return opt
+    }
+    func first(_ next:String) -> String {
+        """
+        <div id="feed-detail">
+        <div class="feed-message">正文</div>
+        <div class="feed-status"><div class="feed-reply"><a>126</a></div></div>
+        <div class="feed-hot-reply">
+          <div class="hot-reply-item"><div class="username-item"><p>作者</p><p>昨天<span>机型</span></p></div>
+             <a class="reply-time" href="/feed/42?replyId=11">昨天</a>
+             <p class="hot-reply-message">原评论</p>
+             <div class="sub-reply-item" data-reply-id="12"><p class="reply-text">回复</p></div>
+          </div>
+          <div class="hot-reply-item"><p class="reply-text">无可靠标识</p></div>
+          <a rel="next" href="\(next)">下一页</a>
+        </div></div>
+        """
+    }
+    let second = """
+    <div data-feed-id="42"><div class="reply-list">
+      <div class="reply-item" data-reply-id="12" data-likes="4"><p class="reply-message">重复</p></div>
+      <div class="reply-item" data-reply-id="13" data-parent-id="11" data-reply-to="12">
+        <p class="reply-message"><span class="reply-quote">原评论</span>再次回复</p></div>
+      <a class="next" href="?page=2">重复</a>
+    </div></div>
+    """
+
+    func testCoolapkRepliesAndPublicPageCycle() async throws {
+        let server = PageServer([cool:first("?page=2"),cool+"?page=2":second])
+        let library = Library(inbox:inbox,web:server)
+        _ = try inbox.enqueue(cool)
+        let c = try await library.prepare(inbox.list()[0],options:options)
+        XCTAssertEqual(c.markdown,"正文")
+        XCTAssertNil(c.author)
+        XCTAssertEqual(c.comments.map(\.content),["原评论","回复","再次回复"])
+        XCTAssertEqual(c.comments.first?.author,"作者")
+        XCTAssertEqual(c.comments.first?.time,"昨天")
+        XCTAssertEqual(c.comments.dropFirst().first?.likes,4)
+        XCTAssertEqual(c.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(c.coverage.total,126)
+        XCTAssertEqual(c.coverage.requests,2)
+        XCTAssertEqual(c.coverage.stop,"分页链接重复")
+        let calls = await server.history
+        XCTAssertEqual(calls,[cool,cool+"?page=2"])
+        let saved = try await library.save(c)
+        let zip = try await library.export(saved,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let restored = try await Library(inbox:Inbox(root:root.at("new"))).restore(zip)
+        XCTAssertEqual(restored.comments.map(\.parent),[nil,"11","12"])
+        XCTAssertEqual(restored.coverage.requests,2)
+    }
+
+    func testLimitsSourceAndFailureDoNotDropRows() async throws {
+        _ = try inbox.enqueue(cool)
+        let input = try inbox.list()[0]
+        for (next,mode,maxPages,requests) in [
+            ("?page=2",CommentMode.visible,3,1), ("?page=2",.none,3,1),
+            ("?page=2",.first,1,1), ("?page=2",.authorized,3,2),
+            ("?cursor=secret",.first,3,1),("/feed/43?page=2",.first,3,1),
+            ("?page=2&action=delete",.first,3,1), ("//example.org/feed/42?page=2",.first,3,1)
+        ] {
+            var settings = options
+            settings.mode = mode
+            settings.commentPageBudget = maxPages
+            let server = PageServer([cool:first(next)])
+            let library = Library(inbox:inbox,web:server)
+            let result = try await library.prepare(input,options:settings)
+            let calls = await server.history
+            XCTAssertEqual(calls.count,requests)
+            XCTAssertEqual(result.comments.count,mode == .none ? 0 : 2)
+            if requests == 2 { XCTAssertTrue(result.coverage.stop.contains("失败")) }
+            if maxPages == 1 { XCTAssertEqual(result.coverage.stop,"达到页数上限") }
+        }
+        var supplied = input
+        supplied.html = first("?page=2")
+        let offline = PageServer([:])
+        let c = try await Library(inbox:inbox,web:offline).prepare(supplied,options:options)
+        let calls = await offline.history
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertEqual(c.comments.count,2)
+    }
+
+    func testRedNoteSiblingRepliesAcrossUserSelectedPagesAndRelaunch() async throws {
+        let receipt = try inbox.start()
+        receipt.input.link = red
+        receipt.input.html = "<div id='detail-desc'>不覆盖正文</div>"
+        try receipt.commit()
+        let server = PageServer([:])
+        let library = Library(inbox:inbox,web:server)
+        let clip = try await library.prepare(receipt.input,options:options)
+        var batch = VisibleReplies(clip)
+        let a = RenderedPage(url:URL(string:red)!,html:"""
+        <div class="parent-comment">
+          <div class="comment-item" id="comment-p"><p class="content">主评论</p></div>
+          <div class="reply-container">
+            <div class="comment-item" id="comment-q"><p class="content">回复</p></div>
+          </div>
+        </div>
+        """,selection:nil)
+        let b = RenderedPage(url:a.url,html:"""
+        <div class="comment-item" id="comment-q"><p class="content">重复</p></div>
+        <div class="comment-item" id="comment-r" data-parent-id="p" data-target-comment-id="comment-q">
+        <p class="content">回复第二层</p></div>
+        """,selection:nil)
+        try batch.append(a,for:clip,options:options)
+        XCTAssertThrowsError(try batch.append(a,for:clip,options:options))
+        let mismatch = RenderedPage(url:URL(string:red+"1")!,html:b.html,selection:nil)
+        XCTAssertThrowsError(try batch.append(mismatch,for:clip,options:options))
+        try batch.append(b,for:clip,options:options)
+        XCTAssertEqual(batch.pages,2)
+        let job = try await library.enqueueRepair(clip,kind:.comments,replies:batch)
+        try await library.discard(clip.id)
+        let input = try XCTUnwrap(inbox.list().first { $0.id == job })
+        XCTAssertNil(input.html)
+        let c = try await Library(inbox:inbox,web:server).prepare(input,options:options)
+        XCTAssertEqual(c.markdown,clip.markdown)
+        XCTAssertEqual(c.comments.map(\.content),["主评论","回复","回复第二层"])
+        XCTAssertEqual(c.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(c.coverage.mode,.visible)
+        XCTAssertEqual(c.coverage.requests,0)
+        let calls = await server.history
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testExpiredSignatureRefetchKeepsIDsAndActualFile() async throws {
+        let old = "https://image.coolapk.com/a.png?token=expired"
+        let new = "https://image.coolapk.com/a.png?token=current"
+        let r = try inbox.start()
+        r.input.link = cool
+        r.input.html = "<div class='feed-message'>原文<img src='\(old)'></div>"
+        try r.commit()
+        let page = "<div class='feed-message'>改变<img src='/other.jpg'><img src='\(new)'></div>"
+        let server = PageServer([cool:page],goodPicture:new)
+        let library = Library(inbox:inbox,web:server)
+        let c = try await library.prepare(r.input)
+        try await library.enqueueRepair(c,kind:.images)
+        let task = try inbox.list()[0]
+        let fixed = try await library.prepare(task)
+        let calls = await server.history
+        XCTAssertEqual(calls,[old,old,cool,new])
+        XCTAssertEqual(fixed.pictures.map(\.id),c.pictures.map(\.id))
+        XCTAssertEqual(fixed.pictures.first?.source,new)
+        XCTAssertEqual(fixed.markdown,"原文![](assets/0.png)")
+        let saved = try await library.save(fixed)
+        XCTAssertEqual(try BundleIO.check(library.saved(saved.id)).pictures.first?.result,.saved)
+    }
+
+    func testExpiredResourceCannotMovePostsRolesOrRenditions() async throws {
+        let key = String(repeating:"a",count:40)
+        let old = "https://sns-webpic-qc.xhscdn.com/old/path/\(key)!h5_large"
+        let new = "https://sns-webpic-qc.xhscdn.com/new/path/\(key)!h5_large"
+        let r = try inbox.start()
+        r.input.link = red
+        r.input.html = "<div id='detail-desc'>文字<img src='\(old)'></div>"
+        try r.commit()
+        let server = PageServer([:],goodPicture:new)
+        let library = Library(inbox:inbox,web:server)
+        let c = try await library.prepare(r.input)
+        var current = c
+        current.assets[0].source = new
+        XCTAssertEqual(c.replacementURLs(from:current).count,1)
+        current.assets[0].role = .thumbnail
+        XCTAssertTrue(c.replacementURLs(from:current).isEmpty)
+        current.assets[0].role = .image
+        current.assets[0].source = new + "_smaller"
+        XCTAssertTrue(c.replacementURLs(from:current).isEmpty)
+        current.assets[0].source = new
+        current.assets.append(current.assets[0])
+        XCTAssertTrue(c.replacementURLs(from:current).isEmpty)
+        current.assets.removeLast()
+        current.sourceID = "other"
+        XCTAssertTrue(c.replacementURLs(from:current).isEmpty)
+        let selected = RenderedPage(url:URL(string:red)!,html:r.input.html!.replacingOccurrences(of:old,with:new),selection:nil)
+        try await library.enqueueRepair(c,kind:.images,page:selected)
+        let result = try await library.prepare(inbox.list()[0])
+        let calls = await server.history
+        XCTAssertEqual(calls,[old,new])
+        XCTAssertEqual(result.assets.first?.result,.saved)
+    }
+
+    func testLoadedHeyBoxGalleryAndArticleAreBoundToThePost() async throws {
+        let url = URL(string:"https://www.xiaoheihe.cn/app/bbs/link/981772cbd935")!
+        let site = PageAdapter.forURL(url)
+        let header = """
+        <div class="link-section-user"><a class="link-user__user-wrapper" href="/app/user/profile/123">
+          <img class="hb-avatar__image" src="//imgheybox1.max-c.com/u.png">
+          <span class="link-user__username">发帖人</span><span class="link-data__time">03-19</span>
+          <span class="link-data__ip">地点</span></a></div>
+        <div class="link-section-title"><h1 class="section-title__content">标题</h1></div>
+        """
+        let gallery = """
+        <div class="image-text__container">
+          <div class="header-image__item-image"><img src="//imgheybox1.max-c.com/2.jpg"></div>
+          <div class="header-image__item-image"><img src="//imgheybox1.max-c.com/1.jpg"></div>
+          \(header)
+          <div class="image-text__content"><p>实测图文</p><div class="com-game-card">
+            <time datetime="2023-04-01"></time>推荐商品<img src="/game.jpg"></div></div>
+        </div>
+        """
+        let article = """
+        <div class="post__container">
+          <div class="post__header-image"><img class="post_header-image-item" src="/cover.jpg"></div>
+          \(header)
+          <div class="post__content"><div class="hb-article"><h2>长文</h2><img data-src="/a.png"></div></div>
+        </div>
+        """
+        func read(_ content:String) async throws -> Clip {
+            try await site.parse(html:"""
+            <div class="hb-bbs-link__content">\(content)
+              <div class="link-comment"><div class="comment__comment-header">评论（3）</div>
+                <div class="link-comment__comment-item" data-comment-id="7">
+                  <div class="info-box__username">他人</div><p class="comment-item__content">评论</p>
+                  <div class="comment-children-item" data-id="8"><span class="children-item__comment-content">回复</span></div>
+                </div>
+              </div>
+            </div><div class="image-text__content">另一篇</div>
+            """,url:url,original:url.absoluteString,mode:.visible,limit:10)
+        }
+        let c = try await read(gallery)
+        XCTAssertEqual(c.title,"标题")
+        XCTAssertEqual(c.author,"发帖人")
+        XCTAssertEqual(c.handle,"123")
+        XCTAssertEqual(c.publishedText,"03-19")
+        XCTAssertNil(c.published)
+        XCTAssertEqual(c.markdown,"实测图文")
+        XCTAssertEqual(c.pictures.map(\.role),[.image,.image,.avatar])
+        XCTAssertEqual(c.pictures.first?.source,"https://imgheybox1.max-c.com/2.jpg")
+        XCTAssertEqual(c.comments.map(\.content),["评论","回复"])
+        XCTAssertEqual(c.comments.last?.parent,"7")
+        XCTAssertEqual(c.coverage.total,3)
+        let long = try await read(article.replacingOccurrences(of:"class=\"link-data__time\"",with:"class=\"link-data__time\" data-published-at=\"2026-03-19 15:10\""))
+        XCTAssertEqual(long.pictures.map(\.role),[.cover,.image,.avatar])
+        XCTAssertTrue(long.markdown.contains("## 长文"))
+        XCTAssertNotNil(long.published)
+        XCTAssertEqual(long.publishedText,"03-19")
+        let photo = URL(string:"http://imgheybox1.max-c.com/2.jpg?auth_key=test")!
+        let request = PublicWeb.pictureRequest(photo,page:url)
+        XCTAssertEqual(request.url?.scheme,"https")
+        XCTAssertEqual(request.value(forHTTPHeaderField:"Referer"),"https://www.xiaoheihe.cn/")
+    }
+}

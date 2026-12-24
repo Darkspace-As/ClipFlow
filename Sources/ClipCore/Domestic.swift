@@ -35,7 +35,14 @@ extension PageAdapter {
         switch name {
         case "小红书": selector = "#noteContainer, .note-view-container, .note-container, [data-note-id]"
         case "酷安": selector = "#feed-detail, .feed-detail, [data-feed-id]"
-        case "小黑盒": selector = "#post-static, .post-detail, [data-link-id]"
+        case "小黑盒":
+            let links = try doc.select(".hb-bbs-link__content")
+            if links.size() > 1 { return nil }
+            if let link = links.first() {
+                if let id, let declared = link.field("data-link-id"), id != declared { return nil }
+                return link
+            }
+            selector = "#post-static, .post-detail, [data-link-id]"
         case "抖音": selector = "[data-e2e=feed-active-video], [data-aweme-id]"
         default: return doc
         }
@@ -92,10 +99,15 @@ extension PageAdapter {
                 }
             }
         case "小黑盒":
-            title = get(".bbs-link-section-title-text, .post-title, .article-title, #post-static h1, article h1")
-            author = get(".bbs-link-section-author-name, .post-author .name, .article-author .name, .user-info .username, .author-name")
-            profile = get(".bbs-link-section-author a, .post-author a, .article-author a, .user-info a[href*='/user/']","href")
-            stamp = get(".bbs-link-section-author-row2, .post-time, .article-time, .post-info time")
+            title = get(".link-section-title .section-title__content, .bbs-link-section-title-text, .post-title, .article-title, #post-static h1, article h1")
+            author = get(".link-section-user .link-user__username, .bbs-link-section-author-name, .post-author .name, .article-author .name, .user-info .username, .author-name")
+            profile = get(".link-section-user a.link-user__user-wrapper[href*='/user/'], .bbs-link-section-author a, .post-author a, .article-author a, .user-info a[href*='/user/']","href")
+            let clock = ".link-section-user .link-data__time"
+            stamp = get(clock + "[datetime]","datetime") ?? get(clock)
+                ?? get(".link-section-link-data .link-data__time, .bbs-link-section-author-row2, .post-time, .article-time, .post-info time")
+            if let value = get(clock,"data-published-at") ?? get(clock,"title"), let exact = Self.localTime(value) {
+                c.published = exact
+            }
         case "抖音":
             title = get(".message-con__content__title")
             author = get("[data-e2e=video-author-name], [data-e2e=video-author], .message-con .author__name")
@@ -113,7 +125,7 @@ extension PageAdapter {
             }
         }
         c.handle = get("[data-author-id]","data-author-id") ?? c.handle
-        let raw = get("time[datetime]","datetime") ?? stamp ?? get(".publish-time")
+        let raw = name == "小黑盒" ? stamp : get("time[datetime]","datetime") ?? stamp ?? get(".publish-time")
         if let raw, raw.hasPrefix("编辑于") || raw.hasPrefix("修改于") {
             c.modified = c.modified ?? Self.localTime(raw)
         } else {
@@ -136,7 +148,7 @@ extension PageAdapter {
         switch name {
         case "小红书": return ".image-gallery-container .note-image-container img, .image-gallery-container img.live-img, .note-slider .swiper-slide img, .media-container .swiper-slide img, #noteContainer .swiper-slide img, .note-container .swiper-slide img, .note-image-list img"
         case "酷安": return ".message-image-group img.message-image, .feed-pics img, .feed-images img, .feed-detail .image-list img, .feed-image-list img"
-        case "小黑盒": return ".bbs-link-img-slider-slide img, .bbs-link-section-thumb img, .post-images img, .post-detail .image-list img, .article-images img, #post-static figure img"
+        case "小黑盒": return ".header-image__item-image img, .bbs-link-img-slider-slide img, .post-images img, .post-detail .image-list img, .article-images img, #post-static figure img"
         default: return ".gallery-container .aweme-share-swiper-item img, [data-e2e=video-image] img, [data-e2e=feed-active-video] .swiper-slide img"
         }
     }
