@@ -6,7 +6,7 @@ public enum ShelfSort:String,CaseIterable,Codable {
     case recent = "最近收藏", first = "首次收藏", published = "原帖时间", title = "标题", changed = "最近修改"
 }
 
-public enum Grouping:Hashable {
+public enum Grouping:Hashable,Codable {
     case folder(String), tag(String), author(String), platform(String), type(String), album(String), space(String)
     case unread, unsorted, untagged, starred, archived, hidden, trash, images, excerpts, failures
 
@@ -57,13 +57,13 @@ public extension Clip {
         String(displayBody.prefix(max(0,min(count,2000)))).replacingOccurrences(of:"\n",with:" ")
     }
     static func catalog(_ clips:[Clip], folder:Grouping? = nil, filters:[Grouping] = [], search:String = "",
-                        archived:Bool = false, extra:Set<UUID> = [], order:ShelfSort = .recent) -> [Clip] {
+                        archived:Bool = false, extra:Set<UUID> = [], order:ShelfSort = .recent, anyFilter:Bool = false) -> [Clip] {
         let terms = search.split(whereSeparator:\.isWhitespace).map(String.init)
         return Dictionary(grouping:clips,by:\.item).values.compactMap { versions -> Clip? in
             guard let c = preferred(versions), c.isTrashed == (folder == .trash),
                   folder == .trash || folder == .hidden || c.personal.hidden != true,
                   archived || folder == .archived || folder == .trash || folder == .hidden || !c.isArchived,
-                  folder?.includes(c) != false, filters.allSatisfy({ $0.includes(c) }) else { return nil }
+                  folder?.includes(c) != false, (filters.isEmpty || (anyFilter ? filters.contains(where:{ $0.includes(c) }) : filters.allSatisfy({ $0.includes(c) }))) else { return nil }
             if terms.isEmpty || extra.contains(c.item) { return c }
             return preferred(versions.filter { row in terms.allSatisfy { row.matches($0) } })
         }.sorted { a,b in

@@ -46,6 +46,7 @@ private struct BackupIndex: Codable {
     }
 
     static func sizeLimit(_ path: String) -> Int? {
+        if path == Library.organizationFile { return 4 << 20 }
         if path == name || path == rules { return maxIndex }
         let parts = path.components(separatedBy:"/")
         if parts.count == 2, parts[0] == "Personal",
@@ -141,7 +142,7 @@ struct BackupTransaction {
                 let source = stage.at(move.path), installed = root.at(move.path)
                 let parts = move.path.components(separatedBy:"/")
                 let folder = parts.count == 2 && parts.first == "Library" && BackupIndex.uuid(parts[1]) != nil
-                guard folder || move.path == BackupIndex.rules ||
+                guard folder || move.path == BackupIndex.rules || move.path == Library.organizationFile ||
                         (move.path.hasPrefix("Personal/") && BackupIndex.sizeLimit(move.path) != nil)
                 else { throw BackupIndex.invalid }
                 guard !fm.fileExists(atPath:source.path), fm.fileExists(atPath:installed.path) else { continue }
@@ -260,6 +261,11 @@ extension Library {
             let path = BackupIndex.personal(item)
             if fm.fileExists(atPath:root.at(path).path) { try append(path) }
         }
+        let categories = root.at(Self.organizationFile)
+        if fm.fileExists(atPath:categories.path) {
+            try categories.read(OrganizationBook.self).validate()
+            try append(Self.organizationFile)
+        }
         let rules = root.at(BackupIndex.rules)
         if fm.fileExists(atPath:rules.path) {
             try rules.read(RuleBook.self).validate()
@@ -328,6 +334,10 @@ extension Library {
             } else {
                 additions.append(record)
             }
+        }
+        if let record = records[Self.organizationFile] {
+            try stage.at(Self.organizationFile).read(OrganizationBook.self).validate()
+            if !fm.fileExists(atPath:root.at(Self.organizationFile).path) { additions.append(record) }
         }
         var disabled = 0
         if records[BackupIndex.rules] != nil {
