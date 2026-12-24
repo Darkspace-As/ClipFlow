@@ -1,6 +1,14 @@
 # 验收记录 · 2026-12-24
 
-## 最新通过的原生检查
+## 国内适配与分享接收第二阶段
+
+- 代码提交 [bbef4cd](https://github.com/Darkspace-As/ClipFlow/commit/bbef4cd)、[e7cfc34](https://github.com/Darkspace-As/ClipFlow/commit/e7cfc34) 和 [696c3ed](https://github.com/Darkspace-As/ClipFlow/commit/696c3ed)。WSL Swift 6.1.2 开启 CLIPFLOW_LIVE 后 27 项全部通过，含 8 个[国内来源测试](../Tests/CoreTests/DomesticTests.swift)、6 个管线测试、7 个既有来源测试和 6 个 115 模拟测试。W3C 文章另经六个独立进程接收、预览、保存、导出、恢复和重开，读回 17,746 字符及笔记。
+- 通过 `swiftc -swift-version 6 -typecheck -warnings-as-errors Sources/Intake/*.swift`。附件测试在独立任务完成复制后立即删除系统临时文件，再交回接收单。验证未登记无法提交、跨单和重复登记被拒、正式目录文件内容正确。另执行 [share-transfer.sh](verification/share-transfer.sh)，用 Swift 6 完整并发检查与警告即错误设置编译扩展实际复制方法。模拟提供方在后台回调后删除文件，80 个附件逐一核对内容和顺序，缺失附件与取消均未错误提交。只替换了提供方和类型标识，仍需验证真实 UIKit 系统回调。
+- [九个公开输入](CAPABILITIES.md)逐个通过 ZIP 和新库核对，四条取得说明或正文，五条仅来源。抖音四图笔记开启前 N 取得 1 条评论，切回仅页面节点模式实取 0 条，来源显示 1 条。酷安动态取得 368 字符、作者、原始相对时间、评论总数 142，未取得评论正文与图片文件。没有调用第三方代解析、授权 API、账号或音视频下载。
+- Windows Chrome 的[预处理合成样本](verification/preprocess.html)为 PASS，包含 CSS 隐藏、选区、懒加载、帖子 ID 与私有属性过滤。另将已取得的酷安和抖音 HTML 移除站点脚本与外部资源加载，在本机离线执行预处理，再把输出交给 Swift。正文分别为 368 和 43 字符，识别的配图引用各 1 个，两份恢复成功。没有执行外部网页脚本，未用 iOS Safari。环境策略阻止了对外部页面的自动浏览器启动，实际在线结果均来自普通 HTTP 客户端。
+- [页面验证脚本](verification/pages.sh)在 Linux SwiftPM 6.1 下执行。传入一个或多个获准的公开 HTTPS 地址。默认不下载图片，只看本页带标识的评论。设置 CLIPFLOW_IMAGES=1 和 CLIPFLOW_COMMENTS=first 可复跑图片及前 50 条模式。给 CLIPFLOW_HTML_FILE 指定本地预处理结果并传入一个公开原始 URL 时，不请求网页或图片。脚本只输出计数、域名和状态，测试数据在结束时移除。
+
+## 第一阶段原生检查
 
 [GitHub Actions 51594444156](https://github.com/Darkspace-As/ClipFlow/actions/runs/51594444156) 在提交 5be3ba3 运行成功。应用与测试源码和 aa504d6 一致。该次使用标准 Intel Mac 运行器、Xcode 26.6 和 iPhone 17 Pro 模拟器。先对目标设备执行 build-for-testing，再启动模拟器。分配的总时限为 45 分钟。
 
@@ -8,7 +16,7 @@
 - macOS SwiftPM 共 18 项，17 通过，1 项真实网络用例按配置跳过，0 失败。Linux 单独启用真实网络用例后 18 项通过。
 - 模拟器完成安装、首次启动、终止。随后 [testSaveAndReopen](../UITests/ClipFlowUITests.swift) 通过，1 项、0 失败。XCTest 在收件箱输入临时生成的数字文本，加入任务、打开预览、保存、终止应用并重启，进入资料库重新打开条目并核对标题。未向主应用添加测试数据入口。
 - 这项 UI 测试不涉及真实网页、文件选择、系统分享面板、OCR、真机签名或 115。真实文章与 ZIP 往返在 Linux 核心层单独执行。
-- 构建有警告。分享扩展在 NSItemProvider 的回调中捕获非 Sendable 的 Receipt。当前逐附件等待复制完成并返回，使用 Swift 5 语言模式，迁移到严格并发检查前应隔离可变状态。日志另有测试框架签名剥离和部分目标跳过 App Intents 元数据提取的警告。快捷指令仍需实机确认。
+- 该次构建中分享扩展在 NSItemProvider 的回调中捕获了非 Sendable 的 Receipt。第二阶段 bbef4cd 将可变接收单移出回调。日志另有测试框架签名剥离和部分目标跳过 App Intents 元数据提取的警告。快捷指令仍需实机确认。
 
 ## 已执行
 

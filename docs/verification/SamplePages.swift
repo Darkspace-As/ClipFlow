@@ -5,16 +5,21 @@ import ClipCore
 /// Opt-in manual check of user-selected public HTTPS pages. Never print query strings or page content.
 @main struct SamplePages {
     static func main() async throws {
+        let local = ProcessInfo.processInfo.environment["CLIPFLOW_HTML_FILE"]
+        precondition(local == nil || CommandLine.arguments.count == 2, "A local page needs exactly one public source URL")
         for address in CommandLine.arguments.dropFirst() {
             guard let url = URL(string:address), url.web, url.scheme == "https" else { continue }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at:dir) }
             let inbox = Inbox(root:dir)
-            let id = try inbox.enqueue(address)
+            let incoming = try inbox.start()
+            incoming.input.link = address
+            if let local { incoming.input.html = try String(contentsOfFile:local,encoding:.utf8) }
+            let id = try incoming.commit()
             guard let receipt = try inbox.list().first(where:{ $0.id == id }) else { continue }
             let library = Library(inbox:inbox)
             var options = Options()
-            options.pictures = ProcessInfo.processInfo.environment["CLIPFLOW_IMAGES"] == "1"
+            options.pictures = local == nil && ProcessInfo.processInfo.environment["CLIPFLOW_IMAGES"] == "1"
             options.mode = ProcessInfo.processInfo.environment["CLIPFLOW_COMMENTS"] == "first" ? .first : .visible
             let c = try await library.prepare(receipt,options:options)
             print(url.host ?? "-", c.platform, c.bodyResult.rawValue, c.markdown.count,
