@@ -12,6 +12,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 APP = "Payload/ClipFlow.app/"
 SHARE = APP + "PlugIns/ClipFlowShare.appex/"
+WIDGET = APP + "PlugIns/ClipFlowWidget.appex/"
 
 
 def check(ok, message):
@@ -56,11 +57,15 @@ def source_settings():
     config = (ROOT / "Config/Project.xcconfig").read_text(encoding="utf-8")
     settings = dict(re.findall(r"^(\w+)\s*=[ \t]*(.*)$", config, re.M))
     project = (ROOT / "ClipFlow.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
-    for target in ("ClipFlow", "ClipFlowShare"):
+    for target in ("ClipFlow", "ClipFlowShare", "ClipFlowWidget"):
         release = next(line for line in project.splitlines() if "/* " + target + "Release */" in line)
-        check("CODE_SIGN_ENTITLEMENTS = Config/ClipFlow.entitlements;" in release, target + " entitlements")
-    template = plistlib.loads((ROOT / "Config/ClipFlow.entitlements").read_bytes())
-    check(template["com.apple.security.application-groups"] == ["$(CLIP_GROUP)"], "App Group template")
+        path = "Widget/ClipFlowWidget.entitlements" if target == "ClipFlowWidget" else "Config/ClipFlow.entitlements"
+        check(f"CODE_SIGN_ENTITLEMENTS = {path};" in release, target + " entitlements")
+        template = plistlib.loads((ROOT / path).read_bytes())
+        check(template["com.apple.security.application-groups"] == ["$(CLIP_GROUP)"], target + " App Group template")
+        if target == "ClipFlowWidget":
+            check(template["com.apple.developer.default-data-protection"] == "NSFileProtectionComplete",
+                  "widget lock-screen protection template")
     return settings
 
 
@@ -85,9 +90,11 @@ def verify(path, revision, number):
             check(entry.startswith(APP) and "\\" not in entry and ".." not in PurePosixPath(entry).parts, entry)
             check(not stat.S_ISLNK(archive.getinfo(entry).external_attr >> 16), "symbolic link")
             check(not re.search(r"(?i)(\.xctest|uitests|xctest|simulator|\.debug\.dylib|__preview|_codesignature|\.mobileprovision|\.p12)", entry), entry)
-            check("PlugIns/" not in entry or entry.startswith(SHARE), "unexpected plugin")
+            if "PlugIns/" in entry:
+                check(entry.count("PlugIns/") == 1 and entry.startswith((SHARE, WIDGET)), "unexpected plugin")
         check(archive.testzip() is None, "IPA CRC")
-        for base, name, suffix, kind in [(APP, "ClipFlow", "", "APPL"), (SHARE, "ClipFlowShare", ".Share", "XPC!")]:
+        for base, name, suffix, kind in [(APP, "ClipFlow", "", "APPL"), (SHARE, "ClipFlowShare", ".Share", "XPC!"),
+                                         (WIDGET, "ClipFlowWidget", ".Widget", "XPC!")]:
             info = plistlib.loads(archive.read(base + "Info.plist"))
             required = {"CFBundleIdentifier": identifier + suffix, "CFBundleExecutable": name,
                         "CFBundlePackageType": kind, "CFBundleShortVersionString": marketing,
@@ -98,7 +105,8 @@ def verify(path, revision, number):
                 check(info.get(key) == value, f"{name} {key}: {info.get(key)!r} != {value!r}")
             check(info["DTSDKName"].startswith("iphoneos"), "wrong SDK")
             check(sorted(info["UIDeviceFamily"]) == [1, 2], "iPhone and iPad required")
-            check(archive.read(base + "Preprocess.js").replace(b"\r\n", b"\n") == script and script, "Preprocess.js")
+            if base in (APP, SHARE):
+                check(archive.read(base + "Preprocess.js").replace(b"\r\n", b"\n") == script and script, "Preprocess.js")
             executable = archive.getinfo(base + name)
             check(executable.external_attr >> 16 & 0o111, "missing executable permission")
             details = device_binary(archive.read(executable), tuple(map(int, (minimum + ".0").split(".")[:3])))
@@ -112,6 +120,11 @@ def verify(path, revision, number):
                 check(attrs["NSExtensionJavaScriptPreprocessingFile"] == "Preprocess", "share preprocessing")
                 check(attrs["NSExtensionActivationRule"]["NSExtensionActivationSupportsImageWithMaxCount"] == 80,
                       "share activation")
+            elif base == WIDGET:
+                ext = info["NSExtension"]
+                check(ext["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "widget point")
+                check("NSExtensionPrincipalClass" not in ext, "unexpected widget principal class")
+                metadata["widgetDataProtectionRequested"] = "NSFileProtectionComplete"
             else:
                 check(not info.get("DriveAppID"), "unexpected 115 configuration")
                 check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")

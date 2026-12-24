@@ -1,0 +1,306 @@
+import SwiftUI
+import ClipCore
+import Intake
+import ImageIO
+
+enum LayoutStyle:String,CaseIterable {
+    case cards = "卡片", list = "列表", waterfall = "瀑布流", grid = "宫格", timeline = "时间线", covers = "封面流"
+}
+struct Shelf:View {
+    @EnvironmentObject var store:Store
+    @Environment(\.paper) var paper
+    @Environment(\.dynamicTypeSize) var type
+    @AppStorage("layout") var layout = LayoutStyle.cards
+    @AppStorage("galleryColumns") var columns = 3
+    @AppStorage("sort") var order = ShelfSort.recent
+    @AppStorage("archiveSearch") var archiveSearch = false
+    @AppStorage("cardLength") var length = 200
+    @AppStorage("cardPictures") var pictures = 3
+    @AppStorage("cardAuthor") var author = true
+    @AppStorage("semanticSearch") var semantic = false
+    @State private var filters:Set<Grouping> = []
+    @State private var toTrash:[Clip] = []
+    @State private var semanticMatches:Set<UUID> = []
+    @State private var searchStatus = ""
+    @State private var confirmPurge:Clip?
+    @SceneStorage("shelfPosition") var position:String?
+    let group:Grouping?
+    private var searching:Bool { store.area == .search }
+    private var mode:LayoutStyle {
+        if type.isAccessibilitySize { return .list }
+        return group == .images ? .grid : layout
+    }
+    var body:some View {
+        let query = searching ? store.query : ""
+        let extras = store.index.matches(query).union(semanticMatches)
+        let rows = Clip.catalog(store.clips,folder:group,filters:Array(filters),search:query,
+                                archived:searching && archiveSearch,extra:extras,order:order)
+        let selection = rows.filter { store.selectedItems.contains($0.item) }
+        ScrollViewReader { scroll in
+            ScrollView(mode == .covers ? .horizontal : .vertical) {
+                if mode == .covers {
+                    LazyHStack(spacing:14) {
+                        ForEach(rows) { c in
+                            card(c,rows).containerRelativeFrame(.horizontal) { width,_ in min(440,width * 0.84) }
+                        }
+                    }.scrollTargetLayout().padding(16)
+                } else {
+                    LazyVStack(alignment:.leading,spacing:14) {
+                        if !filters.isEmpty {
+                            Button("清除筛选 · " + filters.map(\.title).sorted().joined(separator:"、"),systemImage:"xmark.circle") { filters = [] }
+                        }
+                        if searching && !searchStatus.isEmpty { Text(searchStatus).font(.footnote).foregroundStyle(.secondary) }
+                        if searching && !query.isEmpty { FeatureLinks(query:query) }
+                        contents(rows)
+                    }.padding(.horizontal,14).padding(.vertical,12)
+                }
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .background(paper.ignoresSafeArea())
+            .overlay {
+                if rows.isEmpty && filters.isEmpty && query.isEmpty {
+                    ContentUnavailableView {
+                        Label(group?.title ?? "还没有收藏",systemImage:store.area.icon)
+                    } description: {
+                        Text(group == nil ? "从一个链接、一张照片或一句话开始。" : "这里暂时没有内容。")
+                    } actions: {
+                        if group == nil { Button("开始收录") { store.showInbox() }.buttonStyle(.borderedProminent) }
+                    }
+                }
+            }
+            .onAppear { if let position { scroll.scrollTo(position,anchor:.top) } }
+            .onChange(of:store.selected) { _,key in
+                if let key { position = key.uuidString; scroll.scrollTo(key.uuidString) }
+            }
+            .refreshable { do { try await store.refresh() } catch { store.alert = error.localizedDescription } }
+            .safeAreaInset(edge:.bottom) {
+                if store.selecting { actions(rows:rows,selected:selection).padding(10).flowGlass().padding(6) }
+            }
+            .modifier(FindBar(enabled:searching,text:$store.query))
+            .task(id:query + String(semantic)) {
+                semanticMatches = []
+                searchStatus = ""
+                if semantic && !query.isEmpty {
+                    do {
+                        try await Task.sleep(for:.milliseconds(350))
+                        let result = try await SearchIndex.similar(query,clips:store.items)
+                        try Task.checkCancellation()
+                        semanticMatches = result
+                        searchStatus = "包含 \(result.count) 条本机语义匹配"
+                    } catch { if !Task.isCancelled { searchStatus = error.localizedDescription } }
+                }
+            }
+            .toolbar {
+                ToolbarItemGroup(placement:.topBarTrailing) {
+                    Button(store.selecting ? "完成" : "多选",systemImage:store.selecting ? "checkmark.circle.fill" : "checkmark.circle") {
+                        if store.selecting { store.endSelection() } else { store.selecting = true }
+                    }
+                    filterMenu
+                }
+            }
+            .confirmationDialog("将 \(toTrash.count) 条收藏及其历史版本移到回收站？",isPresented:Binding(get:{ !toTrash.isEmpty },set:{ if !$0 { toTrash = [] } }),titleVisibility:.visible) {
+                Button("移到回收站",role:.destructive) {
+                    store.change(toTrash) { $0.trashedAt = Date() }
+                    store.endSelection()
+                }
+            }
+            .confirmationDialog("永久删除这条收藏的本机版本、附件与笔记？云端归档不受影响。",isPresented:Binding(get:{ confirmPurge != nil },set:{ if !$0 { confirmPurge = nil } }),titleVisibility:.visible) {
+                if let c = confirmPurge {
+                    Button("永久删除",role:.destructive) {
+                        store.perform {
+                            do { try await store.library.purgeTrash(c.item) }
+                            catch { try? await store.refresh(); throw error }
+                            try await store.refresh()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder private func contents(_ rows:[Clip]) -> some View {
+        if rows.isEmpty && (!store.query.isEmpty || !filters.isEmpty) {
+            Text("没有匹配的收藏").foregroundStyle(.secondary)
+        }
+        switch mode {
+        case .timeline:
+            let days = Dictionary(grouping:rows,by:{ Calendar.current.startOfDay(for:$0.lastSaved) })
+            ForEach(days.keys.sorted(by:>),id:\.self) { day in
+                Section {
+                    ForEach(days[day] ?? []) { c in card(c,rows) }
+                } header: {
+                    Label(day.formatted(date:.long,time:.omitted),systemImage:"calendar").font(.headline).padding(.top,10)
+                }
+            }
+        case .grid:
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:max(1,min(columns,6))),spacing:12) {
+                ForEach(rows) { c in card(c,rows) }
+            }
+        case .waterfall:
+            let lanes = waterfall(rows)
+            HStack(alignment:.top,spacing:10) {
+                ForEach(lanes.indices,id:\.self) { lane in
+                    LazyVStack(spacing:10) { ForEach(lanes[lane]) { c in card(c,rows) } }
+                }
+            }
+        default:
+            ForEach(rows) { c in card(c,rows) }
+        }
+    }
+    private func waterfall(_ rows:[Clip]) -> [[Clip]] {
+        var lanes = [[Clip](),[Clip]()]
+        var heights = [0,0]
+        for c in rows {
+            let i = heights[0] <= heights[1] ? 0 : 1
+            lanes[i].append(c)
+            heights[i] += 6 + min(8,c.cardText(length).count / 12) + min(pictures,c.localImages.count) * 4
+        }
+        return lanes
+    }
+    private func card(_ c:Clip,_ rows:[Clip]) -> some View {
+        Button {
+            if store.selecting {
+                if !store.selectedItems.insert(c.item).inserted { store.selectedItems.remove(c.item) }
+            } else {
+                position = c.id.uuidString
+                store.open(c,list:group == .trash ? nil : rows)
+            }
+        } label: {
+            VStack(alignment:.leading,spacing:9) {
+                if mode != .list && pictures > 0 {
+                    let photos = Array(c.localImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
+                    if !photos.isEmpty {
+                        let cells = Array(repeating:GridItem(.flexible(),spacing:4),count:min(3,photos.count))
+                        LazyVGrid(columns:cells,spacing:4) {
+                            ForEach(photos.indices,id:\.self) { i in
+                                if let path = photos[i].path {
+                                    LocalThumb(file:store.library.saved(c.id).appending(path:path))
+                                        .aspectRatio(mode == .covers ? 0.82 : photos.count == 1 && mode == .cards ? 1.8 : 1,contentMode:.fit)
+                                }
+                            }
+                        }
+                    } else if mode == .covers || mode == .grid {
+                        ZStack {
+                            RoundedRectangle(cornerRadius:12).fill(Color.accentColor.opacity(0.12))
+                            Text(String(c.displayTitle.prefix(2))).font(.largeTitle.bold()).foregroundStyle(.tint)
+                        }.aspectRatio(1,contentMode:.fit)
+                    }
+                }
+                HStack(spacing:6) {
+                    if store.selecting { Image(systemName:store.selectedItems.contains(c.item) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
+                    if c.isStarred { Image(systemName:"star.fill").foregroundStyle(.orange).accessibilityLabel("星标") }
+                    if c.personal.readAt == nil { Circle().fill(Color.accentColor).frame(width:6,height:6).accessibilityLabel("未读") }
+                    Text(c.displayTitle).font(mode == .grid ? .subheadline.weight(.medium) : .headline).lineLimit(3)
+                }
+                if group == .excerpts {
+                    Text(c.personal.highlights + "\n" + c.personal.notes).font(.callout).lineLimit(5)
+                } else if mode != .list && mode != .grid && length > 0 && !c.cardText(length).isEmpty {
+                    Text(c.cardText(length)).font(.subheadline).lineLimit(mode == .waterfall ? 8 : 5).foregroundStyle(.secondary)
+                }
+                if mode != .grid {
+                    HStack {
+                        Text(author ? c.displayAuthor ?? c.platform : c.platform).lineLimit(1)
+                        if c.isArchived { Image(systemName:"archivebox").accessibilityLabel("已归档") }
+                        Spacer()
+                        Text(c.lastSaved,style:.date)
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
+                if Grouping.failures.includes(c) {
+                    Label(c.warnings.first ?? "部分资源未保存，打开后可补采",systemImage:"exclamationmark.circle")
+                        .font(.caption).foregroundStyle(.orange).lineLimit(2)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(mode == .grid ? 6 : 14)
+                .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("shelf.open")
+        .contextMenu {
+            if c.isTrashed {
+                Button("恢复",systemImage:"arrow.uturn.backward") { store.change([c]) { $0.trashedAt = nil } }
+                Button("永久删除",systemImage:"trash",role:.destructive) { confirmPurge = c }
+            } else {
+                Button(c.isStarred ? "取消星标" : "星标",systemImage:"star") { store.change([c]) { $0.starred = !c.isStarred } }
+                Button("整理",systemImage:"folder") { store.organizing = [c] }
+                Button(c.isArchived ? "移出归档" : "归档",systemImage:"archivebox") { store.change([c]) { $0.archived = !c.isArchived } }
+                Button(c.personal.hidden == true ? "取消隐藏" : "隐藏",systemImage:"eye.slash") { store.change([c]) { $0.hidden = $0.hidden != true } }
+                if c.original != nil { Button("重新解析",systemImage:"arrow.clockwise") { store.recapture(c) } }
+                Button("移到回收站",systemImage:"trash",role:.destructive) { toTrash = [c] }
+            }
+        }
+        .draggable(c.item.uuidString)
+        .id(c.id.uuidString)
+    }
+    private func actions(rows:[Clip],selected:[Clip]) -> some View {
+        HStack(spacing:18) {
+            Button("全选 \(selected.count)") { store.selectedItems = Set(rows.map(\.item)) }
+            Group {
+                if group == .trash {
+                    Button("恢复") { store.change(selected) { $0.trashedAt = nil }; store.endSelection() }
+                } else {
+                    Button("星标",systemImage:"star") { store.change(selected) { $0.starred = true }; store.endSelection() }
+                    Button("整理",systemImage:"folder") { store.organizing = selected }
+                    Button("切换归档",systemImage:"archivebox") {
+                        let archive = selected.contains { !$0.isArchived }
+                        store.change(selected) { $0.archived = archive }
+                        store.endSelection()
+                    }
+                    Button("批量导出",systemImage:"square.and.arrow.up") {
+                        store.perform { store.exportURL = try await store.library.batchExport(selected) }
+                    }
+                    Button("回收",systemImage:"trash",role:.destructive) { toTrash = selected }
+                }
+            }.labelStyle(.iconOnly).disabled(selected.isEmpty)
+        }.buttonStyle(.borderless)
+    }
+    private var filterMenu:some View {
+        Menu("视图与筛选",systemImage:"slider.horizontal.3") {
+            if group != .images {
+                Picker("布局",selection:$layout) {
+                    ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            if mode != .timeline {
+                Picker("排序",selection:$order) {
+                    ForEach(ShelfSort.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            Menu("筛选") {
+                ForEach([Grouping.unread,.unsorted,.untagged,.starred,.images,.failures],id:\.self) { choice($0) }
+                ForEach(ShelfGroup.make(store.items)) { section in
+                    Menu(section.name) { ForEach(section.groups,id:\.self) { choice($0) } }
+                }
+            }
+            Button("清除筛选") { filters = [] }
+        }
+    }
+    private func choice(_ key:Grouping) -> some View {
+        Toggle(key.title,isOn:Binding(get:{ filters.contains(key) },set:{ if $0 { filters.insert(key) } else { filters.remove(key) } }))
+    }
+}
+private struct FindBar:ViewModifier {
+    let enabled:Bool
+    @Binding var text:String
+    func body(content:Content) -> some View {
+        if enabled { content.searchable(text:$text,placement:.navigationBarDrawer(displayMode:.always),prompt:"正文、评论、笔记、OCR 或设置") }
+        else { content }
+    }
+}
+struct LocalThumb:View {
+    let file:URL
+    @State private var image:UIImage?
+    var body:some View {
+        Color.secondary.opacity(0.07).overlay {
+            if let image { Image(uiImage:image).resizable().scaledToFill().accessibilityHidden(true) }
+            else { Image(systemName:"photo").foregroundStyle(.secondary) }
+        }.clipShape(RoundedRectangle(cornerRadius:11))
+            .task(id:file) {
+                let source = file
+                let result = await Task.detached(priority:.utility) { () -> UIImage? in
+                    let options:[CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+                        kCGImageSourceThumbnailMaxPixelSize:800,kCGImageSourceCreateThumbnailWithTransform:true]
+                    guard let src = CGImageSourceCreateWithURL(source as CFURL,nil),
+                          let thumb = CGImageSourceCreateThumbnailAtIndex(src,0,options as CFDictionary) else { return nil }
+                    return UIImage(cgImage:thumb)
+                }.value
+                if !Task.isCancelled { image = result }
+            }
+    }
+}

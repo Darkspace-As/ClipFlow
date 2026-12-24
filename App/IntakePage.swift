@@ -1,0 +1,186 @@
+import SwiftUI
+import ClipCore
+import Intake
+import UniformTypeIdentifiers
+import AVFoundation
+
+struct CaptureList:View {
+    @EnvironmentObject var store:Store
+    @State private var text = ""
+    @FocusState private var typing:Bool
+    @State private var importing = false
+    @State private var screenshots = false
+    @State private var bookmarks = false
+    @State private var camera = false
+    @State private var discard:Input?
+    @State private var onlyLink = false
+    @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
+    var body: some View {
+        List {
+            if store.localOnly { Text("主应用使用独立资料区。请为各目标配置相同的 App Group 后使用分享。").foregroundStyle(.orange) }
+            Section {
+                TextField("粘贴网址、分享文本或灵感",text:$text,axis:.vertical).lineLimit(2...6)
+                    .focused($typing).accessibilityIdentifier("capture.input")
+                HStack {
+                    PasteButton(payloadType:String.self) { text = $0.joined(separator:"\n") }
+                    Menu("导入",systemImage:"paperclip") {
+                        Button("照片、文件或本地视频") { choose() }
+                        Button("截图与文字识别") { choose(ocr:true) }
+                        Button("HTML 书签或链接列表") { choose(links:true) }
+                        Button("恢复单条 ZIP 或归档目录") { choose() }
+                        Button("相机快照") {
+                            guard UIImagePickerController.isSourceTypeAvailable(.camera) else { store.alert = "这台设备没有可用相机。"; return }
+                            Task {
+                                if await AVCaptureDevice.requestAccess(for:.video) { camera = true }
+                                else { store.alert = "请在系统设置中允许摘存使用相机。" }
+                            }
+                        }
+                    }.disabled(store.busy)
+                    Spacer()
+                    Button("收录",systemImage:"arrow.up.circle.fill") {
+                        do { try store.add(text,destination:folder,onlyLink:onlyLink); text = ""; typing = false }
+                        catch { store.alert = error.localizedDescription }
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("capture.add")
+                }
+                DisclosureGroup("存入 · " + folder) {
+                    TextField("默认文件夹",text:$folder)
+                    Toggle("只存网址，不请求网页",isOn:$onlyLink)
+                }
+            } footer: { Text("链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
+            if store.busy { ProgressView("正在复制或校验…") }
+            Section {
+                if store.queue.isEmpty {
+                    ContentUnavailableView("没有待确认内容",systemImage:"tray",description:Text("也可以从 Safari 或照片分享给摘存。"))
+                }
+                ForEach(store.queue) { input in
+                    entry(input)
+                        .swipeActions {
+                            if store.current != input.id {
+                                Button("丢弃",role:.destructive) { discard = input }
+                            }
+                        }
+                }
+            } header:{
+                HStack {
+                    Text("待确认 · \(store.queue.count)")
+                    Spacer()
+                    if store.paused { Button("继续队列") { store.paused = false; store.resume() } }
+                    else if store.current != nil { Button("暂停提取") { store.pause() } }
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of:store.pendingDrop,initial:true) { _,raw in
+            if let raw {
+                text = [text,raw].filter { !$0.isEmpty }.joined(separator:"\n")
+                store.pendingDrop = nil
+            }
+        }
+        .confirmationDialog("丢弃任务和暂存附件？",isPresented:Binding(get:{ discard != nil },set:{ if !$0 { discard = nil } }),titleVisibility:.visible) {
+            if let input = discard {
+                Button("丢弃本次收录",role:.destructive) {
+                    store.perform { try await store.library.discard(input.id); try await store.refresh() }
+                }
+            }
+        }
+        .fileImporter(isPresented:$importing,allowedContentTypes:bookmarks ? [.html,.plainText] : [.data,.folder],allowsMultipleSelection:true) { result in
+            do { store.receive(try result.get(),screenshots:screenshots,destination:folder,links:bookmarks) }
+            catch { if (error as NSError).code != NSUserCancelledError { store.alert = error.localizedDescription } }
+        }
+        .fullScreenCover(isPresented:$camera) {
+            Camera { photo in
+                camera = false
+                guard let photo else { return }
+                do {
+                    let file = FileManager.default.temporaryDirectory.appending(path:UUID().uuidString + ".jpg")
+                    defer { try? FileManager.default.removeItem(at:file) }
+                    guard let data = photo.jpegData(compressionQuality:1) else { throw Problem("无法编码照片，请重拍。") }
+                    try data.write(to:file,options:.atomic)
+                    let receipt = try store.library.inbox.start()
+                    try receipt.copy(file)
+                    receipt.input.destination = folder
+                    try receipt.commit()
+                    store.resume()
+                } catch { store.alert = error.localizedDescription }
+            }.ignoresSafeArea()
+        }
+    }
+    func choose(ocr:Bool = false,links:Bool = false) {
+        screenshots = ocr
+        bookmarks = links
+        importing = true
+    }
+    @ViewBuilder func entry(_ input:Input) -> some View {
+        if let clip = store.previews[input.id] {
+            NavigationLink { Preview(input:input,initial:clip) } label: { ClipRow(clip:clip) }
+                .accessibilityIdentifier("capture.preview")
+        } else {
+            VStack(alignment:.leading,spacing:5) {
+                Text(input.link ?? (input.text.isEmpty ? "附件 \(input.files.count) 个" : input.text)).lineLimit(2)
+                Text(input.received.formatted()).font(.caption).foregroundStyle(.secondary)
+                if store.current == input.id { ProgressView("正在提取…") }
+                else if let failure = store.failed[input.id] {
+                    Text(failure).foregroundStyle(.orange)
+                    Button("重试") { store.retry(input) }.buttonStyle(.bordered)
+                    if let raw = input.link, let url = URL(string:raw), url.web { Link("打开原文",destination:url) }
+                } else { Text(input.link == nil ? "已暂存，待处理" : "已存链接，待解析").foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+private struct Camera:UIViewControllerRepresentable {
+    let completion:(UIImage?)->Void
+    func makeCoordinator() -> Delegate { Delegate(completion) }
+    func makeUIViewController(context:Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ uiViewController:UIImagePickerController,context:Context) {}
+    final class Delegate:NSObject,UIImagePickerControllerDelegate,UINavigationControllerDelegate {
+        let completion:(UIImage?)->Void
+        init(_ completion:@escaping (UIImage?)->Void) { self.completion = completion }
+        func imagePickerControllerDidCancel(_ picker:UIImagePickerController) { completion(nil) }
+        func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]) {
+            completion(info[.originalImage] as? UIImage)
+        }
+    }
+}
+
+struct ClipRow:View {
+    let clip:Clip
+    var body:some View {
+        VStack(alignment:.leading,spacing:7) {
+            Text(clip.platform + "  ·  " + (clip.displayAuthor ?? clip.category)).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+            Text(clip.displayTitle).font(.headline).lineLimit(2)
+            Text(clip.summary).font(.caption).foregroundStyle(.secondary)
+            if let warning = clip.warnings.first { Text(warning).font(.caption).foregroundStyle(.orange) }
+        }.padding(.vertical,6)
+    }
+}
+struct Jobs:View {
+    @EnvironmentObject var store:Store
+    var body:some View {
+        List {
+            CloudTasks()
+            Section("接收") {
+                ForEach(store.queue) { input in
+                    VStack(alignment:.leading) {
+                        Text(store.previews[input.id]?.title ?? input.link ?? "文件与文字").lineLimit(2)
+                        Text(store.current == input.id ? "正在提取" : store.previews[input.id] == nil ? "待处理" : "请在收件箱确认").foregroundStyle(.secondary)
+                    }
+                }
+                Button("继续处理") { store.paused = false; store.resume() }.disabled(store.current != nil)
+            }
+            Section("本机快照 · \(store.clips.count)") {
+                ForEach(store.clips.filter { !$0.isTrashed && $0.personal.hidden != true }) { clip in
+                    Button { store.open(clip) } label: { ClipRow(clip:clip) }
+                }
+            }
+        }
+    }
+}

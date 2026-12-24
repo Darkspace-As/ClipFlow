@@ -10,6 +10,9 @@ final class ClipFlowUITests:XCTestCase {
         func find(_ id:String) -> XCUIElement {
             app.descendants(matching:.any).matching(identifier:id).firstMatch
         }
+        let addButton = find("magic.action")
+        XCTAssertTrue(addButton.waitForExistence(timeout:40),app.debugDescription)
+        addButton.tap()
         let field = find("capture.input")
         XCTAssertTrue(field.waitForExistence(timeout:40),app.debugDescription)
         field.tap()
@@ -24,9 +27,6 @@ final class ClipFlowUITests:XCTestCase {
         XCTAssertTrue(find("shelf.open").waitForExistence(timeout:30),app.debugDescription)
         app.terminate()
         app.launch()
-        let shelf = app.tabBars.buttons["资料库"]
-        XCTAssertTrue(shelf.waitForExistence(timeout:30),app.debugDescription)
-        shelf.tap()
         let item = find("shelf.open")
         XCTAssertTrue(item.waitForExistence(timeout:20),app.debugDescription)
         item.tap()

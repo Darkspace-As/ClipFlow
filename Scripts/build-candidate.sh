@@ -17,7 +17,8 @@ xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -configuration Release \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
   CLIPFLOW_REVISION="$revision" CURRENT_PROJECT_VERSION="$number" build
 app="$build/Build/Products/Release-iphoneos/ClipFlow.app"
-for binary in "$app/ClipFlow" "$app/PlugIns/ClipFlowShare.appex/ClipFlowShare"; do
+for binary in "$app/ClipFlow" "$app/PlugIns/ClipFlowShare.appex/ClipFlowShare" \
+    "$app/PlugIns/ClipFlowWidget.appex/ClipFlowWidget"; do
     test -x "$binary"
     xcrun vtool -show-build "$binary"
     if codesign -d "$binary" 2>/dev/null; then

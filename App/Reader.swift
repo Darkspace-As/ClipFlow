@@ -1,6 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AVKit
+import Photos
+import ImageIO
+import Combine
 import WebKit
 import ClipCore
 import Intake
@@ -14,10 +17,30 @@ struct Preview:View {
     @State private var addingPage = false
     @EnvironmentObject private var cloud:Cloud
     @State private var upload = false
+    @State private var forceVersion = false
+    @State private var confirmRetry = false
+    @State private var confirmLeave = false
+    @State private var retryLinkOnly = false
+    private var original: Clip { store.previews[input.id] ?? clip }
+    private var requiredVersion: Bool { input.forceVersion == true || input.repair != nil }
+    private var changed: Bool {
+        original.title != clip.title || original.personal != clip.personal ||
+            original.ocr != clip.ocr || original.correction != clip.correction
+    }
     init(input:Input,initial:Clip) { self.input = input; _clip = State(initialValue:initial) }
     var body:some View {
         Form {
-            Section("本机保存 · 新快照") {
+            Section("保存到本机") {
+                if let prior = store.clips.first(where: { $0.identity == clip.identity }) {
+                    Text("已收藏 · " + prior.displayTitle).font(.caption).foregroundStyle(.secondary)
+                    if requiredVersion {
+                        Text("本次补采会新建版本，已编辑正文和笔记保留。").font(.caption)
+                    } else {
+                        Toggle("另存为新版本", isOn: $forceVersion)
+                        Text("关闭时执行收录策略 · " + (input.duplicatePolicy ?? DuplicatePolicy.version.rawValue))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 TextField("标题",text:$clip.title,axis:.vertical).font(.headline)
                 TextField("收藏夹",text:$clip.personal.collection)
                 TextField("标签，以逗号分隔",text:$clip.personal.tags)
@@ -29,19 +52,19 @@ struct Preview:View {
                 if !cloud.configured { Text("115 待配置，可直接保存到本机。").font(.caption) }
                 else if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
-                if let url = clip.original.flatMap({ URL(string:$0) }) { Link("打开原文",destination:url) }
+                if let url = clip.original.flatMap({ URL(string:$0) }), url.web { Link("打开原文",destination:url) }
             }
             Section {
                 Button(input.repair == nil ? "按当前设置重新采集" : "重新执行本次补采") { retry(false) }
                 if input.link != nil && input.repair == nil {
                     Button("仅保留来源与用户附件") { retry(true) }
                     if clip.bodyResult != .saved {
-                        Button("为此链接补充 HTML，另建预览") { addingPage = true }
+                        Button("为此链接补充 HTML，另建预览") { addingPage = true }.disabled(changed)
                     }
                 }
-            } footer: { Text("重新采集会重新生成本次预览，请先确认要保留的校订。") }
+            } footer: { Text(changed ? "请先保存校订，再从阅读页补采。重新采集会丢弃本次修改。" : "重新采集会重新生成本次预览。") }
             .disabled(store.current != nil || saving)
-            RepairControls(clip:clip).disabled(saving)
+            RepairControls(clip:clip).disabled(saving || changed)
             Section("本次正文") {
                 Article(text:clip.markdown)
                 TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
@@ -52,7 +75,29 @@ struct Preview:View {
             if !clip.pictures.isEmpty { Section("图片文字识别 · 可修正") { TextEditor(text:$clip.ocr).frame(minHeight:100) } }
             ThreadView(clip:clip,root:store.library.draft(clip.id))
         }
+        .modifier(ReadingLinks())
         .navigationTitle("预览").navigationBarTitleDisplayMode(.inline)
+        .disabled(saving || store.current == input.id)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("返回收录", systemImage: "chevron.backward") {
+                    if changed { confirmLeave = true } else { dismiss() }
+                }
+                .disabled(saving || store.current == input.id)
+                .confirmationDialog("放弃预览中的修改？原始输入仍保留在收件箱。", isPresented: $confirmLeave, titleVisibility: .visible) {
+                    Button("放弃修改", role: .destructive) { dismiss() }
+                }
+            }
+        }
+        .overlay {
+            if saving || store.current == input.id {
+                ProgressView(saving ? "正在保存" : "正在重新采集").padding().flowGlass()
+            }
+        }
+        .confirmationDialog("重新采集会丢弃本次尚未保存的修改。", isPresented: $confirmRetry, titleVisibility: .visible) {
+            Button("放弃修改，重新采集", role: .destructive) { reload(retryLinkOnly) }
+        }
         .fileImporter(isPresented:$addingPage,allowedContentTypes:[.html]) { result in
             guard case .success(let file) = result else {
                 if case .failure(let error) = result { store.alert = error.localizedDescription }
@@ -63,7 +108,7 @@ struct Preview:View {
                 defer { if access { file.stopAccessingSecurityScopedResource() } }
                 try await store.library.supplement(clip,page:file)
                 dismiss()
-                store.resume()
+                store.showInbox()
             }
         }
         .safeAreaInset(edge:.bottom) {
@@ -71,18 +116,21 @@ struct Preview:View {
                 saving = true
                 store.perform {
                     defer { saving = false }
-                    let committed = try await store.library.save(clip)
-                    try await store.refresh()
-                    dismiss()
-                    store.tab = upload ? 2 : 1
+                    let committed = try await store.savePreview(clip, forceVersion: forceVersion)
                     if upload { cloud.enqueue(committed,store:store) }
                 }
             } label: { Label("保存到本机",systemImage:"tray.and.arrow.down.fill").frame(maxWidth:.infinity) }
             .modifier(SaveButtonStyle()).controlSize(.large).padding().accessibilityIdentifier("capture.save")
-            .disabled(saving || store.current != nil || clip.title.isEmpty)
+            .disabled(saving || store.current != nil || clip.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
     private func retry(_ linkOnly:Bool) {
+        if changed {
+            retryLinkOnly = linkOnly
+            confirmRetry = true
+        } else { reload(linkOnly) }
+    }
+    private func reload(_ linkOnly: Bool) {
         var options = store.options
         options.sourceOnly = linkOnly
         store.perform {
@@ -92,104 +140,524 @@ struct Preview:View {
     }
 }
 
-struct Reader:View {
-    @EnvironmentObject var store:Store
-    @State private var clip:Clip
-    @State private var share = false
-    @Environment(\.dismiss) private var dismiss
-    @State private var deleting = false
-    @EnvironmentObject private var cloud:Cloud
-    init(initial:Clip) { _clip = State(initialValue:initial) }
-    var body:some View {
-        List {
-            Section {
-                Text(clip.title).font(.system(.largeTitle,design:.serif,weight:.bold)).textSelection(.enabled)
-                    .accessibilityIdentifier("reader.title")
-                Text([clip.author,clip.publishedText,clip.platform].compactMap{$0}.joined(separator:" · ")).foregroundStyle(.secondary)
-                if let s = clip.selection, !s.isEmpty { Text("选中文字\n"+s).font(.callout).textSelection(.enabled) }
-                if let s = clip.sharedText { Text("分享附文\n"+s).foregroundStyle(.secondary).textSelection(.enabled) }
-                Article(text:clip.markdown)
-                if let correction = clip.correction { Text("用户补充").font(.headline); Text(correction).textSelection(.enabled) }
-                if !clip.ocr.isEmpty { Text("图片文字识别").font(.headline); Text(clip.ocr).textSelection(.enabled) }
-            }.listRowSeparator(.hidden)
-            Media(clip:clip,root:store.library.saved(clip.id))
-            ThreadView(clip:clip,root:store.library.saved(clip.id))
-            RepairControls(clip:clip)
-            Section("来源与版本") {
-                if let url = clip.original.flatMap({ URL(string:$0) }), url.web {
-                    Link("打开原文",destination:url)
-                    Button("重新采集为新快照") {
-                        do { try store.add(url.absoluteString); store.tab = 0 } catch { store.alert = error.localizedDescription }
-                    }
-                }
-                Text(clip.provenance+" · "+clip.adapter)
-                if let id = clip.sourceID { LabeledContent("内容编号",value:id).textSelection(.enabled) }
-                if let handle = clip.handle { LabeledContent("作者账号",value:handle) }
-                if let profile = clip.profile.flatMap({ URL(string:$0) }), profile.web { Link("作者主页",destination:profile) }
-                if let publication = clip.published { LabeledContent("发布时间",value:publication.formatted()) }
-                if let edited = clip.modifiedText { LabeledContent("编辑信息",value:edited) }
-                if let date = clip.uploadedText { LabeledContent("来源上传时间",value:date) }
-                LabeledContent("采集",value:clip.captured.formatted())
-                LabeledContent("正文",value:clip.bodyResult.rawValue)
-                let versions = store.clips.filter { $0.item == clip.item }
-                if versions.count > 1 {
-                    Picker("保存版本",selection:Binding(get:{ clip.id },set:{ id in
-                        if let item = versions.first(where:{ $0.id == id }) { clip = item }
-                    })) {
-                        ForEach(versions) { snapshot in
-                            Text(snapshot.captured.formatted(date:.numeric,time:.standard) + " · " + snapshot.bodyResult.rawValue)
-                                .tag(snapshot.id)
-                        }
-                    }
-                }
-                ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
-            }
-            Section("个人资料") {
-                TextField("标签",text:$clip.personal.tags)
-                TextField("收藏夹",text:$clip.personal.collection)
-                TextField("高亮摘录",text:$clip.personal.highlights,axis:.vertical)
-                TextField("个人笔记",text:$clip.personal.notes,axis:.vertical)
-                Button("保存个人资料") { store.perform { try await store.library.annotate(clip); try await store.refresh(); store.alert = "已保存" } }
-            }
-            Section {
-                Button("删除本机快照",role:.destructive) { deleting = true }
-            }
-        }
-        .confirmationDialog("仅删除此快照及其附件。115 归档和独立上传任务将保留。",isPresented:$deleting,titleVisibility:.visible) {
-            Button("删除本机快照",role:.destructive) {
-                store.perform { try await store.library.deleteSnapshot(clip.id); try await store.refresh(); dismiss() }
-            }
-        }
-        .navigationTitle("阅读").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Menu("导出",systemImage:"square.and.arrow.up") {
-                Button("导出 Markdown 目录") { export(false) }
-                Button("导出 ZIP 归档") { export(true) }
-                Button(cloud.configured ? "上传 115 归档" : "115 待配置") { cloud.enqueue(clip,store:store) }
-                    .disabled(!cloud.configured)
-            }
-        }
-        .sheet(isPresented:$share) { if let url = store.exportURL { Activity(url:url) } }
-    }
-    private func export(_ zipped:Bool) {
-        store.perform { store.exportURL = try await store.library.export(clip,zipped:zipped); share = true }
+struct Reader: View {
+    let initial: Clip
+    @EnvironmentObject private var store: Store
+    var body: some View {
+        let active = store.clips.first { $0.id == initial.id } ?? initial
+        ReadingPage(clip: active).id(active.id)
     }
 }
 
-struct Article:View {
-    let text:String
-    var body:some View {
-        let blocks = text.components(separatedBy:"\n\n").filter { !$0.isEmpty }
-        ForEach(blocks.indices,id:\.self) { index in
-            let block = blocks[index]
-            if block.hasPrefix("#") {
-                Text(String(block.drop(while:{ $0 == "#" || $0 == " " }))).font(.title2.bold())
-            } else if block.hasPrefix("~~~") || block.hasPrefix("|") {
-                ScrollView(.horizontal) { Text(block).font(.system(.body,design:.monospaced)).textSelection(.enabled) }
+private enum ReaderPanel: String, Identifiable {
+    case outline, appearance, source, notes, edit, comments, attachments, translate, selection
+    var id: String { rawValue }
+    var editing: Bool { self == .notes || self == .edit }
+}
+
+private struct WebDestination: Identifiable {
+    let id: URL
+}
+
+private struct ReadingLinks: ViewModifier {
+    @AppStorage("reading.safari") private var internalBrowser = true
+    @State private var destination: WebDestination?
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.web else { return .discarded }
+                if internalBrowser { destination = WebDestination(id: url); return .handled }
+                return .systemAction
+            })
+            .sheet(item: $destination) { target in ReaderWebPage(url: target.id) }
+    }
+}
+
+private struct ReadingPage: View {
+    let clip: Clip
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var cloud: Cloud
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var document: ReadingDocument
+    @State private var position: Int?
+    @State private var endVisible = false
+    private var progress: Double { endVisible && !document.blocks.isEmpty ? 1 : document.progress(at: position) }
+    @State private var panel: ReaderPanel?
+    @State private var editBase: Clip?
+    @State private var excerpt: String?
+    @State private var immersive = false
+    @State private var confirmTrash = false
+    @State private var exporting: Task<Void, Never>?
+    @State private var idleOwner = UUID()
+    @State private var gallery: Asset?
+    @AppStorage("reading.magic") private var magic = true
+    @AppStorage("magic.leading") private var magicLeading = false
+    private var style = ReaderTypography()
+    private var root: URL { store.library.saved(clip.id) }
+    private var positionKey: String { "reading.position." + clip.id.uuidString }
+
+    init(clip: Clip) {
+        self.clip = clip
+        _document = State(initialValue: ReadingDocument(clip.displayBody))
+    }
+
+    var body: some View {
+        content
+            .navigationBarBackButtonHidden(true)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(immersive ? .hidden : .visible, for: .navigationBar)
+            .toolbar { navigation }
+            .safeAreaInset(edge: .bottom) { tools }
+            .sheet(item: $panel) { selected in
+                NavigationStack {
+                    panelContent(selected)
+                        .modifier(ReadingLinks())
+                        .toolbar {
+                            if !selected.editing {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("完成") { panel = nil }
+                                }
+                            }
+                        }
+                }
+            }
+            .fullScreenCover(item: $gallery) { asset in
+                PhotoDeck(clip: clip, root: root, selected: asset)
+            }
+            .confirmationDialog("将此收藏及全部版本移到回收站？", isPresented: $confirmTrash, titleVisibility: .visible) {
+                Button("移到回收站", role: .destructive) { store.moveToTrash(clip) }
+            } message: { Text("可在回收站恢复。不会删除 115 归档。") }
+            .onAppear {
+                if style.remember, let index = UserDefaults.standard.object(forKey: positionKey) as? Int,
+                   document.blocks.indices.contains(index) { position = index }
+                updateIdle()
+            }
+            .onChange(of: store.editTarget, initial: true) { _, target in
+                guard target == clip.id else { return }
+                store.editTarget = nil
+                if panel == nil { edit(notes: true) }
+            }
+            .onChange(of: position) { _, current in
+                if style.remember, let current, current >= -1 {
+                    UserDefaults.standard.set(min(current, document.blocks.count - 1), forKey: positionKey)
+                }
+            }
+            .onChange(of: clip.displayBody) { _, body in
+                document = ReadingDocument(body)
+                position = -1
+                UserDefaults.standard.removeObject(forKey: positionKey)
+            }
+            .onChange(of: style.awake) { _, _ in updateIdle() }
+            .onChange(of: scene) { _, _ in updateIdle() }
+            .onDisappear {
+                exporting?.cancel()
+                ReadingIdle.update(idleOwner, active: false)
+            }
+    }
+
+    private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 19) {
+                header.id(-1)
+                ForEach(document.blocks) { block in
+                    paragraph(block).id(block.id)
+                }
+                footer.id(document.blocks.count)
+                    .onAppear { endVisible = true }
+                    .onDisappear { endVisible = false }
+            }
+            .scrollTargetLayout()
+            .frame(maxWidth: 738, alignment: .leading)
+            .padding(.horizontal, style.inset)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollPosition(id: $position, anchor: .top)
+        .background(style.paper.surface.ignoresSafeArea())
+        .foregroundStyle(style.paper.ink)
+        .modifier(ReadingLinks())
+        .simultaneousGesture(DragGesture(minimumDistance: 42).onEnded { value in
+            guard immersive, value.translation.width > 84,
+                  value.translation.width > abs(value.translation.height) * 2 else { return }
+            immersive = false
+        }, including: immersive ? .all : .subviews)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text(clip.platform).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(verbatim: clip.displayTitle)
+                .font(.system(.largeTitle, design: .serif, weight: .bold))
+                .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("reader.title")
+            let byline = [clip.displayAuthor, clip.publishedText ?? clip.published?.formatted()]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !byline.isEmpty { Text(verbatim: byline).font(.subheadline).foregroundStyle(.secondary) }
+            if let url = clip.original.flatMap({ URL(string: $0) }), url.web {
+                Link(destination: url) { Label("查看原网页", systemImage: "safari") }
+            }
+            if let selection = clip.selection, !selection.isEmpty { insetText("选中文字", selection) }
+            if let shared = clip.sharedText, !shared.isEmpty { insetText("分享附文", shared) }
+            if !clip.failedPictures.isEmpty || !clip.warnings.isEmpty ||
+                (clip.original != nil && clip.bodyResult != .saved) {
+                Button { panel = .source } label: {
+                    Label("正文\(clip.bodyResult.rawValue) · \(clip.summary)\n查看详情或补采", systemImage: "exclamationmark.circle")
+                        .font(.footnote).multilineTextAlignment(.leading)
+                }
+            }
+            if document.blocks.isEmpty && !clip.assets.isEmpty {
+                if let first = clip.pictures.first(where: { $0.path != nil }), let path = first.path {
+                    picture(first, path: path)
+                } else if let video = clip.assets.first(where: { $0.role == .video && $0.path != nil }), let path = video.path {
+                    SavedVideo(url: root.appending(path: path), id: video.id)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func paragraph(_ block: ReadingDocument.Block) -> some View {
+        if style.format == .rich, let path = block.imagePath,
+           let asset = clip.pictures.first(where: { $0.path == path }) {
+            picture(asset, path: path)
+        } else {
+            ReadingBlockView(block: block, style: style)
+                .contextMenu {
+                    Button("摘录这一段", systemImage: "highlighter") { edit(notes: true, selected: block.text) }
+                    Button("复制段落", systemImage: "doc.on.doc") { copy(block.plain(links: style.copyLinks)) }
+                }
+        }
+    }
+
+    private func picture(_ asset: Asset, path: String) -> some View {
+        Button { gallery = asset } label: {
+            VStack(spacing: 8) {
+                Photo(url: root.appending(path: path), maxPixel: 1500).frame(maxHeight: 560)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                if let caption = asset.caption {
+                    Text(verbatim: caption).font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("全屏查看图集")
+    }
+
+    private func insetText(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(verbatim: value).textSelection(.enabled).font(.body).lineSpacing(5)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(style.paper.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let value = clip.correction, !value.isEmpty { insetText("用户补充", value) }
+            if !clip.ocr.isEmpty { insetText("本机图片文字识别", clip.ocr) }
+            if !clip.personal.highlights.isEmpty { insetText("我的摘录", clip.personal.highlights) }
+            if !clip.personal.notes.isEmpty { insetText("灵感笔记", clip.personal.notes) }
+            Divider()
+            if !clip.assets.isEmpty {
+                Button("附件与图集 · \(clip.assets.count)", systemImage: "photo.stack") { panel = .attachments }
+            }
+            Button("原评论 · \(clip.comments.count) 条", systemImage: "bubble.left.and.bubble.right") { panel = .comments }
+            Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
+            Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
+            if store.hasReadingList && !clip.isArchived {
+                Button("归档并读下一篇", systemImage: "archivebox") { store.archiveAndNext(clip) }
+            }
+            RelatedReading(clip: clip)
+        }
+        .padding(.vertical, 16)
+    }
+
+    @ToolbarContentBuilder private var navigation: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("关闭", systemImage: "chevron.backward") { store.closeReader() }
+                .keyboardShortcut(.cancelAction)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button(clip.isStarred ? "取消星标" : "星标", systemImage: clip.isStarred ? "star.fill" : "star") {
+                update { $0.starred = !($0.starred ?? false) }
+            }
+            Menu("分享与导出", systemImage: "square.and.arrow.up") {
+                Button("导出 Markdown 目录") { export(.folder) }
+                Button("导出 ZIP 归档") { export(.zip) }
+                Button("图文 PDF") { export(.pdf) }
+                Button("图文长图（超长分图）") { export(.image) }
+                Button(cloud.configured ? "上传 115 归档" : "115 待配置") { cloud.enqueue(clip, store: store) }
+                    .disabled(!cloud.configured)
+                Divider()
+                Button("复制 Markdown") { copy(clip.displayBody) }.disabled(clip.displayBody.isEmpty)
+                Button("复制纯文本") { copy(document.plain(links: style.copyLinks)) }.disabled(document.blocks.isEmpty)
+                if let url = clip.original {
+                    Button("复制原文链接") {
+                        UIPasteboard.general.string = url
+                        store.notice = "已复制链接"
+                    }
+                }
+            }
+            .disabled(exporting != nil)
+            Menu("更多", systemImage: "ellipsis") {
+                Button("编辑收藏", systemImage: "pencil") { edit(notes: false) }
+                Button("选择摘录与系统朗读", systemImage: "text.quote") { panel = .selection }
+                    .disabled(document.blocks.isEmpty)
+                Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
+                Button("原评论", systemImage: "bubble.left") { panel = .comments }
+                if !clip.assets.isEmpty {
+                    Button("附件与图集", systemImage: "photo.stack") { panel = .attachments }
+                }
+                #if canImport(Translation) && compiler(>=6.0)
+                if #available(iOS 18.0, *) {
+                    Button("双语对照", systemImage: "character.book.closed") { panel = .translate }
+                        .disabled(document.blocks.isEmpty)
+                }
+                #endif
+                Divider()
+                Toggle("显示 Magic Button", isOn: $magic)
+                let advance = style.nextAfterArchive && store.hasReadingList && !clip.isArchived
+                Button(clip.isArchived ? "取消归档" : advance ? "归档并读下一篇" : "归档", systemImage: "archivebox") {
+                    if advance { store.archiveAndNext(clip) }
+                    else { update { $0.archived = !($0.archived ?? false) } }
+                }
+                Button("移到回收站", systemImage: "trash", role: .destructive) { confirmTrash = true }
+            }
+        }
+    }
+
+    private var tools: some View {
+        VStack(spacing: 8) {
+            if let exporting {
+                HStack {
+                    ProgressView("正在导出")
+                    Button("取消") { exporting.cancel() }
+                }.padding(12).flowGlass()
+            }
+            if immersive {
+                Button("退出沉浸", systemImage: "arrow.down.right.and.arrow.up.left") { immersive = false }
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44).flowGlass()
+                    .accessibilityHint("也可向右轻扫退出沉浸阅读")
             } else {
-                let styled = try? AttributedString(markdown:block,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))
-                Text(styled ?? AttributedString(block)).font(.system(.body,design:.serif)).lineSpacing(7).textSelection(.enabled)
-                    .environment(\.openURL,OpenURLAction { $0.web ? .systemAction : .discarded })
+                HStack(spacing: 12) {
+                    if magic && magicLeading { MagicButton(context: .reading, clip: clip) }
+                    HStack(spacing: 0) {
+                        Button { panel = .outline } label: {
+                            ZStack {
+                                Circle().stroke(.secondary.opacity(0.16), lineWidth: 2)
+                                Circle().trim(from: 0, to: CGFloat(progress))
+                                    .stroke(Color.accentColor, lineWidth: 2).rotationEffect(.degrees(-90))
+                                Image(systemName: "list.bullet").font(.subheadline)
+                            }.frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel("目录与查找")
+                        .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+                        .keyboardShortcut("f")
+                        .frame(width: 48, height: 44)
+                        Button("阅读设置", systemImage: "textformat") { panel = .appearance }
+                            .frame(width: 48, height: 44)
+                        Button("笔记与摘录", systemImage: "square.and.pencil") { edit(notes: true) }
+                            .frame(width: 48, height: 44)
+                        Button("沉浸阅读", systemImage: "arrow.up.left.and.arrow.down.right") { immersive = true }
+                            .frame(width: 48, height: 44)
+                    }
+                    .labelStyle(.iconOnly).font(.body.weight(.medium))
+                    .padding(6).flowGlass()
+                    if magic && !magicLeading { MagicButton(context: .reading, clip: clip) }
+                }
+            }
+        }.padding(.bottom, 5)
+    }
+
+    @ViewBuilder private func panelContent(_ selected: ReaderPanel) -> some View {
+        switch selected {
+        case .outline:
+            ReadingIndex(document: document) { index in
+                panel = nil
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { position = index }
+            }
+        case .appearance: ReadingPreferences()
+        case .source: sourceDetails
+        case .notes, .edit:
+            ReadingEditor(clip: editBase ?? clip, noteFirst: selected == .notes, excerpt: excerpt)
+        case .attachments:
+            Form { Media(clip: clip, root: root) }.navigationTitle("附件与图集")
+        case .comments:
+            Form {
+                ThreadView(clip: clip, root: root)
+                RepairControls(clip: clip)
+            }.navigationTitle("原评论")
+        case .selection:
+            ReadingSelection(clip: clip, text: document.plain(links: false))
+        case .translate:
+            #if canImport(Translation) && compiler(>=6.0)
+            if #available(iOS 18.0, *) { ReaderBilingual(document: document) }
+            #else
+            ContentUnavailableView("需要支持系统翻译的版本", systemImage: "character.book.closed")
+            #endif
+        }
+    }
+
+    private var sourceDetails: some View {
+        Form {
+            Section("原帖") {
+                Text(verbatim: clip.title).font(.headline).textSelection(.enabled)
+                if let url = clip.original.flatMap({ URL(string: $0) }), url.web {
+                    Link("打开原文", destination: url)
+                    Text(verbatim: url.absoluteString).font(.caption).textSelection(.enabled)
+                    Button("重新采集为新快照") {
+                        panel = nil
+                        store.recapture(clip)
+                    }
+                }
+                if let id = clip.sourceID { LabeledContent("内容编号", value: id).textSelection(.enabled) }
+                if let name = clip.author { LabeledContent("原作者", value: name) }
+                if let handle = clip.handle { LabeledContent("作者账号", value: handle) }
+                if let profile = clip.profile.flatMap({ URL(string: $0) }), profile.web { Link("作者主页", destination: profile) }
+                if let date = clip.publishedText { LabeledContent("发布原文", value: date) }
+                if let date = clip.published { LabeledContent("发布时间", value: date.formatted()) }
+                if let edited = clip.modifiedText { LabeledContent("编辑信息", value: edited) }
+                if let date = clip.uploadedText { LabeledContent("来源上传时间", value: date) }
+            }
+            Section("本机收藏") {
+                LabeledContent("首次收藏", value: clip.firstSaved.formatted())
+                LabeledContent("最近收藏", value: clip.lastSaved.formatted())
+                if let date = clip.createdAt { LabeledContent("创建", value: date.formatted()) }
+                if let date = clip.personal.editedAt { LabeledContent("个人修改", value: date.formatted()) }
+                LabeledContent("采集", value: clip.captured.formatted())
+                if let date = clip.parsedAt { LabeledContent("解析", value: date.formatted()) }
+                LabeledContent("正文", value: clip.bodyResult.rawValue)
+                Text(clip.summary)
+                Text(clip.provenance + " · " + clip.adapter).font(.caption).foregroundStyle(.secondary)
+                ForEach(clip.warnings.indices, id: \.self) { Text(clip.warnings[$0]).foregroundStyle(.orange) }
+            }
+            let versions = store.clips.filter { $0.item == clip.item }
+            if versions.count > 1 {
+                Section("切换版本") {
+                    ForEach(versions) { version in
+                        Button {
+                            panel = nil
+                            store.open(version)
+                        } label: {
+                            let edited = version.personal.bodySnapshot == version.id
+                            HStack {
+                                Text(version.captured.formatted(date: .numeric, time: .standard) + " · " +
+                                     version.bodyResult.rawValue + (edited ? " · 人工编辑" : ""))
+                                Spacer()
+                                if version.id == clip.id { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
+            }
+            RepairControls(clip: clip)
+        }
+        .navigationTitle("来源与版本")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func edit(notes: Bool, selected: String? = nil) {
+        editBase = clip
+        excerpt = selected
+        panel = notes ? .notes : .edit
+    }
+
+    private func update(_ change: @escaping (inout Personal) -> Void) {
+        store.perform {
+            try await store.library.updatePersonal(clip.item, change: change)
+            try await store.refresh()
+        }
+    }
+
+    private func updateIdle() { ReadingIdle.update(idleOwner, active: style.awake && scene == .active) }
+
+    private func copy(_ text: String) {
+        let suffix = style.copySource ? clip.original.map { "\n\n来源：" + $0 } ?? "" : ""
+        UIPasteboard.general.string = text + suffix
+        store.notice = "已复制"
+    }
+
+    private func export(_ format: ReadingExport.Format) {
+        guard exporting == nil else { return }
+        exporting = Task {
+            defer { exporting = nil }
+            do {
+                let url: URL
+                switch format {
+                case .folder, .zip:
+                    url = try await store.library.export(clip, zipped: format == .zip)
+                case .pdf, .image:
+                    url = try await ReadingExport.make(clip, root: root, format: format)
+                }
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                store.exportURL = url
+            } catch is CancellationError {
+            } catch { store.alert = error.localizedDescription }
+        }
+    }
+}
+
+/// UIApplication's idle timer is process-wide, including secondary iPad windows.
+@MainActor private enum ReadingIdle {
+    private static var owners = Set<UUID>()
+    private static var prior = false
+    static func update(_ id: UUID, active: Bool) {
+        if active {
+            if owners.isEmpty { prior = UIApplication.shared.isIdleTimerDisabled }
+            owners.insert(id)
+            UIApplication.shared.isIdleTimerDisabled = true
+        } else if owners.remove(id) != nil, owners.isEmpty {
+            UIApplication.shared.isIdleTimerDisabled = prior
+        }
+    }
+}
+
+private struct RelatedReading: View {
+    let clip: Clip
+    @EnvironmentObject private var store: Store
+    private var related: [Clip] {
+        let tags = Set(clip.tagNames)
+        let matches = store.clips.filter {
+            guard !$0.isTrashed, $0.personal.hidden != true, $0.item != clip.item else { return false }
+            let sameAuthor = !(clip.displayAuthor ?? "").isEmpty &&
+                $0.displayAuthor == clip.displayAuthor && $0.platform == clip.platform
+            return sameAuthor || !tags.isDisjoint(with: $0.tagNames)
+        }
+        return Array(Dictionary(grouping: matches, by: \.item).values.compactMap(Clip.preferred)
+            .sorted { $0.lastSaved > $1.lastSaved }.prefix(4))
+    }
+    var body: some View {
+        let rows = related
+        if !rows.isEmpty {
+            Divider()
+            Text("同作者或同标签").font(.headline)
+            ForEach(rows) { item in
+                Button { store.open(item) } label: {
+                    Text(verbatim: item.displayTitle).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+}
+
+struct Article: View {
+    let text: String
+    private var style = ReaderTypography()
+    var body: some View {
+        let document = ReadingDocument(text)
+        if document.blocks.isEmpty {
+            Text("暂未取得正文，请检查来源或附件。").font(.callout).foregroundStyle(.secondary)
+        } else {
+            ForEach(document.blocks) { block in
+                ReadingBlockView(block: block, style: style)
+                    .foregroundStyle(style.paper.ink)
+                    .listRowBackground(style.paper.surface)
+
             }
         }
     }
@@ -215,9 +683,7 @@ private extension ClipCore.Role {
 struct Media:View {
     let clip:Clip
     let root:URL
-    @State private var show = false
-    @State private var selected = UUID()
-    private var gallery:[Asset] { clip.pictures.filter { $0.path != nil } }
+    @State private var selected: Asset?
     var body:some View {
         if !clip.assets.isEmpty {
             Section("附件 · \(clip.assets.count)") {
@@ -226,8 +692,7 @@ struct Media:View {
                         let file = root.appending(path:path)
                         if asset.role.picture {
                             Button {
-                                selected = asset.id
-                                show = true
+                                selected = asset
                             } label: {
                                 HStack {
                                     Photo(url:file,maxPixel:400).frame(width:80,height:74)
@@ -242,24 +707,190 @@ struct Media:View {
                                 }
                             }
                         } else if asset.role == .video {
-                            VideoPlayer(player:AVPlayer(url:file)).frame(minHeight:210)
+                            SavedVideo(url: file, id: asset.id)
                         } else { ShareLink(item:file) { Label(path,systemImage:"doc") } }
                     } else {
                         VStack(alignment:.leading,spacing:3) {
                             Text("\(asset.role.displayName) · \(asset.result.rawValue)")
                             if let failure = asset.failure { Text(failure).font(.caption) }
+                            if asset.role.picture, let source = asset.source.flatMap({ URL(string:$0) }), source.web {
+                                Link("查看远程图片",destination:source).font(.caption)
+                            }
                         }.foregroundStyle(.secondary)
                     }
                 }
-            }.fullScreenCover(isPresented:$show) {
-                NavigationStack {
-                    TabView(selection:$selected) {
-                        ForEach(gallery) { asset in
-                            if let path = asset.path { Photo(url:root.appending(path:path),maxPixel:3000).tag(asset.id) }
-                        }
-                    }.tabViewStyle(.page).toolbar { Button("关闭") { show = false } }
+            }.fullScreenCover(item: $selected) { image in
+                PhotoDeck(clip: clip, root: root, selected: image)
+            }
+        }
+    }
+}
+
+private struct PhotoDeck: View {
+    let root: URL
+    let pictures: [Asset]
+    @State private var index: Int
+    @State private var saving = false
+    @State private var feedback: String?
+    @State private var hideControls = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    init(clip: Clip, root: URL, selected: Asset) {
+        self.root = root
+        let saved = clip.pictures.filter { $0.path != nil }.sorted { $0.order < $1.order }
+        pictures = saved
+        _index = State(initialValue: saved.firstIndex { $0.id == selected.id } ?? 0)
+    }
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $index) {
+                ForEach(pictures.indices, id: \.self) { i in
+                    if let path = pictures[i].path {
+                        ZoomPhoto(url: root.appending(path: path), active: i == index)
+                            .tag(i)
+                            .accessibilityLabel(pictures[i].caption ?? "第 \(i + 1) 张")
+                    }
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .background(Color.black.ignoresSafeArea())
+            .onTapGesture { if !voiceOver { hideControls.toggle() } }
+            .safeAreaInset(edge: .bottom) {
+                if !hideControls, pictures.indices.contains(index) {
+                    let asset = pictures[index]
+                    VStack(spacing: 12) {
+                        if let caption = asset.caption, !caption.isEmpty {
+                            Text(verbatim: caption).font(.callout).lineLimit(4).padding(.horizontal)
+                        }
+                        if let path = asset.path {
+                            let url = root.appending(path: path)
+                            HStack(spacing: 32) {
+                                Button("上一张", systemImage: "chevron.left") { index -= 1 }.disabled(index == 0)
+                                if saving { ProgressView() }
+                                else {
+                                    Button("保存到照片", systemImage: "square.and.arrow.down") { save(url) }
+                                }
+                                ShareLink(item: url)
+                                Button("下一张", systemImage: "chevron.right") { index += 1 }
+                                    .disabled(index >= pictures.count - 1)
+                            }.labelStyle(.iconOnly).padding().flowGlass()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("\(index + 1) / \(pictures.count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(hideControls ? .hidden : .visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            }
+            .alert("保存到照片", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: { Text(feedback ?? "") }
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: voiceOver) { _, active in if active { hideControls = false } }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func save(_ url: URL) {
+        saving = true
+        Task {
+            defer { saving = false }
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                feedback = "无法添加照片。请在系统设置中允许摘存添加照片，或使用分享保存到文件。"
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                }
+                feedback = "已保存到照片。"
+            } catch {
+                feedback = "无法保存此格式，或可用空间不足。可使用分享保存到文件。"
+            }
+        }
+    }
+}
+
+private struct ZoomPhoto: View {
+    let url: URL
+    let active: Bool
+    @State private var scale: CGFloat = 1
+    @GestureState private var factor: CGFloat = 1
+    var body: some View {
+        let zoom = min(5, max(1, scale * factor))
+        GeometryReader { frame in
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                Photo(url: url, maxPixel: 3400)
+                    .frame(width: frame.size.width * zoom, height: frame.size.height * zoom)
+            }
+            .scrollDisabled(zoom <= 1)
+            .simultaneousGesture(MagnifyGesture()
+                .updating($factor) { value, state, _ in state = value.magnification }
+                .onEnded { scale = min(5, max(1, scale * $0.magnification)) })
+        }
+        .accessibilityAction(named: "缩放") { scale = scale == 1 ? 2 : 1 }
+        .onChange(of: active) { _, selected in if !selected { scale = 1 } }
+    }
+}
+
+/// Only a saved local file is handed to AVPlayer. Restore the position without
+/// calling play(), including when returning to a previously viewed item.
+struct SavedVideo: View {
+    let url: URL
+    let id: UUID
+    @State private var player: AVPlayer?
+    @State private var unavailable = false
+    @Environment(\.scenePhase) private var scene
+    @AppStorage("reading.resumeVideo") private var resume = true
+    @AppStorage("reading.lastVideo") private var lastVideo = ""
+    private var key: String { "reading.video." + id.uuidString }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if unavailable {
+                Text("无法播放这份本地视频，可尝试用其他应用打开。").font(.callout)
+            } else if let player {
+                VideoPlayer(player: player).frame(minHeight: 210)
+                    .onReceive(player.publisher(for: \.timeControlStatus)) { status in
+                        if resume && status == .playing { lastVideo = id.uuidString }
+                    }
+            } else {
+                ProgressView("载入视频")
+            }
+            ShareLink(item: url) { Label("分享原文件", systemImage: "square.and.arrow.up") }
+        }
+        .task(id: url) {
+            unavailable = false
+            guard url.isFileURL else { unavailable = true; return }
+            let asset = AVURLAsset(url: url)
+            do {
+                guard try await asset.load(.isPlayable) else { unavailable = true; return }
+                try Task.checkCancellation()
+                let local = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                let start = UserDefaults.standard.double(forKey: key)
+                if resume && start > 0 && start.isFinite {
+                    _ = await local.seek(to: CMTime(seconds: start, preferredTimescale: 600))
+                }
+                try Task.checkCancellation()
+                player = local
+            } catch {
+                if !Task.isCancelled { unavailable = true }
+            }
+        }
+        .onChange(of: scene) { _, phase in if phase != .active { pause() } }
+        .onDisappear { pause(); player = nil }
+    }
+    private func pause() {
+        guard let player else { return }
+        player.pause()
+        let time = player.currentTime().seconds
+        if resume && time.isFinite {
+            let end = player.currentItem?.duration.seconds ?? .infinity
+            UserDefaults.standard.set(time >= end - 1 ? 0 : time, forKey: key)
         }
     }
 }
@@ -268,20 +899,26 @@ private struct Photo:View {
     let url:URL
     let maxPixel:Int
     @State private var image:UIImage?
+    @State private var loading = true
     var body:some View {
         Group {
             if let image { Image(uiImage:image).resizable().scaledToFit().accessibilityLabel("归档图片") }
+            else if loading { ProgressView().accessibilityLabel("正在载入图片") }
             else { Image(systemName:"photo").accessibilityLabel("图片预览不可用") }
         }.task(id:url) {
-            image = await Task.detached {
+            loading = true
+            image = nil
+            let limit = maxPixel
+            let decoded = await Task.detached {
                 guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
                       let img = CGImageSourceCreateThumbnailAtIndex(src,0,[
                         kCGImageSourceCreateThumbnailFromImageAlways:true,
                         kCGImageSourceCreateThumbnailWithTransform:true,
-                        kCGImageSourceThumbnailMaxPixelSize:maxPixel
+                        kCGImageSourceThumbnailMaxPixelSize:limit
                       ] as CFDictionary) else { return nil as UIImage? }
                 return UIImage(cgImage:img)
             }.value
+            if !Task.isCancelled { image = decoded; loading = false }
         }
     }
 }
@@ -328,7 +965,7 @@ struct ThreadView:View {
         }
     }
 }
-private struct Activity:UIViewControllerRepresentable {
+struct Activity:UIViewControllerRepresentable {
     let url:URL
     func makeUIViewController(context:Context) -> UIActivityViewController {
         UIActivityViewController(activityItems:[url],applicationActivities:nil)
@@ -357,10 +994,12 @@ private struct RepairControls: View {
     @State private var showBrowser = false
     @State private var showReplyFiles = false
     @State private var busy = false
+    @State private var issue: String?
     let clip: Clip
     var body: some View {
         if !clip.failedPictures.isEmpty || clip.original != nil {
             Section {
+                if busy { ProgressView("正在保存补采任务") }
                 if !clip.failedPictures.isEmpty {
                     Button("重试并更新失效图片（\(clip.failedPictures.count)）") { queue(.images) }
                 }
@@ -378,20 +1017,18 @@ private struct RepairControls: View {
                 Text("另建收件箱预览，原资料保留。网页需手动确认提取。导入评论页须能核对同帖编号或规范链接。前 N 条和授权内继续也读取所选文件附带的笔记评论。")
             }
             .disabled(busy || store.current != nil)
+            .alert("无法补采", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: { Text(issue ?? "") }
             .fileImporter(isPresented:$showReplyFiles,allowedContentTypes:[.html],allowsMultipleSelection:true) { result in
                 guard case .success(let files) = result else {
-                    if case .failure(let error) = result { store.alert = error.localizedDescription }
+                    if case .failure(let error) = result { issue = error.localizedDescription }
                     return
                 }
-                busy = true
-                store.perform {
+                submit {
                     let secured = files.filter { $0.startAccessingSecurityScopedResource() }
-                    defer {
-                        for file in secured { file.stopAccessingSecurityScopedResource() }
-                        busy = false
-                    }
+                    defer { for file in secured { file.stopAccessingSecurityScopedResource() } }
                     try await store.library.enqueueReplyFiles(files,for:clip,options:store.options)
-                    finish()
                 }
             }
             .sheet(isPresented:$showBrowser) {
@@ -401,23 +1038,27 @@ private struct RepairControls: View {
     }
     private func finish() {
         dismiss()
-        store.tab = 0
-        store.resume()
+        store.showInbox()
     }
     private func queue(_ kind: RepairKind) {
         if kind == .moreComments && ![CommentMode.first,.authorized].contains(store.options.mode) {
-            store.alert = "请先在设置中选择前 N 条或授权内继续。"
+            issue = "请先在设置中选择前 N 条或授权内继续。"
             return
         }
         if kind == .comments && store.options.mode == .none {
-            store.alert = "请先在设置中选择要采集的评论范围。"
+            issue = "请先在设置中选择要采集的评论范围。"
             return
         }
+        submit { try await store.library.enqueueRepair(clip,kind:kind) }
+    }
+    private func submit(_ action: @escaping @MainActor () async throws -> Void) {
         busy = true
-        store.perform {
+        Task {
             defer { busy = false }
-            try await store.library.enqueueRepair(clip,kind:kind)
-            finish()
+            do {
+                try await action()
+                finish()
+            } catch { issue = error.localizedDescription }
         }
     }
 }

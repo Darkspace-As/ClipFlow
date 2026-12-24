@@ -13,6 +13,10 @@
 <key>ClipFlowConfiguration</key><string>$(CONFIGURATION)</string>
 <key>GroupIdentifier</key><string>$(CLIP_GROUP)</string>
 <key>DriveAppID</key><string>$(DRIVE_APP_ID)</string>
+<key>NSCameraUsageDescription</key><string>拍摄图片存入本机收藏，原图可用于文字识别。</string>
+<key>NSPhotoLibraryAddUsageDescription</key><string>将你选择的本地图片保存到照片。</string>
+<key>NSFaceIDUsageDescription</key><string>解锁本机收藏和私人笔记。</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundleURLSchemes</key><array><string>clipflow</string></array></dict></array>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 <key>UISupportedInterfaceOrientations</key><array>

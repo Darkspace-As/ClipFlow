@@ -1,0 +1,271 @@
+import SwiftUI
+import ClipCore
+import Intake
+import CoreSpotlight
+
+enum Area:String,CaseIterable,Identifiable {
+    case favorites = "收藏", categories = "分类", search = "搜索", inbox = "收录", tasks = "任务", starred = "星标"
+    case review = "回顾", statistics = "统计", excerpts = "摘录", gallery = "图库", archive = "已归档", trash = "回收站"
+    case rules = "自动化", settings = "设置"
+    var id:Self { self }
+    static let primary:[Self] = [.favorites,.categories,.search]
+    var icon:String {
+        switch self {
+        case .favorites: return "bookmark"
+        case .categories: return "square.grid.2x2"
+        case .search: return "magnifyingglass"
+        case .inbox: return "tray.and.arrow.down"
+        case .tasks: return "checklist"
+        case .starred: return "star"
+        case .review: return "calendar"
+        case .statistics: return "chart.bar"
+        case .gallery: return "photo.on.rectangle"
+        case .excerpts: return "quote.opening"
+        case .archive: return "archivebox"
+        case .trash: return "trash"
+        case .rules: return "bolt"
+        case .settings: return "gearshape"
+        }
+    }
+    var filter:Grouping? {
+        switch self {
+        case .gallery: return .images
+        case .starred: return .starred
+        case .archive: return .archived
+        case .trash: return .trash
+        case .excerpts: return .excerpts
+        default: return nil
+        }
+    }
+}
+struct Home:View {
+    @EnvironmentObject private var store:Store
+    @EnvironmentObject var context:ContextState
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var size
+    @AppStorage("theme") var theme = Palette.neutral
+    @AppStorage("magic.leading") var leading = false
+    @AppStorage("layout") var arrangement = LayoutStyle.cards
+    @AppStorage("customHue") var hue = 0.51
+    @AppStorage("automaticPaste") var paste = false
+    @AppStorage("lastPasteChange") var previous = -1
+    @State private var cover:Color = .teal
+    @State private var nextURL:URL?
+    @State private var unlocked = false
+    @AppStorage("lockEnabled") var protect = false
+    private var compact:Bool { size != .regular }
+    private var locked:Bool { protect && (!unlocked || phase == .background) }
+    private var showingReader:Binding<Bool> {
+        Binding(get:{ compact && store.selection != nil },set:{ if !$0 && compact { store.closeReader() } })
+    }
+    var body:some View {
+        Group {
+            if locked { UnlockPage(unlocked:$unlocked) }
+            else {
+                layout
+                    .sheet(isPresented:$store.sidebar) {
+                        NavigationStack { Sidebar().toolbar { Button("关闭") { store.sidebar = false } } }
+                            .presentationDetents([.medium,.large])
+                    }
+                    .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
+                        OrganizeSheet(rows:store.organizing)
+                    }
+                    .fullScreenCover(isPresented:showingReader) {
+                        NavigationStack { detail }.modifier(Feedback())
+                    }
+                    .modifier(Feedback(active:!showingReader.wrappedValue))
+                    .modifier(AutomaticLibraryBackup())
+                    .task { activate() }
+                    .onChange(of:phase) { _,p in if p == .active { activate() } }
+            }
+        }
+        .overlay {
+            if !locked && context.mode == .privacy && !context.reveal {
+                ZStack {
+                    Color(uiColor:.systemBackground).ignoresSafeArea()
+                    ContentUnavailableView { Label("已遮挡收藏",systemImage:"eye.slash") } description: { Text("情景模式已启用") } actions:{ Button("临时显示") { context.reveal = true } }
+                }
+            }
+        }
+        .modifier(WidgetSharing())
+        .onReceive(NotificationCenter.default.publisher(for:.inboxUpdated)) { _ in if !locked { store.showInbox() } }
+        .onChange(of:phase) { _,p in if p == .background { unlocked = false } }
+        .onChange(of:protect) { _,enabled in
+            store.index.sync(store.clips)
+            if enabled { unlocked = true }
+        }
+        .onOpenURL { url in
+            if locked { nextURL = url } else { store.route(url) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if !locked, let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+               let id = UUID(uuidString:value) { store.openIndexed(id) }
+        }
+        .task(id:theme == .cover ? store.items.first(where:{ !$0.localImages.isEmpty })?.id : nil) {
+            guard theme == .cover, let first = store.items.first(where:{ !$0.localImages.isEmpty }),
+                  let path = first.localImages.first?.path else { return }
+            cover = await Palette.sample(store.library.saved(first.id).appending(path:path))
+        }
+        .environment(\.paper,effectiveTheme.paper(hue:hue,cover:cover))
+        .preferredColorScheme(effectiveTheme.scheme)
+        .tint(effectiveTheme.tint(hue:hue,cover:cover))
+    }
+    private var effectiveTheme:Palette { context.mode == .night ? .dark : theme }
+    private func activate() {
+        store.resume()
+        if let url = nextURL { nextURL = nil; store.route(url) }
+        if paste && phase == .active {
+            let board = UIPasteboard.general
+            if board.changeCount != previous {
+                previous = board.changeCount
+                if board.hasStrings, let value = board.string, !Inbox.links(value).isEmpty {
+                    store.pendingDrop = value
+                    store.go(.inbox)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var layout:some View {
+        if compact {
+            page.safeAreaInset(edge:.bottom,spacing:0) {
+                HStack(spacing:12) {
+                    if leading { magic }
+                    HStack(spacing:0) {
+                        ForEach(Area.primary) { choice in
+                            Button {
+                                store.go(choice)
+                            } label: {
+                                VStack(spacing:3) {
+                                    Image(systemName:choice.icon).font(.headline)
+                                    Text(choice.rawValue).font(.caption.weight(.medium)).lineLimit(1)
+                                }.frame(maxWidth:.infinity,minHeight:48)
+                            }
+                            .foregroundStyle(store.area == choice ? Color.accentColor : Color.primary)
+                            .background(store.area == choice ? Color.accentColor.opacity(0.12) : Color.clear,in:Capsule())
+                            .accessibilityAddTraits(store.area == choice ? .isSelected : [])
+                        }
+                    }.padding(4).flowGlass()
+                    if !leading { magic }
+                }.padding(.horizontal,16).padding(.bottom,4)
+            }
+        } else {
+            NavigationSplitView {
+                Sidebar().navigationSplitViewColumnWidth(min:190,ideal:226,max:280)
+            } content: {
+                page.safeAreaInset(edge:.bottom,alignment:leading ? .leading : .trailing) { magic.padding(12) }
+                    .navigationSplitViewColumnWidth(min:290,ideal:410)
+            } detail: {
+                NavigationStack { detail }
+            }
+        }
+    }
+    private var magic:some View {
+        MagicButton(context:store.selecting ? .selection : store.area == .search ? .search :
+                        store.area == .inbox ? .editing : arrangement == .covers ? .coverFlow : .list,clip:nil)
+    }
+    @ViewBuilder private var detail:some View {
+        if let clip = store.selection { Reader(initial:clip).id(clip.id) }
+        else { ContentUnavailableView("选择一条收藏",systemImage:"text.book.closed",description:Text("从列表打开文章、照片或视频。")) }
+    }
+    private var page:some View {
+        NavigationStack {
+            Group {
+                switch store.area {
+                case .inbox: CaptureList()
+                case .categories: Categories()
+                case .review: ReviewPage()
+                case .statistics: StatisticsPage()
+                case .rules: RulePage()
+                case .tasks: Jobs()
+                case .settings: Preferences()
+                default: Shelf(group:store.group ?? store.area.filter)
+                }
+            }
+            .navigationTitle(store.group?.title ?? store.area.rawValue)
+            .toolbar {
+                if compact || store.group != nil {
+                    ToolbarItem(placement:.topBarLeading) {
+                        if store.group != nil {
+                            Button("返回分类",systemImage:"chevron.backward") { store.go(.categories) }
+                        } else {
+                            Button("侧栏",systemImage:"sidebar.left") { store.sidebar = true }
+                        }
+                    }
+                }
+                if !store.queue.isEmpty && store.area != .inbox {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button("收录 \(store.queue.count)",systemImage:"tray.full") { store.showInbox() }
+                    }
+                }
+            }
+        }
+        .id(store.pathID)
+        .dropDestination(for:URL.self) { values,_ in
+            let remote = values.filter { $0.web }
+            if !remote.isEmpty { store.pendingDrop = remote.map(\.absoluteString).joined(separator:"\n") }
+            let local = values.filter { $0.isFileURL }
+            if !local.isEmpty { store.receive(local,screenshots:false) }
+            if !remote.isEmpty || !local.isEmpty { store.go(.inbox); return true }
+            return false
+        }
+    }
+}
+
+struct Sidebar:View {
+    @EnvironmentObject var store:Store
+    var body:some View {
+        List {
+            Section { ForEach(Area.primary) { row($0) } }
+            Section {
+                row(.inbox).keyboardShortcut("n").badge(store.queue.count)
+                row(.tasks)
+                row(.starred)
+                row(.review)
+                Button("随机",systemImage:"shuffle") {
+                    if let clip = store.items.filter({ !$0.isArchived }).randomElement() { store.open(clip) }
+                    else { store.sidebar = false; store.alert = "暂无可随机阅读的收藏。" }
+                }
+                row(.statistics)
+                row(.excerpts)
+                row(.gallery)
+            }
+            Section { row(.archive); row(.trash); row(.rules); row(.settings).keyboardShortcut(",") }
+        }.navigationTitle("摘存").listStyle(.sidebar)
+    }
+    private func row(_ area:Area) -> some View {
+        Button(area.rawValue,systemImage:area.icon) { store.go(area) }
+            .listRowBackground(store.area == area ? Color.accentColor.opacity(0.12) : Color.clear)
+    }
+}
+
+struct Feedback:ViewModifier {
+    @EnvironmentObject var store:Store
+    var active = true
+    @State private var temporary:URL?
+    func body(content:Content) -> some View {
+        content
+            .sheet(isPresented:Binding(get:{ active && store.exportURL != nil },set:{ if !$0 { store.exportURL = nil } }),
+                   onDismiss:cleanup) {
+                if let url = store.exportURL { Activity(url:url).onAppear { temporary = url } }
+            }
+            .alert("摘存",isPresented:Binding(get:{ active && store.alert != nil },set:{ if !$0 { store.alert = nil } })) {
+                Button("好",role:.cancel) {}
+            } message: { Text(store.alert ?? "") }
+            .overlay(alignment:.top) {
+                if let notice = store.notice, active {
+                    Text(notice).font(.callout).padding().flowGlass().task(id:notice) {
+                        do { try await Task.sleep(for:.seconds(2)); store.notice = nil } catch {}
+                    }
+                }
+            }
+    }
+    private func cleanup() {
+        guard let url = temporary else { return }
+        temporary = nil
+        let dir = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        if UUID(uuidString:dir.lastPathComponent) != nil,
+           dir.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path {
+            try? FileManager.default.removeItem(at:dir)
+        }
+    }
+}

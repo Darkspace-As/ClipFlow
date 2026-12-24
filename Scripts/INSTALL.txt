@@ -3,10 +3,10 @@ ClipFlow-unsigned.ipa 是未签名的真机候选包，不能直接安装。
 BUILD-INFO 中列有构建环境、源代码提交、版本、文件大小、SHA-256 和二进制检查结果。
 
 签名与安装
-1. 使用有权签名的 Apple 开发团队，为主应用和分享扩展分别注册标识及描述文件，允许测试设备，给两者启用同一 App Group。包内的 org.example.clipflow、org.example.clipflow.Share 和 group.org.example.clipflow 是开发默认值，没有对应授权。
-2. 重签时同时更新两份 Info.plist 的 CFBundleIdentifier 和 GroupIdentifier。扩展标识使用主应用标识加 .Share。分别嵌入匹配的描述文件，确认签名中的 application-identifier 和 com.apple.security.application-groups 与配置一致。先签嵌套组件和 ClipFlowShare.appex，最后签主应用。不要删掉扩展或只签主应用。重签后的文件校验值会改变。
-3. 也可在 Mac 检出上方提交，按 README 在 Config/Local.xcconfig 设置 BASE_BUNDLE_ID、CLIP_GROUP、DEVELOPMENT_TEAM，打开 ClipFlow.xcodeproj，检查两个目标的 Signing & Capabilities，选择 ClipFlow 和已注册设备，在 Release 配置下运行。仅在自己的受信任设备上安装，按系统提示启用开发者模式。
-4. 如提示共享空间不可用，只能验证主应用的本机功能。请分别从 Safari 分享当前页面、从照片多选分享，确认主应用重启后仍收到内容。不要向任何人发送私钥、描述文件或登录令牌。
+1. 使用有权签名的 Apple 开发团队，为主应用、分享扩展和小组件分别注册标识及描述文件，允许测试设备，给三者启用同一 App Group。小组件还需要 Data Protection（NSFileProtectionComplete）。包内的 org.example.clipflow、org.example.clipflow.Share、org.example.clipflow.Widget 和 group.org.example.clipflow 是开发默认值，没有对应授权。
+2. 重签时同时更新三份 Info.plist 的 CFBundleIdentifier 和 GroupIdentifier。扩展标识使用主应用标识分别加 .Share 和 .Widget。分别嵌入匹配的描述文件，确认签名中的 application-identifier、com.apple.security.application-groups 以及小组件的 com.apple.developer.default-data-protection 与配置一致。先签嵌套组件、ClipFlowShare.appex 和 ClipFlowWidget.appex，最后签主应用。不要删掉扩展或只签主应用。重签后的文件校验值会改变。
+3. 也可在 Mac 检出上方提交，按 README 在 Config/Local.xcconfig 设置 BASE_BUNDLE_ID、CLIP_GROUP、DEVELOPMENT_TEAM，打开 ClipFlow.xcodeproj，检查三个目标的 Signing & Capabilities，选择 ClipFlow 和已注册设备，在 Release 配置下运行。仅在自己的受信任设备上安装，按系统提示启用开发者模式。
+4. 如提示共享空间不可用，只能验证主应用的本机功能。请分别从 Safari 分享当前页面、从照片多选分享，确认主应用重启后仍收到内容。小组件默认不共享，请用测试内容验证开启、切换范围、设备锁定时隐藏以及清空关联。不要向任何人发送私钥、描述文件或登录令牌。
 
 本机测试
 联网粘贴 https://www.w3.org/Provider/Style/URI.html ，预览正文和图片状态后保存。退出并断网重开，搜索 URIs 并阅读，导出 ZIP，转到另一台空资料库设备导入并核对已保存的正文和图片。另测多图顺序、截图 OCR 校订及 iPad 分栏。不要删除唯一副本。115 待配置不影响上述本机流程。
