@@ -11,6 +11,7 @@
     CCCCCCCCCCCCCCCCCCCCCCC5 /* Share/ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Share/ShareViewController.swift"; sourceTree = "<group>"; };
     CCCCCCCCCCCCCCCCCCCCCCC6 /* Build CCCCCCCCCCCCCCCCCCCCCCC5 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC5;  };
     CCCCCCCCCCCCCCCCCCCCCCC7 /* Share/Preprocess.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "Share/Preprocess.js"; sourceTree = "<group>"; };
+    F19F9632BBFD4E129B530355 /* Preprocess.js in app */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC7; };
     CCCCCCCCCCCCCCCCCCCCCCC8 /* Build CCCCCCCCCCCCCCCCCCCCCCC7 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC7;  };
     CCCCCCCCCCCCCCCCCCCCCCC9 /* ClipFlowShare Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCCC6); runOnlyForDeploymentPostprocessing = 0;  };
     CCCCCCCCCCCCCCCCCCCCCCCA /* Build CCCCCCCCCCCCCCCCCCCCCCC4 */ = {isa = PBXBuildFile; productRef = CCCCCCCCCCCCCCCCCCCCCCC4;  };
@@ -34,7 +35,7 @@
     CCCCCCCCCCCCCCCCCCCCCC1C /* ClipFlow Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC15, CCCCCCCCCCCCCCCCCCCCCC17, CCCCCCCCCCCCCCCCCCCCCC19); runOnlyForDeploymentPostprocessing = 0;  };
     CCCCCCCCCCCCCCCCCCCCCC1D /* Build CCCCCCCCCCCCCCCCCCCCCC13 */ = {isa = PBXBuildFile; productRef = CCCCCCCCCCCCCCCCCCCCCC13;  };
     CCCCCCCCCCCCCCCCCCCCCC1E /* ClipFlow Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1D); runOnlyForDeploymentPostprocessing = 0;  };
-    CCCCCCCCCCCCCCCCCCCCCC1F /* ClipFlow Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1B); runOnlyForDeploymentPostprocessing = 0;  };
+    CCCCCCCCCCCCCCCCCCCCCC1F /* ClipFlow Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CCCCCCCCCCCCCCCCCCCCCC1B, F19F9632BBFD4E129B530355); runOnlyForDeploymentPostprocessing = 0;  };
     CCCCCCCCCCCCCCCCCCCCCC21 /* Share Proxy */ = {isa = PBXContainerItemProxy; containerPortal = CCCCCCCCCCCCCCCCCCCCCC20; proxyType = 1; remoteGlobalIDString = CCCCCCCCCCCCCCCCCCCCCC11; remoteInfo = ClipFlowShare; };
     CCCCCCCCCCCCCCCCCCCCCC22 /* Share Dependency */ = {isa = PBXTargetDependency; target = CCCCCCCCCCCCCCCCCCCCCC11; targetProxy = CCCCCCCCCCCCCCCCCCCCCC21; };
     CCCCCCCCCCCCCCCCCCCCCC23 /* Build CCCCCCCCCCCCCCCCCCCCCCC3 */ = {isa = PBXBuildFile; fileRef = CCCCCCCCCCCCCCCCCCCCCCC3; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };

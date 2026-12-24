@@ -29,7 +29,8 @@ import ClipCore
                   "saved",c.pictures.filter { $0.result == .saved }.count,
                   "gallerySaved",c.assets.filter { $0.role == .image && $0.result == .saved }.count,
                   "missing",c.pictures.filter { $0.result == .failed }.map { $0.role.rawValue },
-                  "comments",c.comments.count,"displayed",c.coverage.total ?? -1)
+                  "comments",c.comments.count,"replies",c.comments.filter { $0.parent != nil }.count,
+                  "displayed",c.coverage.total ?? -1)
             let saved = try await library.save(c)
             let recovered = try BundleIO.check(library.saved(saved.id))
             precondition(recovered.original == address && recovered.markdown == c.markdown)

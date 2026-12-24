@@ -1,0 +1,78 @@
+import Foundation
+import SwiftSoup
+
+/// Public server-rendered mobile note. Read only the active note and its own
+/// displayed image/author fields. No script execution, route state or media streams.
+struct RedNote {
+    let title: String?
+    let body: String?
+    let author: String?
+    let userID: String?
+    let avatar: String?
+    let published: Date?
+    let edited: Date?
+    let images: [String]
+    let total: Int?
+    let more: Bool
+    let comments: [Comment]
+
+    init?(_ doc: Document, id: String, source: String?, includeComments: Bool) {
+        let marker = "window.__SETUP_SERVER_STATE__"
+        guard let scripts = try? doc.select("script:not([src])") else { return nil }
+        var pair: (JSON, JSON)?
+        for script in scripts {
+            let raw = script.data().trimmingCharacters(in:.whitespacesAndNewlines)
+            guard raw.utf8.count < 2 << 20, raw.hasPrefix(marker) else { continue }
+            var value = raw.dropFirst(marker.count).trimmingCharacters(in:.whitespacesAndNewlines)
+            guard value.first == "=" else { continue }
+            value.removeFirst()
+            if value.last == ";" { value.removeLast() }
+            guard let obj = try? JSONSerialization.jsonObject(with:Data(value.utf8)) as? JSON,
+                  let page = obj["LAUNCHER_SSR_STORE_PAGE_DATA"] as? JSON,
+                  let note = page["noteData"] as? JSON, note.str("noteId") == id else { continue }
+            pair = (page,note)
+            break
+        }
+        guard let (page,note) = pair else { return nil }
+        func time(_ raw: Int?) -> Date? {
+            guard let raw, (1_000_000_000_000...4_102_444_800_000).contains(raw) else { return nil }
+            return Date(timeIntervalSince1970:Double(raw)/1000)
+        }
+        let user = note["user"] as? JSON
+        title = note.str("title").blankNil
+        body = note.str("desc").blankNil
+        author = user?.str("nickName").blankNil
+        userID = user?.str("userId").blankNil
+        avatar = user?.str("avatar").blankNil
+        published = time(note.int("time"))
+        let modified = time(note.int("lastUpdateTime"))
+        edited = modified == published ? nil : modified
+        images = (note["imageList"] as? [JSON] ?? []).compactMap { $0.str("url").blankNil }
+        let block = page["commentData"] as? JSON ?? [:]
+        let count = block.int("commentCount") ?? (note["interactInfo"] as? JSON)?.int("commentCount")
+        total = count.flatMap { $0 >= 0 ? $0 : nil }
+        more = block["hasMore"] as? Bool == true
+        var rows: [Comment] = []
+        func read(_ row: JSON, parent: String?, depth: Int) {
+            guard depth < 12, rows.count < 1000, row.str("noteId") == id,
+                  row.int("status") == 0, let key = row.str("id").blankNil, key != "0" else { return }
+            if let text = row.str("content").blankNil {
+                let to = (row["targetComment"] as? JSON)?.str("id").blankNil
+                let ref = to == "0" || to == key ? parent : to ?? parent
+                let stamp = time(row.int("time")).map { ISO8601DateFormatter().string(from:$0) }
+                var comment = Comment(id:key,parent:ref,author:(row["user"] as? JSON)?.str("nickname").blankNil,
+                                      content:text,time:stamp,source:source)
+                comment.likes = row.int("likeCount")
+                comment.replies = row.int("subCommentCount")
+                rows.append(comment)
+            }
+            for child in row["subComments"] as? [JSON] ?? [] {
+                read(child,parent:key,depth:depth+1)
+            }
+        }
+        if includeComments {
+            for row in block["comments"] as? [JSON] ?? [] { read(row,parent:nil,depth:0) }
+        }
+        comments = rows
+    }
+}

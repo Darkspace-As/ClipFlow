@@ -18,6 +18,7 @@ public struct Asset: Codable, Identifiable {
     public var size: Int?
     public var type: String?
     public var result = Outcome.remote
+    public var failure: String?
 }
 public enum CommentMode: String, Codable, CaseIterable {
     case none = "不取评论", visible = "当前可见", first = "前 N 条", authorized = "授权内继续"
@@ -129,6 +130,7 @@ public struct Clip: Codable, Identifiable {
         return item.uuidString
     }
     public var pictures: [Asset] { assets.filter { $0.role.picture } }
+    public var failedPictures: [Asset] { pictures.filter { $0.result == .failed && $0.source != nil } }
 
     /// A failed recapture remains accessible without displacing a readable snapshot.
     public static func preferred(_ versions:[Clip]) -> Clip? {
@@ -166,5 +168,33 @@ public struct Clip: Codable, Identifiable {
         search.isEmpty || ([title, markdown, correction ?? "", author ?? "", original ?? "", ocr, selection ?? "", sharedText ?? "",
                             personal.notes,personal.tags,personal.highlights] + comments.map(\.content))
             .contains { $0.localizedCaseInsensitiveContains(search) }
+    }
+}
+
+public struct CommentRow: Identifiable {
+    public let comment: Comment
+    public let parentAuthor: String?
+    public let depth: Int
+    public var id: String { comment.id }
+}
+
+public extension Clip {
+    /// Keep the archive in acquisition order. Group only the reading view.
+    var commentRows: [CommentRow] {
+        var authors: [String:String] = [:], children: [String:[Comment]] = [:]
+        let ids = Set(comments.map(\.id))
+        for item in comments {
+            authors[item.id] = item.author
+            if let parent = item.parent { children[parent,default:[]].append(item) }
+        }
+        var seen = Set<String>(), rows: [CommentRow] = []
+        func visit(_ item: Comment, depth: Int) {
+            guard depth <= 128, seen.insert(item.id).inserted else { return }
+            rows.append(CommentRow(comment:item,parentAuthor:item.parent.flatMap { authors[$0] },depth:depth))
+            for child in children[item.id] ?? [] { visit(child,depth:depth+1) }
+        }
+        for item in comments where item.parent.map({ ids.contains($0) }) != true { visit(item,depth:0) }
+        for item in comments where !seen.contains(item.id) { visit(item,depth:0) }
+        return rows
     }
 }

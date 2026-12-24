@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AVKit
+import WebKit
 import ClipCore
 import Intake
 
@@ -29,8 +30,8 @@ struct Preview:View {
                 if let url = clip.original.flatMap({ URL(string:$0) }) { Link("打开原文",destination:url) }
             }
             Section {
-                Button("按当前设置重新采集") { retry(false) }
-                if input.link != nil {
+                Button(input.repair == nil ? "按当前设置重新采集" : "重新执行本次补采") { retry(false) }
+                if input.link != nil && input.repair == nil {
                     Button("仅保留来源与用户附件") { retry(true) }
                     if clip.bodyResult != .saved {
                         Button("为此链接补充 HTML，另建预览") { addingPage = true }
@@ -38,6 +39,7 @@ struct Preview:View {
                 }
             } footer: { Text("重新采集会重新生成本次预览，请先确认要保留的校订。") }
             .disabled(store.current != nil || saving)
+            RepairControls(clip:clip).disabled(saving)
             Section("本次正文") {
                 Article(text:clip.markdown)
                 TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
@@ -110,6 +112,7 @@ struct Reader:View {
             }.listRowSeparator(.hidden)
             Media(clip:clip,root:store.library.saved(clip.id))
             ThreadView(clip:clip)
+            RepairControls(clip:clip)
             Section("来源与版本") {
                 if let url = clip.original.flatMap({ URL(string:$0) }), url.web {
                     Link("打开原文",destination:url)
@@ -213,8 +216,10 @@ struct Media:View {
                             VideoPlayer(player:AVPlayer(url:file)).frame(minHeight:210)
                         } else { ShareLink(item:file) { Label(path,systemImage:"doc") } }
                     } else {
-                        Text("\(asset.role == .video ? "视频" : "图片") · \(asset.result.rawValue)")
-                            .foregroundStyle(.secondary)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text("\(asset.role == .video ? "视频" : "图片") · \(asset.result.rawValue)")
+                            if let failure = asset.failure { Text(failure).font(.caption) }
+                        }.foregroundStyle(.secondary)
                     }
                 }
             }.fullScreenCover(isPresented:$show) {
@@ -259,13 +264,19 @@ struct ThreadView:View {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
             if clip.coverage.mode != .none { Text(clip.coverage.scope).font(.caption) }
             if let count = clip.coverage.total { Text("来源显示共 \(count) 条").font(.caption) }
-            ForEach(clip.comments) { c in
+            ForEach(clip.commentRows) { row in
+                let c = row.comment
                 VStack(alignment:.leading,spacing:5) {
                     Text([c.author,c.time].compactMap { $0 }.joined(separator:" · ")).font(.caption)
-                    if let parent = c.parent { Text("回复 #"+parent).font(.caption).foregroundStyle(.secondary) }
+                    if let parent = c.parent {
+                        Text("回复 " + (row.parentAuthor ?? "#" + parent)).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(c.content).textSelection(.enabled)
-                    if let likes = c.likes { Text("赞 \(likes)").font(.caption).foregroundStyle(.secondary) }
-                }.padding(.leading,c.parent == nil ? 0 : 18)
+                    HStack {
+                        if let likes = c.likes { Text("赞 \(likes)") }
+                        if let count = c.replies { Text("来源显示 \(count) 条回复") }
+                    }.font(.caption).foregroundStyle(.secondary)
+                }.padding(.leading,CGFloat(min(row.depth,4)) * 14)
             }
         }
     }
@@ -290,5 +301,107 @@ private struct SaveButtonStyle:ViewModifier {
         #else
         content.buttonStyle(.borderedProminent)
         #endif
+    }
+}
+
+private struct RepairControls: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var showBrowser = false
+    @State private var busy = false
+    let clip: Clip
+    var body: some View {
+        if !clip.failedPictures.isEmpty || clip.original != nil {
+            Section {
+                if !clip.failedPictures.isEmpty {
+                    Button("仅重试失败图片（\(clip.failedPictures.count)）") { queue(.images) }
+                }
+                if clip.original != nil {
+                    Button("从原文补采评论与回复") { queue(.comments) }
+                }
+                if RenderedPage.canOpen(clip) {
+                    Button("打开原网页并提取已加载内容") { showBrowser = true }
+                }
+            } header: { Text("补采") } footer: {
+                Text("另建收件箱预览，原资料保留。网页需手动确认提取，评论范围按设置执行。")
+            }
+            .disabled(busy || store.current != nil)
+            .sheet(isPresented:$showBrowser) {
+                LivePageSheet(clip:clip) { showBrowser = false; finish() }
+            }
+        }
+    }
+    private func finish() {
+        dismiss()
+        store.tab = 0
+        store.resume()
+    }
+    private func queue(_ kind: RepairKind) {
+        if kind == .comments && store.options.mode == .none {
+            store.alert = "请先在设置中选择要采集的评论范围。"
+            return
+        }
+        busy = true
+        store.perform {
+            defer { busy = false }
+            try await store.library.enqueueRepair(clip,kind:kind)
+            finish()
+        }
+    }
+}
+
+private struct PostView: UIViewRepresentable {
+    let browser: PostBrowser
+    func makeUIView(context: Context) -> WKWebView { browser.view }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: ()) { uiView.stopLoading() }
+}
+
+private struct LivePageSheet: View {
+    let clip: Clip
+    let complete: () -> Void
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var browser: PostBrowser?
+    @State private var issue: String?
+    @State private var busy = false
+    var body: some View {
+        NavigationStack {
+            VStack(spacing:8) {
+                Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                if let issue { Text(issue).foregroundStyle(.orange).padding(.horizontal) }
+                if let browser { PostView(browser:browser) }
+                else if issue == nil { ProgressView() }
+                else { Spacer() }
+            }
+            .navigationTitle(clip.platform).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button("提取") { capture() }.disabled(busy || browser == nil)
+                }
+            }
+            .task {
+                do {
+                    guard let file = Bundle.main.url(forResource:"Preprocess",withExtension:"js") else {
+                        throw Problem("缺少网页预处理资源，请从 Safari 分享。")
+                    }
+                    browser = try await PostBrowser(clip:clip,scriptURL:file)
+                } catch { issue = "无法打开临时网页，请从 Safari 分享。" }
+            }
+        }
+    }
+    private func capture() {
+        guard let browser else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let page = try await browser.snapshot()
+                try await store.library.enqueuePage(page,for:clip)
+                complete()
+            } catch { issue = error.localizedDescription }
+        }
     }
 }

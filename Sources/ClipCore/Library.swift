@@ -12,6 +12,10 @@ public struct Fetch {
 }
 public protocol WebClient {
     func get(_ url: URL, image: Bool) async throws -> Fetch
+    func picture(_ url: URL, page: URL?) async throws -> Fetch
+}
+public extension WebClient {
+    func picture(_ url: URL, page: URL?) async throws -> Fetch { try await get(url,image:true) }
 }
 public struct PublicWeb: WebClient {
     public init() {}
@@ -49,12 +53,36 @@ public struct PublicWeb: WebClient {
             willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
             completionHandler: @escaping (URLRequest?) -> Void) {
             guard let url = request.url else { completionHandler(nil); return }
-            Task { completionHandler(await route.accepts(url) ? request : nil) }
+            var next = request
+            if url.host != response.url?.host { next.setValue(nil,forHTTPHeaderField:"Referer") }
+            Task { completionHandler(await route.accepts(url) ? next : nil) }
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
-        guard Self.allowed(url) else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
-        var request = URLRequest(url:url,timeoutInterval:20)
+        try await fetch(url,image:image,page:nil)
+    }
+    public func picture(_ url: URL, page: URL?) async throws -> Fetch {
+        try await fetch(url,image:true,page:page)
+    }
+    static func pictureRequest(_ source: URL, page: URL?) -> URLRequest {
+        var request = URLRequest(url:source,timeoutInterval:20)
+        guard let page, page.web, page.port == nil, page.scheme == "https", let host = page.host?.lowercased(),
+              source.web, source.port == nil, let cdn = source.host?.lowercased() else { return request }
+        let cool = ["coolapk.com","www.coolapk.com"].contains(host) &&
+            ["image.coolapk.com","avatar.coolapk.com"].contains(cdn)
+        let red = ["xiaohongshu.com","www.xiaohongshu.com"].contains(host) && cdn.hasSuffix(".xhscdn.com")
+        guard cool || red else { return request }
+        if source.scheme == "http", var parts = URLComponents(url:source,resolvingAgainstBaseURL:false) {
+            parts.scheme = "https"
+            request.url = parts.url
+        }
+        request.setValue("https://" + host + "/",forHTTPHeaderField:"Referer")
+        request.setValue("ClipFlow/1.0 (iOS) Mobile",forHTTPHeaderField:"User-Agent")
+        return request
+    }
+    private func fetch(_ source: URL, image: Bool, page: URL?) async throws -> Fetch {
+        var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
+        guard let url = request.url, Self.allowed(url) else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         request.setValue(image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
         if !image, PageAdapter.forURL(url).domestic {
             request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
@@ -96,7 +124,7 @@ public struct Options: Codable {
 public actor Library {
     public nonisolated let inbox: Inbox
     private var root: URL { inbox.root.at("Library") }
-    private let web: WebClient
+    let web: WebClient
     private var working = Set<UUID>()
     public init(inbox: Inbox, web: WebClient = PublicWeb()) { self.inbox = inbox; self.web = web }
     public nonisolated func draft(_ id: UUID) -> URL { inbox.folder(id).at("draft") }
@@ -131,6 +159,10 @@ public actor Library {
     }
 
     public func preview(_ id: UUID) throws -> Clip? {
+        let previous = inbox.folder(id).at(".previous")
+        if !fm.fileExists(atPath:draft(id).path), fm.fileExists(atPath:previous.path) {
+            try fm.moveItem(at:previous,to:draft(id))
+        }
         let path = draft(id).at("preview.json")
         return fm.fileExists(atPath:path.path) ? try path.read(Clip.self) : nil
     }
@@ -168,6 +200,11 @@ public actor Library {
         let temp = inbox.folder(input.id).at("." + UUID().uuidString)
         try temp.at("assets").mkdir()
         defer { try? fm.removeItem(at:temp) }
+        if let repair = input.repair {
+            var result = try await repairSnapshot(input,kind:repair,options:options,to:temp)
+            if let prior = try entries().first(where:{ $0.item == result.item }) { result.personal = prior.personal }
+            return try finish(result,temp:temp)
+        }
         var c = Clip()
         let link = input.link.flatMap { URL(string:$0) }
         c.original = input.link
@@ -180,9 +217,10 @@ public actor Library {
             c.sourceID = adapter.contentID(link)
         }
         var html = input.html
-        var final = link
+        var final = input.renderedURL.flatMap { URL(string:$0) } ?? link
         var redirectID: String?
         var origin = input.suppliedPage == true ? "用户补充 HTML" : "Safari 当前页面"
+        if input.renderedURL != nil { origin = "用户确认的已加载网页" }
         do {
             if let file = input.files.first, ["html","htm"].contains((file as NSString).pathExtension) {
                 let source = inbox.folder(input.id).at(file)
@@ -271,30 +309,31 @@ public actor Library {
                 c.bodyResult = .saved
             }
         }
-        let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","image/heic":"heic"]
-        for i in c.assets.indices {
-            try Task.checkCancellation()
-            let asset = c.assets[i]
-            guard asset.role.picture, let str = asset.source, let url = URL(string:str) else { continue }
-            guard options.pictures, total < 740 << 20 else { c.assets[i].result = .skipped; continue }
-            do {
-                let fetch = try await web.get(url,image:true)
-                guard let ext = types[fetch.type], Self.isPicture(fetch.data, ext) else { throw BundleIO.invalid }
-                let path = "assets/\(i)." + ext
-                try fetch.data.write(to:temp.at(path), options:.atomic)
-                total += fetch.data.count
-                c.assets[i].result = .saved
-                c.assets[i].path = path
-                c.assets[i].type = fetch.type
-                c.assets[i].size = fetch.data.count
-                c.markdown = c.markdown.replacingOccurrences(of:"](\(str))",with:"](\(path))")
-            } catch { c.assets[i].result = .failed }
+        if options.pictures {
+            c = try await downloadPictures(c,to:temp,startingAt:total,failedOnly:false)
+        } else {
+            for i in c.assets.indices where c.assets[i].role.picture && c.assets[i].source != nil {
+                c.assets[i].result = .skipped
+            }
         }
+        return try finish(c,temp:temp)
+    }
+
+    private func finish(_ c: Clip, temp: URL) throws -> Clip {
         try Task.checkCancellation()
         try c.persist(to:temp.at("preview.json"))
-        let destination = draft(input.id)
-        if fm.fileExists(atPath:destination.path) { try fm.removeItem(at:destination) }
-        try fm.moveItem(at:temp,to:destination)
+        let destination = draft(c.id)
+        let previous = inbox.folder(c.id).at(".previous")
+        if fm.fileExists(atPath:destination.path) {
+            if fm.fileExists(atPath:previous.path) { try fm.removeItem(at:previous) }
+            try fm.moveItem(at:destination,to:previous)
+        }
+        do { try fm.moveItem(at:temp,to:destination) }
+        catch {
+            if fm.fileExists(atPath:previous.path) { try fm.moveItem(at:previous,to:destination) }
+            throw error
+        }
+        if fm.fileExists(atPath:previous.path) { try? fm.removeItem(at:previous) }
         return c
     }
     static func isPicture(_ data:Data, _ ext:String) -> Bool {

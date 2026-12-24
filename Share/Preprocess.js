@@ -1,4 +1,4 @@
-// The system runs this script in Safari, never in the main app or on imported files.
+// Runs on the active Safari page or in an isolated WebKit client world. Never on imported files.
 var ExtensionPreprocessingJS = {
   run: function (args) {
     const result = { url: location.href, selection: String(window.getSelection() || "").slice(0, 100000) }
@@ -24,7 +24,7 @@ var ExtensionPreprocessingJS = {
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
         "data-likes","data-replies","data-src","data-original","data-lazy-src","data-testid","data-e2e","data-ad-preview",
-        "data-aweme-id","data-note-id","data-feed-id","data-link-id"])
+        "data-aweme-id","data-note-id","data-feed-id","data-link-id","data-reply-id","data-reply-to","data-target-comment-id"])
       root.querySelectorAll("*").forEach(n => {
         for (const a of Array.from(n.attributes)) {
           if (!keep.has(a.name) || (a.name === "content" && !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {

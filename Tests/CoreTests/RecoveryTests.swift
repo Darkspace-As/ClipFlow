@@ -1,0 +1,206 @@
+import Foundation
+import XCTest
+import Intake
+@testable import ClipCore
+
+private actor RecoveryWeb: WebClient {
+    var visited: [String] = []
+    let html: String?
+    let fail: Bool
+    init(_ html: String? = nil, fail: Bool = false) { self.html = html; self.fail = fail }
+    func get(_ url: URL, image: Bool) async throws -> Fetch {
+        visited.append(url.path)
+        if fail { throw URLError(.notConnectedToInternet) }
+        if image {
+            let data = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+            return Fetch(data:data,finalURL:url,type:"image/png")
+        }
+        guard let html else { throw URLError(.unsupportedURL) }
+        return Fetch(data:Data(html.utf8),finalURL:url,type:"text/html")
+    }
+}
+
+final class RecoveryTests: XCTestCase {
+    let root = FileManager.default.temporaryDirectory.at(UUID().uuidString)
+    var inbox: Inbox { Inbox(root:root) }
+    override func tearDownWithError() throws {
+        if fm.fileExists(atPath:root.path) { try fm.removeItem(at:root) }
+    }
+    let original = "https://www.coolapk.com/feed/42?s=private"
+    func testPictureRequestUsesOnlyMatchingOrigin() throws {
+        let page = URL(string:original)!
+        let image = URL(string:"http://image.coolapk.com/photo.jpg?size=2")!
+        let request = PublicWeb.pictureRequest(image,page:page)
+        XCTAssertEqual(request.url?.absoluteString,"https://image.coolapk.com/photo.jpg?size=2")
+        XCTAssertEqual(request.value(forHTTPHeaderField:"Referer"),"https://www.coolapk.com/")
+        XCTAssertNil(request.value(forHTTPHeaderField:"Cookie"))
+        let foreign = URL(string:"https://image.coolapk.com.other.example/photo.jpg")!
+        XCTAssertNil(PublicWeb.pictureRequest(foreign,page:page).value(forHTTPHeaderField:"Referer"))
+        XCTAssertNil(PublicWeb.pictureRequest(image,page:URL(string:"https://example.org/feed/42")).value(forHTTPHeaderField:"Referer"))
+        XCTAssertEqual(PublicWeb.pictureRequest(image,page:nil).url,image)
+    }
+
+    func testImageRepairSurvivesDeletionAndRelaunch() async throws {
+        let r = try inbox.start()
+        r.input.link = original
+        r.input.html = "<div class='feed-message'>保留正文<img src='/broken.png'></div>"
+        let f = root.at("截图.png")
+        try Data([1,2,3]).write(to:f)
+        try r.copy(f)
+        try r.commit()
+        let first = Library(inbox:inbox,web:RecoveryWeb(fail:true))
+        var c = try await first.prepare(r.input)
+        c.personal.notes = "我的笔记"
+        c.correction = "我的补充"
+        XCTAssertEqual(c.failedPictures.count,1)
+        XCTAssertNotNil(c.assets[0].failure)
+        let task = try await first.enqueueRepair(c,kind:.images)
+        try await first.discard(c.id)
+        let job = try XCTUnwrap(inbox.list().first)
+        XCTAssertEqual(job.id,task)
+        let web = RecoveryWeb()
+        let second = Library(inbox:inbox,web:web)
+        let result = try await second.prepare(job)
+        let requested = await web.visited
+        XCTAssertEqual(requested,["/broken.png"])
+        XCTAssertEqual(result.personal.notes,c.personal.notes)
+        XCTAssertEqual(result.correction,c.correction)
+        XCTAssertEqual(result.item,c.item)
+        XCTAssertEqual(result.assets.map(\.id),c.assets.map(\.id))
+        XCTAssertEqual(result.assets.map(\.result),[.saved,.saved])
+        XCTAssertTrue(result.markdown.contains("](assets/0.png)"))
+        XCTAssertEqual(try Data(contentsOf:second.draft(task).at("assets/1.png")),Data([1,2,3]))
+        XCTAssertNil(result.assets.first?.failure)
+        let saved = try await second.save(result)
+        let restored = try BundleIO.check(second.saved(saved.id))
+        XCTAssertEqual(restored.assets.map(\.id),result.assets.map(\.id))
+    }
+
+    func testCommentRepairAndInterruptedRetry() async throws {
+        let receipt = try inbox.start()
+        receipt.input.link = original
+        receipt.input.html = """
+        <div class='feed-message'>旧正文</div>
+        <div class='reply-item' data-id='one'><span class='reply-content'>原评论</span></div>
+        """
+        try receipt.commit()
+        var options = Options()
+        options.mode = .visible
+        let store = Library(inbox:inbox)
+        let old = try await store.prepare(receipt.input,options:options)
+        let saved = try await store.save(old)
+        try await store.enqueueRepair(saved,kind:.comments)
+        let input = try XCTUnwrap(inbox.list().first)
+        let failure = try await Library(inbox:inbox,web:RecoveryWeb(fail:true)).prepare(input,options:options)
+        XCTAssertEqual(failure.comments.map(\.id),["one"])
+        XCTAssertTrue(failure.warnings.contains { $0.contains("评论补采失败") })
+        let web = RecoveryWeb("""
+        <div class='feed-message'>不要替换正文<img src='/unrelated.jpg'></div>
+        <div class='reply-item' data-id='one' data-likes='3'><p class='reply-content'>修改后的评论</p></div>
+        <div class='reply-item' data-reply-id='two' data-reply-to='one'><p class='reply-content'>新回复</p></div>
+        <div class='reply-item' data-reply-id='two'><p class='reply-content'>重复</p></div>
+        """)
+        let next = Library(inbox:inbox,web:web)
+        let repaired = try await next.prepare(input,options:options)
+        XCTAssertEqual(repaired.markdown,"旧正文")
+        XCTAssertEqual(repaired.comments.map(\.content),["原评论","新回复"])
+        XCTAssertEqual(repaired.comments[0].likes,3)
+        XCTAssertEqual(repaired.comments.last?.parent,"one")
+        XCTAssertEqual(repaired.coverage.fetched,2)
+        let requests = await web.visited
+        XCTAssertEqual(requests,["/feed/42"])
+        let update = try await next.save(repaired)
+        XCTAssertEqual(update.item,saved.item)
+        XCTAssertNotEqual(update.id,saved.id)
+        XCTAssertEqual(try BundleIO.check(next.saved(saved.id)).comments.count,1)
+        XCTAssertEqual(try BundleIO.check(next.saved(update.id)).comments.count,2)
+    }
+
+    func testMobileNoteAndReplyBoundaries() async throws {
+        let url = URL(string:"https://www.xiaohongshu.com/discovery/item/abc?xsec_token=excluded")!
+        let html = """
+        <div class="note-view-container">
+          <div class="author-container"><span class="author-username">作者</span></div>
+          <div class="content-container"><h1 class="title">标题</h1><div class="author-desc-content">已加载段落</div></div>
+          <div class="image-gallery-container"><img class="live-img" src="/one.jpg"></div>
+        </div>
+        <script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{
+        "noteData":{"noteId":"abc","title":"完整标题","desc":"完整正文","user":{"userId":"xyz","nickName":"作者"},
+        "time":1796640218000,"lastUpdateTime":1796640219000,"imageList":[{"url":"/one.jpg","stream":"excluded"},{"url":"/two.jpg"}]},
+        "commentData":{"commentCount":148,"hasMore":true,"cursor":"excluded","comments":[
+        {"id":"p","noteId":"abc","status":0,"user":{"nickname":"甲"},"content":"原评论","subCommentCount":4,"subComments":[
+        {"id":"s","noteId":"abc","status":0,"content":"一楼"},
+        {"id":"t","noteId":"abc","status":0,"content":"二楼","targetComment":{"id":"s"}}]},
+        {"id":"unrelated","noteId":"def","status":0,"content":"别处"},
+        {"id":"inactive","noteId":"abc","status":4,"content":"其他状态"}]}}};</script>
+        """
+        func read(_ source: String, mode: CommentMode, limit:Int = 10) async throws -> Clip {
+            try await PageAdapter.forURL(url).parse(html:source,url:url,original:"https://xhslink.com/o/sample",mode:mode,limit:limit)
+        }
+        let c = try await read(html,mode:.first)
+        XCTAssertEqual(c.markdown,"完整正文")
+        XCTAssertEqual(c.comments.map(\.id),["p","s","t"])
+        XCTAssertEqual(c.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(c.comments.last?.parent,"s")
+        XCTAssertEqual(c.coverage.total,148)
+        XCTAssertEqual(c.published?.timeIntervalSince1970,1796640218)
+        XCTAssertEqual(c.modified?.timeIntervalSince1970,1796640219)
+        XCTAssertEqual(c.assets.map(\.role),[.image,.image])
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(c),as:UTF8.self).contains("excluded"))
+        let limited = try await read(html,mode:.first,limit:2)
+        XCTAssertEqual(limited.comments.count,2)
+        let visible = try await read(html,mode:.visible)
+        XCTAssertTrue(visible.comments.isEmpty)
+        let dom = try await read(html.components(separatedBy:"<script>")[0],mode:.visible)
+        XCTAssertEqual(dom.markdown,"已加载段落")
+        XCTAssertEqual(dom.author,"作者")
+        XCTAssertEqual(dom.pictures.count,1)
+        let mismatch = try await read(html.replacingOccurrences(of:"\"noteId\":\"abc\"",with:"\"noteId\":\"xyz\""),mode:.first)
+        XCTAssertEqual(mismatch.markdown,"已加载段落")
+        XCTAssertTrue(mismatch.comments.isEmpty)
+    }
+
+    func testLoadedHeyBoxAndWrongDestination() async throws {
+        let source = URL(string:"https://www.xiaoheihe.cn/bbs/post_share?link_id=123")!
+        var old = Clip()
+        old.platform = "小黑盒"
+        old.original = "https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id=123"
+        old.sourceID = "123"
+        let html = """
+        <div class="bbs-link">
+          <div class="bbs-link-section-title-text">评测</div>
+          <span class="bbs-link-section-author-name">作者</span>
+          <div class="bbs-link-section-author-row2">2026-06-07 08:09</div>
+          <div class="bbs-link-article-content"><div class="hb-article"><h2>章节</h2><p>正文</p></div></div>
+        </div>
+        <div class="section-comments"><div class="nav-title">评论（12）</div>
+          <div class="comment-item" data-id="c">
+            <div class="inner-section-2">主楼</div>
+            <div class="inner-section-4"><div class="sub-comment-item" data-reply-id="d">
+              <span class="sub-user">乙</span><span class="content">回复</span></div></div>
+          </div>
+        </div>
+        <div class="related-recommend-card"><div class="hb-article">无关推荐</div></div>
+        """
+        let page = RenderedPage(url:source,html:html,selection:"选区")
+        let library = Library(inbox:inbox)
+        try await library.enqueuePage(page,for:old)
+        var options = Options()
+        options.mode = .visible
+        let result = try await library.prepare(inbox.list()[0],options:options)
+        XCTAssertEqual(result.title,"评测")
+        XCTAssertEqual(result.author,"作者")
+        XCTAssertEqual(result.selection,"选区")
+        XCTAssertTrue(result.markdown.contains("## 章节"))
+        XCTAssertFalse(result.markdown.contains("推荐"))
+        XCTAssertEqual(result.comments.map(\.content),["主楼","回复"])
+        XCTAssertEqual(result.comments.last?.parent,"c")
+        XCTAssertEqual(result.coverage.total,12)
+        XCTAssertEqual(result.provenance,"用户确认的已加载网页")
+        old.sourceID = "456"
+        XCTAssertThrowsError(try page.validate(for:old))
+        let cycle = Comments.merging([],with:[Comment(id:"a",parent:"b",content:"1"),Comment(id:"b",parent:"a",content:"2")])
+        XCTAssertTrue(cycle.detached)
+        XCTAssertNil(cycle.items.last?.parent)
+    }
+}

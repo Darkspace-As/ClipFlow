@@ -26,7 +26,10 @@ jobs:
           set -euo pipefail
           xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ClipBuild" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing
           test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/PlugIns/ClipFlowShare.appex/Preprocess.js"
+          test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/Preprocess.js"
       - run: swift test
+        env:
+          CLIPFLOW_WEBKIT_LIVE: ${{ contains(github.event.head_commit.message, '[probe-heybox]') && '1' || '0' }}
       - name: Launch installed app on an available iPhone simulator
         timeout-minutes: 15
         run: |

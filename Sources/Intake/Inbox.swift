@@ -6,6 +6,8 @@ public struct Problem: LocalizedError, Equatable {
     public var errorDescription: String? { message }
 }
 
+public enum RepairKind: String, Codable, Sendable { case images, comments }
+
 public struct Input: Codable, Identifiable {
     public var id = UUID()
     public var received = Date()
@@ -13,6 +15,8 @@ public struct Input: Codable, Identifiable {
     public var link: String?
     public var html: String?
     public var suppliedPage: Bool?
+    public var repair: RepairKind?
+    public var renderedURL: String?
     public var resolvedPostID: String?
     public var selection: String?
     public var files: [String] = []
@@ -145,7 +149,7 @@ public final class Receipt {
         try accept(nextCopy().copy(source,fallback:fallback))
     }
 
-    @discardableResult public func commit() throws -> UUID {
+    @discardableResult public func commit(freeze: ((URL) throws -> Void)? = nil) throws -> UUID {
         guard !committed, !input.files.isEmpty || !input.text.isEmpty || input.link != nil || input.html != nil,
               input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
               input.link.map({ URL(string: $0)?.web == true }) ?? true
@@ -154,6 +158,8 @@ public final class Receipt {
         guard files.count == input.files.count, Set(files) == Set(input.files) else {
             throw Problem("仍有附件未登记，请重新分享。")
         }
+        guard (input.repair != nil) == (freeze != nil) else { throw Problem("补采任务缺少原有资料。") }
+        try freeze?(staging.appendingPathComponent("baseline"))
         try input.persist(to: staging.appendingPathComponent("input.json"))
         try FileManager.default.moveItem(at: staging, to: inbox.folder(input.id))
         committed = true
