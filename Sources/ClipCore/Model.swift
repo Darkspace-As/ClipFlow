@@ -120,6 +120,7 @@ public struct Clip: Codable, Identifiable {
     public var personal = Personal()
     public var warnings: [String] = []
     public var bodyResult = Outcome.unknown
+    public var correction: String?
     public init() {}
     public var identity: String {
         if let sourceID, !sourceID.isEmpty { return platform + ":id:" + sourceID }
@@ -146,7 +147,7 @@ public struct Clip: Codable, Identifiable {
                     && coverage.mode == .none && (original == nil || bodyResult == .saved) ? .saved : .partial]
     }
     public func matches(_ search: String) -> Bool {
-        search.isEmpty || ([title, markdown, author ?? "", original ?? "", ocr, selection ?? "", sharedText ?? "",
+        search.isEmpty || ([title, markdown, correction ?? "", author ?? "", original ?? "", ocr, selection ?? "", sharedText ?? "",
                             personal.notes,personal.tags,personal.highlights] + comments.map(\.content))
             .contains { $0.localizedCaseInsensitiveContains(search) }
     }

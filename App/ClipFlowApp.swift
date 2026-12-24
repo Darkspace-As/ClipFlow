@@ -1,8 +1,22 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import Vision
+import AppIntents
 import ClipCore
 import Intake
+
+struct SaveToInboxIntent: AppIntent {
+    static var title: LocalizedStringResource = "将链接或文字加入摘存"
+    static var description = IntentDescription("保存到共享收件箱，打开摘存后预览。")
+    @Parameter(title:"链接或文字") var text:String
+    func perform() async throws -> some IntentResult {
+        let inbox = try Inbox.shared()
+        let links = Inbox.links(text)
+        if links.isEmpty { try inbox.enqueue(text) }
+        else { for url in links { try inbox.enqueue(text,link:url) } }
+        return .result()
+    }
+}
 
 @main struct ClipFlowApp: App {
     @StateObject private var store = Store()

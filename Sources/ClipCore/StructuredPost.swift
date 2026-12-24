@@ -1,0 +1,41 @@
+import Foundation
+import SwiftSoup
+
+/// Interpret published schema.org descriptions as data. No page script is evaluated.
+struct StructuredPost {
+    var data:JSON = [:]
+    init(_ document:Document) throws {
+        let types = Set(["Article","NewsArticle","BlogPosting","SocialMediaPosting","DiscussionForumPosting","VideoObject","TechArticle"])
+        for node in try document.select("script[type='application/ld+json']") {
+            let raw = try node.html()
+            guard raw.utf8.count < 1 << 20, let object = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) else { continue }
+            let rows = object as? [JSON] ?? (object as? JSON).map { [$0] } ?? []
+            for row in rows {
+                let graph = [row] + (row["@graph"] as? [JSON] ?? [])
+                if let post = graph.first(where:{ types.contains($0.str("@type")) }) { data = post; return }
+            }
+        }
+    }
+    var author:JSON { data["author"] as? JSON ?? (data["author"] as? [JSON])?.first ?? [:] }
+    var text:String? { data.str("articleBody").blankNil ?? data.str("text").blankNil }
+    var images:[String] {
+        (data["image"] as? [String]) ?? (data["image"] as? [JSON])?.map { $0.str("url") }
+        ?? [(data["image"] as? JSON)?.str("url") ?? data.str("image")].filter { !$0.isEmpty }
+    }
+    func comments(source:String?) -> [Comment] {
+        var all:[Comment] = []
+        func read(_ raw:Any?,parent:String?,depth:Int) {
+            guard depth < 12 else { return }
+            let rows = raw as? [JSON] ?? (raw as? JSON).map { [$0] } ?? []
+            for row in rows {
+                guard all.count < 500, let id = row.str("@id").blankNil ?? row.str("identifier").blankNil ?? row.str("url").blankNil,
+                      let body = row.str("text").blankNil else { continue }
+                let name = (row["author"] as? JSON)?.str("name").blankNil ?? row.str("author").blankNil
+                all.append(Comment(id:id,parent:parent,author:name,content:body,time:row.str("datePublished").blankNil,source:source))
+                read(row["comment"],parent:id,depth:depth+1)
+            }
+        }
+        read(data["comment"],parent:nil,depth:0)
+        return all
+    }
+}

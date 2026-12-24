@@ -29,8 +29,9 @@ struct Preview:View {
                 if input.link != nil { Button("仅保留来源与用户附件") { retry(true) } }
             } footer: { Text("重新采集会重新生成本次预览，请先确认要保留的校订。") }
             .disabled(store.current != nil || saving)
-            Section("本次正文 · 可补充") {
-                TextEditor(text:$clip.markdown).frame(minHeight:180)
+            Section("本次正文") {
+                Article(text:clip.markdown)
+                TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
                 if let s = clip.selection { Text("选中 · "+s) }
                 if let s = clip.sharedText { Text(s) }
             }
@@ -69,6 +70,8 @@ struct Reader:View {
     @EnvironmentObject var store:Store
     @State private var clip:Clip
     @State private var share = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var deleting = false
     @EnvironmentObject private var cloud:Cloud
     init(initial:Clip) { _clip = State(initialValue:initial) }
     var body:some View {
@@ -79,6 +82,7 @@ struct Reader:View {
                 if let s = clip.selection, !s.isEmpty { Text("选中文字\n"+s).font(.callout).textSelection(.enabled) }
                 if let s = clip.sharedText { Text(s).foregroundStyle(.secondary) }
                 Article(text:clip.markdown)
+                if let correction = clip.correction { Text("用户补充").font(.headline); Text(correction).textSelection(.enabled) }
                 if !clip.ocr.isEmpty { Text("图片文字识别").font(.headline); Text(clip.ocr).textSelection(.enabled) }
             }.listRowSeparator(.hidden)
             Media(clip:clip,root:store.library.saved(clip.id))
@@ -101,6 +105,14 @@ struct Reader:View {
                 TextField("高亮摘录",text:$clip.personal.highlights,axis:.vertical)
                 TextField("个人笔记",text:$clip.personal.notes,axis:.vertical)
                 Button("保存个人资料") { store.perform { try await store.library.annotate(clip); try await store.refresh(); store.alert = "已保存" } }
+            }
+            Section {
+                Button("删除本机快照",role:.destructive) { deleting = true }
+            }
+        }
+        .confirmationDialog("仅删除此快照及其附件。115 归档和独立上传任务将保留。",isPresented:$deleting,titleVisibility:.visible) {
+            Button("删除本机快照",role:.destructive) {
+                store.perform { try await store.library.deleteSnapshot(clip.id); try await store.refresh(); dismiss() }
             }
         }
         .navigationTitle("阅读").navigationBarTitleDisplayMode(.inline)
@@ -129,7 +141,9 @@ struct Article:View {
             } else if block.hasPrefix("~~~") || block.hasPrefix("|") {
                 ScrollView(.horizontal) { Text(block).font(.system(.body,design:.monospaced)).textSelection(.enabled) }
             } else {
-                Text(block).font(.system(.body,design:.serif)).lineSpacing(7).textSelection(.enabled)
+                let styled = try? AttributedString(markdown:block,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))
+                Text(styled ?? AttributedString(block)).font(.system(.body,design:.serif)).lineSpacing(7).textSelection(.enabled)
+                    .environment(\.openURL,OpenURLAction { $0.web ? .systemAction : .discarded })
             }
         }
     }

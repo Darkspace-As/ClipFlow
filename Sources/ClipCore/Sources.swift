@@ -29,7 +29,7 @@ struct PageAdapter: SourceAdapter {
               body:"#detail-desc, .note-content", comment:".comment-item[id], .comment-item[data-comment-id]"),
         .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"/feed/([0-9]+)",
               body:".feed-detail, .feed-message",comment:".reply-item[data-id]"),
-        .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs)/([0-9]+)",
+        .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([0-9]+)",
               body:".article-content, .post-content",comment:".comment-item[data-id]"),
         .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"/(?:video|note)/([0-9]+)",
               body:"[data-e2e=video-desc], .video-info",comment:"[data-e2e=comment-item][data-id]"),
@@ -48,6 +48,8 @@ struct PageAdapter: SourceAdapter {
         return sites.first { $0.hosts.contains { host == $0 || host.hasSuffix("." + $0) } } ?? web
     }
     func contentID(_ url: URL) -> String? {
+        if name == "小黑盒", let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "link_id"})?.value,
+           id.wholeMatch(of:#/[0-9]+/#) != nil { return id }
         if name == "YouTube", url.path == "/watch",
            let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "v"})?.value,
            id.wholeMatch(of: #/[\w-]{11}/#) != nil { return id }
@@ -74,12 +76,17 @@ struct PageAdapter: SourceAdapter {
         if let canonical = md.resolve(get("link[rel=canonical]","href")), let parsed = URL(string:canonical),
            parsed.host == url?.host, parsed.path != "/" || url?.path == "/",
            url?.query == nil || url?.query == parsed.query { c.canonical = canonical }
-        c.sourceID = url.flatMap(contentID)
+        c.sourceID = url.flatMap(contentID) ?? original.flatMap { URL(string:$0) }.flatMap(contentID)
+        let schema = try StructuredPost(doc)
         c.title = meta("og:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
         c.author = meta("author") ?? get("[rel=author], [itemprop=author], .author-name, .author .name")
-        c.handle = get("[data-author-id]","data-author-id")
+        if let headline = schema.data.str("headline").blankNil { c.title = headline }
+        c.author = c.author ?? schema.author.str("name").blankNil ?? schema.data.str("author").blankNil
+        c.handle = get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
         c.profile = md.resolve(get("a[rel=author], .author a","href"))
         c.publishedText = meta("article:published_time") ?? get("time[datetime]","datetime") ?? get(".publish-time")
+        c.publishedText = c.publishedText ?? schema.data.str("datePublished").blankNil
+        c.profile = c.profile ?? md.resolve(schema.author.str("url").blankNil)
         func date(_ value:String?) -> Date? {
             guard let value else { return nil }
             let format = ISO8601DateFormatter()
@@ -88,7 +95,7 @@ struct PageAdapter: SourceAdapter {
             return format.date(from:value)
         }
         c.published = date(c.publishedText)
-        c.modified = date(meta("article:modified_time"))
+        c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil)
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var visible: [Comment] = []
         let nodes = try doc.select(comment + ", [data-comment-id]")
@@ -103,19 +110,33 @@ struct PageAdapter: SourceAdapter {
                 visible.append(item)
             }
         }
+        if mode == .authorized || mode == .first { visible += schema.comments(source:url?.absoluteString) }
         try nodes.remove()
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
-            CommentPage(items:visible,total:get("[data-comment-count]","data-comment-count").flatMap(Int.init))
+            CommentPage(items:visible,total:get("[data-comment-count]","data-comment-count").flatMap(Int.init) ?? schema.data.int("commentCount"))
         }
         if mode != .none {
-            c.coverage.scope = "输入页面中有标识的评论"
+            c.coverage.scope = mode == .visible ? "页面节点中有标识的评论" : "页面节点及结构化数据中有标识的评论"
             c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : visible.count > limit ? "达到条数上限" : "仅本页，无分页"
+        }
+        let pageText = try doc.body()?.text() ?? ""
+        let blocked = ["页面不见了","该功能正在维护中","你访问的内容不存在","访问受限","请完成安全验证","出错了","Access Denied","Just a moment..."].contains { c.title.contains($0) || pageText == $0 }
+        if blocked || (pageText.isEmpty && schema.data.isEmpty && meta("og:description") == nil) {
+            c.bodyResult = .failed
+            c.title = url?.host ?? "未取得页面"
+            c.canonical = original
+            c.warnings.append("页面不可用、需要登录或未加载，请从可访问的页面分享。")
+            return c
         }
         let specific = try doc.select(body).first()
         let article = try doc.select("article, main, [role=main]").first()
         if let root = specific ?? article ?? (name == "网页" ? doc.body() : nil) {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
             if !c.markdown.isEmpty { c.bodyResult = .saved }
+        }
+        if c.markdown.isEmpty, let body = schema.text {
+            c.markdown = body
+            c.bodyResult = .saved
         }
         if c.markdown.isEmpty {
             c.markdown = meta("og:description") ?? meta("description") ?? ""
@@ -128,6 +149,10 @@ struct PageAdapter: SourceAdapter {
                 _ = md.add(img.field("data-src") ?? img.field("src"), .image, img.field("alt"))
             }
         }
+        if !md.assets.contains(where: { $0.role == .image }) {
+            for image in schema.images { _ = md.add(image,.image,nil) }
+        }
+        _ = md.add(schema.data.str("thumbnailUrl").blankNil,.thumbnail,nil)
         _ = md.add(meta("og:image"), .cover, nil)
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
         _ = md.add(get(".author img, img.avatar","src"), .avatar, nil)

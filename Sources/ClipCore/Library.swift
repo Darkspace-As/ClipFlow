@@ -89,6 +89,18 @@ public actor Library {
         }
         return list.sorted { $0.captured > $1.captured }
     }
+    public func deleteSnapshot(_ id:UUID) throws {
+        let current = try entries()
+        guard let clip = current.first(where:{ $0.id == id }) else { return }
+        let trash = root.at(".removing-" + UUID().uuidString)
+        try fm.moveItem(at:saved(id),to:trash)
+        try fm.removeItem(at:trash)
+        if !current.contains(where:{ $0.id != id && $0.item == clip.item }) {
+            let notes = personal(clip.item)
+            if fm.fileExists(atPath:notes.path) { try fm.removeItem(at:notes) }
+        }
+    }
+
     public func preview(_ id: UUID) throws -> Clip? {
         let path = draft(id).at("preview.json")
         return fm.fileExists(atPath:path.path) ? try path.read(Clip.self) : nil
@@ -126,7 +138,9 @@ public actor Library {
                 origin = "用户导入 HTML"
             }
             if html == nil, let link, !options.sourceOnly {
-                let fetch = try await web.get(link,image:false)
+                var upgraded = URLComponents(url:link,resolvingAgainstBaseURL:false)
+                if link.scheme == "http", PageAdapter.forURL(link).name != "网页" { upgraded?.scheme = "https" }
+                let fetch = try await web.get(upgraded?.url ?? link,image:false)
                 final = fetch.finalURL
                 html = String(data:fetch.data,encoding:.utf8) ?? String(data:fetch.data,encoding:.isoLatin1)
                 origin = "公开链接"
@@ -143,6 +157,17 @@ public actor Library {
             try Task.checkCancellation()
             c.bodyResult = .failed
             c.warnings.append("未取得网页，请检查网络、重试或从 Safari 分享已打开的页面。")
+        }
+        if c.bodyResult == .failed, let link {
+            let source = PageAdapter.forURL(link)
+            c.platform = source.name
+            c.sourceID = source.contentID(link)
+            c.canonical = input.link
+        }
+        if c.coverage.mode == .none && options.mode != .none {
+            c.coverage.mode = options.mode
+            c.coverage.limit = options.limit
+            c.coverage.stop = "无可解析的页面"
         }
         c.id = input.id
         c.selection = input.selection
@@ -255,8 +280,14 @@ public actor Library {
         }
         let destination = saved(c.id)
         if fm.fileExists(atPath:destination.path) {
-            _ = try BundleIO.check(destination)
-            guard try destination.at("manifest.json").read(Manifest.self).files == temp.at("manifest.json").read(Manifest.self).files
+            var previous = try BundleIO.check(destination)
+            // Annotation exports may differ. Never replace local notes on restore.
+            previous.personal = c.personal
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let local = try destination.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
+            let incoming = try temp.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
+            guard try local == incoming, encoder.encode(previous) == encoder.encode(c)
             else { throw Problem("同一快照 ID 已存在且内容不同，原件未改动。") }
         } else {
             guard try !entries().contains(where:{ $0.item == c.item && $0.identity != c.identity })

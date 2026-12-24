@@ -103,6 +103,7 @@ public enum BundleIO {
         if let date = c.publishedText { lines.append("发布 · " + date) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
         lines.append(c.markdown)
+        if let correction = c.correction, !correction.isEmpty { lines.append("## 用户补充\n\n" + correction) }
         if let selection = c.selection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
         if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
         if !c.ocr.isEmpty { lines.append("## 图片文字识别（可校订）\n\n" + c.ocr) }

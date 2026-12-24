@@ -13,6 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select and boot a simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,devices in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-" in k for d in devices if d["name"].startswith("iPhone")))')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
       - name: Check native targets
         run: |
           set -o pipefail
@@ -20,15 +25,15 @@ jobs:
           xcodebuild -list -project ClipFlow.xcodeproj
           xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ClipBuild" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/build.log" | tail -100
           test -f "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app/PlugIns/ClipFlowShare.appex/Preprocess.js"
+      - run: swift test
       - name: Launch installed app on an available iPhone simulator
+        timeout-minutes: 8
         run: |
           set -euo pipefail
-          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in k for d in devices if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device"
+          device="$DEVICE"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/ClipBuild/Build/Products/Debug-iphonesimulator/ClipFlow.app"
           xcrun simctl launch "$device" org.example.clipflow
           sleep 6
           xcrun simctl terminate "$device" org.example.clipflow
           xcrun simctl shutdown "$device"
-      - run: swift test
