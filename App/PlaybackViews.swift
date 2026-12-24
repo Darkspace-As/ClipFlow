@@ -9,7 +9,7 @@ struct PlaybackHost: ViewModifier {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var context: ContextState
     @Environment(\.scenePhase) private var phase
-    private var concealed: Bool { context.mode == .privacy && !context.reveal }
+    private var concealed: Bool { context.concealsContent }
 
     func body(content: Content) -> some View {
         content
@@ -41,7 +41,7 @@ struct PlaybackBar: View {
     @AppStorage("playback.hue") private var hue = 0.48
     @State private var opened = false
     var body: some View {
-        if showBar && playback.phase != .empty && (context.mode != .privacy || context.reveal) {
+        if showBar && playback.phase != .empty && !context.concealsContent {
             HStack(spacing: 6) {
                 Button { opened = true } label: {
                     HStack {
@@ -180,7 +180,7 @@ struct DraftMovieButton: View {
                     }
                 }
                 .onChange(of: phase) { _, state in if state != .active { video?.pause() } }
-                .onChange(of: context.mode == .privacy && !context.reveal) { _, hidden in if hidden { video?.pause() } }
+                .onChange(of: context.concealsContent) { _, hidden in if hidden { video?.pause() } }
                 .onDisappear { video?.pause(); video = nil }
             }.modifier(ContextShield())
         }
@@ -197,7 +197,7 @@ struct PlaybackCenter: View {
     private var accent: Color { Color(hue: hue, saturation: 0.8, brightness: 0.64) }
     var body: some View {
         Group {
-            if context.mode == .privacy && !context.reveal {
+            if context.concealsContent {
                 ContentUnavailableView("播放器已遮挡", systemImage: "eye.slash")
             } else {
                 List {

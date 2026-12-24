@@ -111,7 +111,7 @@ struct Shelf:View {
             }
             .modifier(FindBar(enabled:searching,text:$store.query))
             .task(id:query + String(semantic)) { await runSearch(query) }
-            .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization) }
+            .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield()) }
             .toolbar {
                 ToolbarItemGroup(placement:.topBarTrailing) {
                     Button(store.selecting ? "完成" : "多选",systemImage:store.selecting ? "checkmark.circle.fill" : "checkmark.circle") {

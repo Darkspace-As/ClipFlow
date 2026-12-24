@@ -57,7 +57,7 @@ struct OrganizationManager:View {
         .navigationTitle("管理分类")
         .toolbar { EditButton() }
         .sheet(item:$editing) { entry in
-            OrganizationEditor(entry:entry,base:store.organization)
+            OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield())
         }
         .confirmationDialog("只移除这项分类定义？已保存的文件夹名称、标签和收藏都会保留。",
             isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),titleVisibility:.visible) {

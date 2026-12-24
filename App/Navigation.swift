@@ -102,6 +102,7 @@ struct Home:View {
                     }
                 }
                 .presentationDetents([.medium,.large])
+                .modifier(ContextShield())
             }
             .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
                 OrganizeSheet(rows:store.organizing).modifier(ContextShield())
@@ -299,7 +300,7 @@ struct ContextShield:ViewModifier {
     var enabled = true
     func body(content:Content) -> some View {
         let checking = enabled && context.checkingOnReturn
-        let covered = checking || (enabled && context.mode == .privacy && !context.reveal)
+        let covered = enabled && context.concealsContent
         content.accessibilityHidden(covered).allowsHitTesting(!covered).overlay {
             if covered {
                 ZStack {

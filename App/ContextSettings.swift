@@ -18,6 +18,7 @@ import ClipCore
     @Published private(set) var networkStatus = "读取中"
     @Published private(set) var outputStatus = "读取中"
     var checkingOnReturn:Bool { rules.manual == nil && focus.checkingOnReturn }
+    var concealsContent:Bool { checkingOnReturn || (mode == .privacy && !reveal) }
     var mode:ContextRules.Mode { rules.resolve(signals,focus:focus.selection) }
     private let monitor = NWPathMonitor()
     private var focusQuery:Task<Void,Never>?

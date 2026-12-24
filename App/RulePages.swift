@@ -73,7 +73,7 @@ import Intake
         .onDisappear { recovery?.cancel() }
         .overlay { if busy && recovery == nil { ProgressView().padding().flowGlass() } }
         .sheet(item: $draft) { rule in
-            RuleEditor(rule: rule, samples: store.items, save: saveDraft)
+            RuleEditor(rule: rule, samples: store.items, save: saveDraft).modifier(ContextShield())
         }
         .alert("删除这条规则？", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal
