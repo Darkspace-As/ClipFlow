@@ -18,7 +18,7 @@ struct PageAdapter: SourceAdapter {
     let idPattern: String
     let body: String
     let comment: String
-    var version: String { "dom/1.1" }
+    var version: String { "dom/1.2" }
     var abilities: [String:Support] {
         ["正文":.partial, "元数据":.partial, "图片":.partial, "视频文件":.unavailable,
          "评论":.partial, "回复":.partial, "分页":.unavailable, "授权":.permission,
@@ -84,8 +84,16 @@ struct PageAdapter: SourceAdapter {
         c.author = c.author ?? schema.author.str("name").blankNil ?? schema.data.str("author").blankNil
         c.handle = get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
         c.profile = md.resolve(get("a[rel=author], .author a","href"))
-        c.publishedText = meta("article:published_time") ?? get("time[datetime]","datetime") ?? get(".publish-time")
-        c.publishedText = c.publishedText ?? schema.data.str("datePublished").blankNil
+        c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
+        if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
+        if name == "YouTube" {
+            c.author = c.author ?? get("[itemprop=author] [itemprop=name]","content")
+            c.profile = c.profile ?? md.resolve(get("[itemprop=author] [itemprop=url]","href"))
+            c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content")
+        }
+        if name == "Facebook", let heading = get("title"), heading.hasSuffix(" - " + c.title) {
+            c.author = c.author ?? c.title
+        }
         c.profile = c.profile ?? md.resolve(schema.author.str("url").blankNil)
         func date(_ value:String?) -> Date? {
             guard let value else { return nil }
@@ -94,7 +102,8 @@ struct PageAdapter: SourceAdapter {
             format.formatOptions.insert(.withFractionalSeconds)
             return format.date(from:value)
         }
-        c.published = date(c.publishedText)
+        var caption: String?
+        var displayedCount:Int?
         c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil)
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var visible: [Comment] = []
@@ -112,8 +121,55 @@ struct PageAdapter: SourceAdapter {
         }
         if mode == .authorized || mode == .first { visible += schema.comments(source:url?.absoluteString) }
         try nodes.remove()
+        // A social <main> often contains unrelated suggested posts. Bind to an individual post.
+        let candidates = try doc.select(body)
+        let articles = try doc.select("article")
+        var root = candidates.first()
+        if name == "网页" {
+            root = articles.first() ?? root ?? doc.body()
+        } else if candidates.size() > 1 {
+            root = nil
+            if name == "X", let id = c.sourceID {
+                root = try candidates.first { try !$0.select("a[href*='/status/\(id)']").isEmpty() }
+            }
+        } else if root == nil && articles.size() == 1 && ["小红书","酷安","小黑盒"].contains(name) {
+            root = articles.first()
+        }
+        if let root, c.publishedText == nil {
+            c.publishedText = get("time[datetime]","datetime",root) ?? get(".publish-time",nil,root)
+        }
+        if name == "Instagram", let title = meta("og:title"),
+           let boundary = title.range(of:" on Instagram: ") {
+            let author = String(title[..<boundary.lowerBound]).blankNil
+            let text = String(title[boundary.upperBound...]).trimmingCharacters(in:CharacterSet(charactersIn:"\"“” "))
+            if let author, !text.isEmpty {
+                c.author = author
+                c.title = author + " · Instagram"
+                caption = text
+                if let description = meta("og:description"),
+                   let post = description.firstMatch(of: #/([0-9,]+) comments? - ([A-Za-z0-9_.]+) on /#) {
+                    displayedCount = Int(post.1.replacingOccurrences(of:",",with:""))
+                    c.handle = String(post.2)
+                    c.profile = md.resolve(get("a[href='/\(post.2)/']","href"))
+                }
+                // Accept only a timestamp in a caption container containing no competing dates.
+                if root == nil {
+                    let prefix = text.prefix(36).split(whereSeparator:\.isWhitespace).joined(separator:" ")
+                    for time in try doc.select("main time[datetime]").prefix(6) {
+                        var parent = time.parent()
+                        for _ in 0..<6 {
+                            guard let box = parent, try box.select("time").size() == 1 else { break }
+                            if try box.text().contains(prefix) { c.publishedText = time.field("datetime"); break }
+                            parent = box.parent()
+                        }
+                        if c.publishedText != nil { break }
+                    }
+                }
+            }
+        }
+        c.published = date(c.publishedText)
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
-            CommentPage(items:visible,total:get("[data-comment-count]","data-comment-count").flatMap(Int.init) ?? schema.data.int("commentCount"))
+            CommentPage(items:visible,total:displayedCount ?? get("[data-comment-count]","data-comment-count").flatMap(Int.init) ?? schema.data.int("commentCount"))
         }
         if mode != .none {
             c.coverage.scope = mode == .visible ? "页面节点中有标识的评论" : "页面节点及结构化数据中有标识的评论"
@@ -128,9 +184,7 @@ struct PageAdapter: SourceAdapter {
             c.warnings.append("页面不可用、需要登录或未加载，请从可访问的页面分享。")
             return c
         }
-        let specific = try doc.select(body).first()
-        let article = try doc.select("article, main, [role=main]").first()
-        if let root = specific ?? article ?? (name == "网页" ? doc.body() : nil) {
+        if let root {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
             if !c.markdown.isEmpty { c.bodyResult = .saved }
         }
@@ -139,24 +193,29 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = .saved
         }
         if c.markdown.isEmpty {
-            c.markdown = meta("og:description") ?? meta("description") ?? ""
+            c.markdown = caption ?? meta("og:description") ?? meta("description") ?? ""
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述，未确认正文。")
         }
         if name != "网页" {
             c.warnings.append("仅提取页面可见内容，平台完整度未经确认。")
-            for img in try doc.select(".swiper-slide img, [data-testid=tweetPhoto] img, .image-list img") {
-                _ = md.add(img.field("data-src") ?? img.field("src"), .image, img.field("alt"))
+            let media = name == "X" ? root : doc
+            let selector = name == "X" ? "[data-testid=tweetPhoto] img" : ".swiper-slide img, .image-list img"
+            if let media, ["小红书","酷安","小黑盒","抖音","X"].contains(name) {
+                for img in try media.select(selector) {
+                    _ = md.add(img.field("data-src") ?? img.field("src"), .image, img.field("alt"))
+                }
             }
         }
         if !md.assets.contains(where: { $0.role == .image }) {
             for image in schema.images { _ = md.add(image,.image,nil) }
         }
-        _ = md.add(schema.data.str("thumbnailUrl").blankNil,.thumbnail,nil)
-        _ = md.add(meta("og:image"), .cover, nil)
+        let thumbnail = schema.data.str("thumbnailUrl").blankNil ?? (schema.data["thumbnailUrl"] as? [String])?.first
+        _ = md.add(thumbnail,.thumbnail,nil)
+        if meta("og:image") != thumbnail { _ = md.add(meta("og:image"), name == "YouTube" ? .thumbnail : .cover, nil) }
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
         _ = md.add(get(".author img, img.avatar","src"), .avatar, nil)
-        _ = md.add(meta("og:video"), .video, nil)
+        _ = md.add(meta("og:video") ?? meta("og:video:secure_url") ?? meta("og:video:url"), .video, nil)
         c.assets = md.assets
         return c
     }

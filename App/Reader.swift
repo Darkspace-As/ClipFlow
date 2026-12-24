@@ -96,6 +96,9 @@ struct Reader:View {
                     }
                 }
                 Text(clip.provenance+" · "+clip.adapter)
+                if let handle = clip.handle { LabeledContent("作者账号",value:handle) }
+                if let profile = clip.profile.flatMap({ URL(string:$0) }), profile.web { Link("作者主页",destination:profile) }
+                if let date = clip.uploadedText { LabeledContent("来源上传时间",value:date) }
                 LabeledContent("采集",value:clip.captured.formatted())
                 LabeledContent("正文",value:clip.bodyResult.rawValue)
                 let versions = store.clips.filter { $0.item == clip.item }
@@ -231,6 +234,7 @@ struct ThreadView:View {
     var body:some View {
         Section("原评论 · \(clip.comments.count) 条") {
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
+            if let count = clip.coverage.total { Text("来源显示共 \(count) 条").font(.caption) }
             ForEach(clip.comments) { c in
                 VStack(alignment:.leading,spacing:5) {
                     Text([c.author,c.time].compactMap { $0 }.joined(separator:" · ")).font(.caption)

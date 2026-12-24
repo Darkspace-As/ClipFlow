@@ -117,6 +117,42 @@ final class SourceTests:XCTestCase {
         XCTAssertTrue(try fm.contentsOfDirectory(atPath:base.at("Personal").path).isEmpty)
     }
 
+    func testSocialMainDoesNotCaptureRecommendations() async throws {
+        let url = URL(string:"https://www.instagram.com/p/fixture/")!
+        let html = """
+        <meta property='og:title' content='Camera Club on Instagram: "Today we explored the beach."'>
+        <meta property='og:description' content='56 likes, 1,115 comments - camera.club on October 6'>
+        <main><div>Today we explored the beach.<time datetime='2026-10-06T12:00:00Z'></time></div>
+          <div>Recommended post<time datetime='2026-11-10T10:00:00Z'></time><img src='/unrelated.jpg'></div></main>
+        """
+        let c = try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.visible,limit:10)
+        XCTAssertEqual(c.author,"Camera Club")
+        XCTAssertEqual(c.handle,"camera.club")
+        XCTAssertEqual(c.coverage.total,1115)
+        XCTAssertEqual(c.coverage.fetched,0)
+        XCTAssertEqual(c.markdown,"Today we explored the beach.")
+        XCTAssertEqual(c.bodyResult,.partial)
+        XCTAssertEqual(c.publishedText,"2026-10-06T12:00:00Z")
+        XCTAssertTrue(c.assets.isEmpty)
+    }
+    func testVideoDescriptionIsNotAMovieOrPublishDate() async throws {
+        let url = URL(string:"https://www.youtube.com/watch?v=jNQXAC9IVRw")!
+        let html = """
+        <meta property='og:title' content='Title'>
+        <meta property='og:description' content='Description'>
+        <meta property='og:image' content='https://example.org/thumb.jpg'>
+        <meta property='og:video:url' content='https://example.org/watch'>
+        <script type="application/ld+json">{"@type":"VideoObject","uploadDate":"2024-05-06"}</script>
+        <main>Other videos<time datetime='2025-03-01'></time></main>
+        """
+        let c = try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:1)
+        XCTAssertEqual(c.markdown,"Description")
+        XCTAssertEqual(c.uploadedText,"2024-05-06")
+        XCTAssertNil(c.publishedText)
+        XCTAssertEqual(c.assets.map(\.role),[.thumbnail,.video])
+        XCTAssertTrue(c.assets.allSatisfy { $0.path == nil && $0.result == .remote })
+    }
+
     func testUnavailablePages() async throws {
         for text in ["<title>小红书 - 你访问的页面不见了</title><main>侧栏</main>","该功能正在维护中","<body></body><script>var x=1</script>"] {
             let clip = try await PageAdapter.web.parse(html:text,url:nil,original:nil,mode:.visible,limit:1)

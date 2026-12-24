@@ -105,6 +105,7 @@ public struct Clip: Codable, Identifiable {
     public var handle: String?
     public var profile: String?
     public var publishedText: String?
+    public var uploadedText: String?
     public var published: Date?
     public var modified: Date?
     public var captured = Date()

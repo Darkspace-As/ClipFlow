@@ -102,6 +102,7 @@ public enum BundleIO {
         var lines = ["# " + c.title]
         if let author = c.author { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }
+        if let date = c.uploadedText { lines.append("来源上传时间 · " + date) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
         lines.append(c.markdown)
         if let correction = c.correction, !correction.isEmpty { lines.append("## 用户补充\n\n" + correction) }
