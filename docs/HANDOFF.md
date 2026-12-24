@@ -2,7 +2,15 @@
 
 仓库 [Darkspace-As/ClipFlow](https://github.com/Darkspace-As/ClipFlow)。工作分支 [codex/clipflow-ios-foundation](https://github.com/Darkspace-As/ClipFlow/tree/codex/clipflow-ios-foundation)。起点 2c34f49aca0a3f6803dfa36378f74edc3b13a3d6。未合入 main，未申请外部审核。接手先 fetch 并检查状态、远端历史及[验收记录](ACCEPTANCE.md)，以实际最新分支为准。
 
-## 第二阶段 · dom/2.2
+## 第二阶段 · dom/2.3
+
+- [小黑盒加载](https://github.com/Darkspace-As/ClipFlow/commit/dadc1e1)后续接入[评论图和精确回复目标](https://github.com/Darkspace-As/ClipFlow/commit/831fe3d)及[同帖文件和导航诊断](https://github.com/Darkspace-As/ClipFlow/commit/3f182fd)。Linux 真实联网回归 53 项通过。[3f182fd 原生验收](https://github.com/Darkspace-As/ClipFlow/actions/runs/51633370192/job/159597918666)已通过 App、分享扩展、iPhone 17 Pro 模拟器保存和重启重读。详情见[实页记录](CAPABILITIES.md)和[验证方式](ACCEPTANCE.md)。
+- 对小黑盒沿用原有五个地址并新增三篇。点「打开原网页并提取已加载内容」和「提取全文」，等待正文与图片列表稳定。遇到空白可手动重载，出现登录或不可用提示时停止。保留失败样本 104629720、7b35719116f7 作为回归对照。三轮 WebKit 复测均取得其余 6 篇，后两轮每次实存 28 个图片文件，含 3 张评论图。5 篇仅有发布月日，1 篇只有编辑时间原文。下轮检查真实页面显示、采样失败原因、正文段落和图片。
+- 酷安 4 个新可读样本实存 36 张正文图，均只见评论计数。小红书实测 12 条含 8 条回复及 1 张评论图，包含直接回复另一条回复。可使用「从同帖 HTML 补采评论」或在临时网页逐页添加。小红书结构化数据需「前 N 条」或「授权内继续」。收件提交后即可移除选取的文件，打开预览检查并保存新版本。
+- 下一轮优先取得获准保存、带稳定编号的酷安原评论和两站有下一页的实际页面。先核对同一帖子两页的不同评论编号、重号去重和回复指向，再测断点续采。禁止使用不明内部游标拼接请求。页面仅显示计数时保留该事实。记录输入类型和时间，不提交用户原始 HTML 或访问参数。
+- iOS 真机、115 授权条件见下文。两者均不影响本地解析、文件补采和 WebKit 回归。
+
+## 上轮记录 · dom/2.2
 
 应用代码 [be5148c](https://github.com/Darkspace-As/ClipFlow/commit/be5148c) 接续 [59fb729](https://github.com/Darkspace-As/ClipFlow/commit/59fb729)。支持小黑盒图文和长文、酷安长图文、可见回复逐页合并、同帖公开评论链接的有限翻页与续采，以及地址轮换后的图片补采。Linux 开启实际联网 40 项通过。小红书展示图 9/9 通过轮换重取。3 条酷安公开页面实存 42 个图片文件，均没有返回评论正文。小红书的公开分享页取得部分原评论和回复，没有可用的公开评论翻页链接。
 

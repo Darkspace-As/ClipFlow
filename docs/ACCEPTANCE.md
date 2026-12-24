@@ -1,5 +1,36 @@
 # 验收记录 · 2026-12-24 至 25 日
 
+## 正文稳定性与原评论 · dom/2.3 · 12 月 25 日
+
+最新应用代码 [3f182fd](https://github.com/Darkspace-As/ClipFlow/commit/3f182fd894fa5daa48f9540d612e822b2f0cc558)。以下分别记录本机回归、真实网页和原生环境。公开地址与逐帖限制见[样本表](CAPABILITIES.md)。
+
+### Linux 和 Windows
+
+- Windows 工作区的 WSL、Swift 6.1.2，CLIPFLOW_LIVE=1，53 项通过，0 跳过，0 失败。ZIPFoundation 仍有一项未声明资源提示。W3C 文章 17,746 字符、图片 1/2。另跑 [restart.sh](verification/restart.sh)，六个进程逐步收件、预览、保存、导出、恢复和重开，正文和笔记一致。Swift 6 严格并发类型检查与[分享交接](verification/share-transfer.sh)通过，覆盖 80 个附件、临时文件缺失、顺序及取消。Windows Chrome 本地[预处理样本](verification/preprocess.html)通过。
+- [PostCaptureTests](../Tests/CoreTests/PostCaptureTests.swift) 的 5 项离线用例覆盖慢导航、最后一次采样才出现正文、图片较晚出现、进程中断、暂时空页、访问提示、折叠、跨帖拒绝和多段正文。[CommentPageTests](../Tests/CoreTests/CommentPageTests.swift) 的 16 项用例包含酷安纯图片评论、部分展开、回复目标、翻页重复、中断续采、跨页楼层、拒绝评论正文中的下一页链接、文件来源核验和补图归属。分页使用替换传输，未取得真实平台分页凭证。
+- [pages.sh](verification/pages.sh) 用真实匿名请求验证 4 篇酷安图文、1 个酷安扫码页和 1 篇小红书笔记。6 份 ZIP 全部通过独立资料区恢复。扫码页只核对来源和编号。酷安 36/36 张正文图，合计 43 个图片文件，未取得原评论。小红书 9/9 张展示图，另有头像和评论图片各 1 张，站点图标未存。来源显示 148，实取 12，其中 8 条回复，最深两层回复。每个可读样本只请求 1 个网页，没有可验证的下一页。
+- [RepairPage.swift](verification/RepairPage.swift) 分别用三个进程接收、补采和恢复。酷安 75606989 首次模拟图片断网，恢复后实际取得 2 张。小红书先按当前可见建立无评论旧版本，切换前 N 条后补采 12 条评论和 1 张评论图。另从临时文件导入同一真实笔记，提交后删除 HTML，再次启动时取得相同的 12 条评论与 1 张图，补采的网页请求数为 0。两条路径均验证旧版本不变、ZIP 恢复后的父关系和配图引用。
+- CLIPFLOW_REPAIR=rotated 首次在客户端模拟旧图链接不可用，间隔 75 秒后复读原笔记。公开页面已不含之前的 9 个展示图链接，新的 9 个均实际下载并在 ZIP 恢复后通过验证。这个等待时间仅用于复测，不能推断链接有效期。
+
+### macOS WebKit
+
+[首轮 dadc1e1](https://github.com/Darkspace-As/ClipFlow/actions/runs/51630773891/job/159589239316) 的 [RenderedPageTests](../Tests/CoreTests/RenderedPageTests.swift) 与应用共用浏览器提取逻辑。8 个小黑盒地址取到 6 篇正文，25 个图片文件，16 条原评论含 4 条回复。104629720 重载一次后仍无正文，7b35719116f7 提示不可用。其余六篇均在第 8 到 10 次采样才稳定。酷安 75606989、60219117、65399983 及小红书九图笔记在本轮均为 navigation，未取得可滚动的评论快照。测试进程成功退出不能证明翻页可用。
+
+[第二轮 831fe3d](https://github.com/Darkspace-As/ClipFlow/actions/runs/51632184196/job/159593957915) 仍取到同样的 6 篇，采样 8 至 11 次，实存 28 个图片文件，其中评论图片 3 张。恢复后正文长度、评论数及父关系检查通过。两篇未取得正文的分类没有改变。四个酷安与小红书地址仍在 WebKit 导航阶段失败。
+
+[第三轮 3f182fd](https://github.com/Darkspace-As/ClipFlow/actions/runs/51633370192/job/159597919263) 读到同样的 6 篇，各篇在第 7 至 8 次采样取得稳定内容，合计 3,410 字符、28 个图片文件、16 条评论含 4 条回复。104629720 和 7b35719116f7 的主页面都收到 200，但前者没有正文，后者显示不可用。跨三轮逐帖比较了编号、字符数、评论数、回复数与显示总数，未比较不同时间的原文逐字差异。
+
+- 测试同时对三个酷安地址和小红书笔记尝试每隔 4 秒读取一次页面，成功后才滚动，最多 3 次。酷安三个导航诊断码为 567，小红书为 102，均未获得有效评论屏幕。同机匿名 HTTP 对照也未取得可用页面。数字只记录该环境现象，不推定账号或站点状态。
+- 公开页面任务 3 项中，小黑盒实页归档通过，结构诊断未启用，评论页因未拿到带标识的评论而标记为跳过。真实公开翻页、登录后评论与授权范围内的多页采集仍未通过验收。
+
+### Xcode 与模拟器
+
+[首轮 dadc1e1 的原生任务](https://github.com/Darkspace-As/ClipFlow/actions/runs/51630773891/job/159589239082) 使用 Xcode 26.6，构建 App、Share Extension 和 UI 测试，检查两份 Preprocess.js。macOS 常规测试 47 项，43 项通过、4 项联网或可选检查跳过、0 失败。iPhone 17 Pro 模拟器成功安装启动，文本收件、预览、保存、重启和重读 UI 测试通过。未见分享扩展并发警告，有 App Intents 元数据提取提示。此 UI 用例不包含手动分享和临时网页按钮交互。
+
+[中间提交 831fe3d](https://github.com/Darkspace-As/ClipFlow/actions/runs/51632184196/job/159593957450) 的独立构建在 12 月 25 日 01 时 56 分（UTC+8）仍停在选择模拟器步骤，未计入通过项。该提交的网页任务已独立完成。
+
+[最新应用代码 3f182fd](https://github.com/Darkspace-As/ClipFlow/actions/runs/51633370192/job/159597918666) 在 Xcode 26.6 构建主应用、分享扩展与 UI 测试成功，两个目标均含 Preprocess.js。常规 Swift 测试 56 项，52 通过、4 跳过、0 失败。跳过 W3C 联网、可选页面结构和另设任务的两项 WebKit 测试。iPhone 17 Pro 模拟器安装启动成功，testSaveAndReopen 通过 1 项，0 失败。日志未出现分享扩展并发警告。仍有 App Intents 元数据及已签名测试库的构建提示。没有在真机上验证原生分享、OCR、临时网页及 115 正式授权。
+
 ## 小黑盒图文、评论翻页和失效地址 · dom/2.2
 
 [be5148c 原生构建与 UI 测试](https://github.com/Darkspace-As/ClipFlow/actions/runs/51618858453/job/159549359004)于 12 月 25 日通过。Xcode 26.6 编译主应用、分享扩展及 UI 测试，核对两个目标中的 Preprocess.js。macOS 常规 Swift 测试 42 项中 39 通过、3 项按配置跳过、0 失败。跳过的是 W3C 外网、可选页面结构检查和另设任务运行的小黑盒联网测试。iPhone 17 Pro 模拟器安装和启动成功，testSaveAndReopen 通过 1 项、0 失败，覆盖纯文本录入、预览、保存和重开。未发现分享扩展并发警告。仍有 App Intents 元数据提取跳过和签名测试库的构建提示。未验证真机系统分享和新网页按钮的端到端操作。
