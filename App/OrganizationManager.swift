@@ -28,6 +28,9 @@ struct OrganizationManager:View {
             } footer: {
                 Text("固定文件夹可以为空。标签组与智能筛选会随收藏变化。修改分类定义不会改写收藏上的标签或文件夹。")
             }
+            Section {
+                NavigationLink("批量改名与恢复") { OrganizationRenameView() }
+            }
             Section("顺序与可见性") {
                 ForEach(store.organization.entries) { entry in
                     Button { editing = entry } label: {

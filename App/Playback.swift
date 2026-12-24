@@ -17,6 +17,7 @@ import Intake
     @Published private(set) var duration: Double = 0
     @Published private(set) var passage = ""
     @Published private(set) var player: AVPlayer?
+    @Published private(set) var spectrumFile: URL?
     private let speech = AVSpeechSynthesizer()
     private var narration: Narration?
     private var utterance: AVSpeechUtterance?
@@ -82,7 +83,8 @@ import Intake
         if title != clip.displayTitle { title = clip.displayTitle }
         let changed = old.map { previous in
             if key.asset == nil { return previous.displayBody != clip.displayBody }
-            return key.localVideo(in: previous) != key.localVideo(in: clip)
+            return key.localVideo(in: previous) != key.localVideo(in: clip) ||
+                key.spectrumFileSize(in: previous) != key.spectrumFileSize(in: clip)
         } ?? false
         if old == nil || changed || phase == .empty || wasMissing {
             stop()
@@ -190,6 +192,7 @@ import Intake
         observation = nil
         player?.replaceCurrentItem(with: nil)
         player = nil
+        spectrumFile = nil
         cancelSpeech()
         narration = nil
         elapsed = 0
@@ -230,6 +233,10 @@ import Intake
                     guard generation == session else { return }
                     duration = item.duration
                     elapsed = initial
+                    if let expected = key.spectrumFileSize(in: clip),
+                       let info = try? file.resourceValues(forKeys: [.fileSizeKey]), info.fileSize == expected {
+                        spectrumFile = item.asset.url
+                    }
                     player = video
                     phase = .ready
                     observe(video, generation: generation)

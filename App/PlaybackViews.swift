@@ -252,6 +252,8 @@ struct PlaybackCenter: View {
             }
             if let video = playback.player, playback.phase != .failed {
                 VideoPlayer(player: video).aspectRatio(16.0 / 9.0, contentMode: .fit)
+                MovieSpectrumView(player: video, file: playback.spectrumFile, playing: playback.playing)
+                    .id(ObjectIdentifier(video))
             } else if !playback.passage.isEmpty {
                 Text(verbatim: playback.passage).lineLimit(6).foregroundStyle(.secondary)
             }
@@ -304,6 +306,7 @@ struct PlaybackCenter: View {
 struct PlaybackSettings: View {
     @EnvironmentObject private var playback: PlaybackController
     @AppStorage("reading.resumeVideo") private var resume = true
+    @AppStorage("playback.spectrum") private var spectrum = false
     @AppStorage("playback.showBar") private var showBar = true
     @AppStorage("playback.voice") private var voice = ""
     @AppStorage("playback.speechRate") private var rate = Double(AVSpeechUtteranceDefaultSpeechRate)
@@ -331,14 +334,15 @@ struct PlaybackSettings: View {
             Section {
                 Toggle("显示悬浮播放条", isOn: $showBar)
                 Toggle("恢复上次条目和进度", isOn: $resume)
-                Slider(value: $hue, in: 0...1) { Text("进度环色相") }
+                Toggle("本地视频频谱", isOn: $spectrum)
+                Slider(value: $hue, in: 0...1) { Text("进度环与频谱色相") }
                     .tint(Color(hue: hue, saturation: 0.8, brightness: 0.64))
                 Button("清除播放进度", role: .destructive) { confirm = true }
                     .confirmationDialog("从头播放所有条目？播放队列会保留。", isPresented: $confirm, titleVisibility: .visible) {
                         Button("清除进度", role: .destructive) { playback.clearPositions() }
                     }
             } footer: {
-                Text("只记录本机收藏编号和进度。恢复后不会自动播放。关闭恢复将清除进度，保留队列。")
+                Text("只记录本机收藏编号和进度。恢复后不会自动播放。关闭恢复将清除进度，保留队列。视频频谱只在播放器可见时分析已导入视频的首声道，不录音、不另存音轨。")
             }
         }
         .navigationTitle("播放设置")
