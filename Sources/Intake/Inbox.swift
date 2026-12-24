@@ -94,9 +94,9 @@ public final class Receipt {
 
     public func copy(_ source: URL, fallback: String? = nil) throws {
         let ext = source.pathExtension.isEmpty ? fallback ?? "" : source.pathExtension.lowercased()
-        let facts = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard facts.isRegularFile == true, facts.isSymbolicLink != true,
-              let size = facts.fileSize, size > 0, size <= 512 << 20, total + size <= 768 << 20,
+        let facts = try FileManager.default.attributesOfItem(atPath:source.path)
+        guard facts[.type] as? FileAttributeType == .typeRegular,
+              let size = (facts[.size] as? NSNumber)?.intValue, size > 0, size <= 512 << 20, total + size <= 768 << 20,
               input.files.count < 80, Self.allowed.contains(ext)
         else { throw Problem("不支持此文件或超出限制，请分批导入图片、文档或本地视频。") }
         let path = "\(input.files.count)." + ext

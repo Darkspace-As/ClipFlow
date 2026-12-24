@@ -138,6 +138,7 @@ final class DriveTests:XCTestCase {
         XCTAssertThrowsError(try Drive115.proof(file,check:"0-3"))
         try await drive.upload(file,to:"0",from:Transfer()){ _ in }
         try Data(repeating:7,count:9 << 20).write(to:file)
+        XCTAssertEqual(try file.bytes,9 << 20,"Replacing contents must invalidate the previous byte count")
         var saved = Transfer()
         do {
             try await drive.upload(file,to:"0",from:Transfer()){ saved = $0 }

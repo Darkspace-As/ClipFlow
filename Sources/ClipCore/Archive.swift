@@ -12,10 +12,11 @@ extension URL {
     func at(_ path: String) -> URL { appendingPathComponent(path) }
     func mkdir() throws { try fm.createDirectory(at: self, withIntermediateDirectories: true) }
     var bytes: Int { get throws {
-        let facts = try resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
-        guard facts.isSymbolicLink != true, facts.isRegularFile == true, let size = facts.fileSize
+        // On Darwin URL resource values can survive replacement of a file at the same URL.
+        let facts = try fm.attributesOfItem(atPath:path)
+        guard facts[.type] as? FileAttributeType == .typeRegular, let size = facts[.size] as? NSNumber
         else { throw Problem("只允许普通文件。") }
-        return size
+        return size.intValue
     } }
     func digest<H: HashFunction>(_ type: H.Type, range: Range<Int>? = nil) throws -> String {
         let file = try FileHandle(forReadingFrom: self)
