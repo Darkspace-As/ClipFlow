@@ -6,6 +6,8 @@
 
 应用代码 [9fbe3df](https://github.com/Darkspace-As/ClipFlow/commit/9fbe3df) 增加了小红书公开笔记和回复、酷安图片保存、小黑盒已加载页面提取，以及持久化补采任务。Linux Swift 6.1.2 开启真实网络后 32 项通过。实测小红书 9 张展示图、头像、12 条评论含 8 条回复，酷安配图和头像已保存，两项补采均跨进程恢复。小黑盒的匿名静态链接仍需用户打开并确认页面。[样本表](CAPABILITIES.md)逐项列出缺失。
 
+[9fbe3df 原生检查](https://github.com/Darkspace-As/ClipFlow/actions/runs/51608637489) 通过 Xcode 26.6 主应用、扩展、macOS 核心测试和 iPhone 17 Pro 模拟器的文本保存重开测试。Mac 上使用应用的 WebKit 路径实取一篇小黑盒文章 3,415 字符，另两篇未取得。请优先复核同一分享页在 iPhone 和 iPad 上的作者、时间及评论，后续补图片有效性和不同文章布局。
+
 此前 [696c3ed 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51601857226) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试及 iPhone 17 Pro 模拟器的文本保存重开 UI 测试。已核对完整构建日志，分享控制器之前的两条并发警告均已消失。详情见[验收记录](ACCEPTANCE.md)。
 
 ## 从哪里继续

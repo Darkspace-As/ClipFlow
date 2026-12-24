@@ -2,6 +2,10 @@
 
 ## 国内正文、回复与补采 · dom/2.1
 
+[原生检查 51608637489](https://github.com/Darkspace-As/ClipFlow/actions/runs/51608637489) 对 9fbe3df 运行成功。Xcode 26.6 构建主应用、分享扩展与 UI 测试，确认主应用和内嵌扩展各自包含 Preprocess.js。macOS 共 33 项，32 通过，W3C 外网测试按配置跳过，0 失败。小黑盒 WebKit 在线检查确实运行并通过。iPhone 17 Pro 模拟器的安装、启动及 testSaveAndReopen 通过 1 项、0 失败，覆盖文本收件、预览、保存、重启和重新阅读。没有新增 Swift 并发警告，日志仍有系统测试库签名和元数据提示。
+
+三个 WebKit 样本里一条完成正文提取、保存、ZIP 导出、空库恢复。实际正文为 3,415 个 Markdown 字符，识别 7 个图片引用。关闭了本轮小黑盒图片下载，作者与时间未取得，评论为 0。另两条未识别到可用文章。详见[分样本记录](CAPABILITIES.md)。
+
 [9fbe3df](https://github.com/Darkspace-As/ClipFlow/commit/9fbe3df) 在 Linux Swift 6.1.2 启用 CLIPFLOW_LIVE 后 32 项全部通过。包括新增的 [5 个补采测试](../Tests/CoreTests/RecoveryTests.swift)，覆盖旧输入删除、任务中断、网络失败、重试范围、重复与异常回复、错误目的地、当前笔记匹配及移动端 DOM。严格并发接收测试仍通过。当前 macOS 专属 WebKit 测试不在 Linux 数量内。
 
 - 真实公开 HTTP 和归档测试见[样本表](CAPABILITIES.md)。小红书笔记实存 9 张图片、头像及 12 条评论含 8 条回复。酷安动态实存配图和头像。小黑盒匿名 HTTP 只有脚本外壳。
