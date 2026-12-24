@@ -4,6 +4,8 @@
 
 **当前为开发版，最低 iOS / iPadOS 17。** 已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
 
+[原生检查已通过](https://github.com/Darkspace-As/ClipFlow/actions/runs/51594444156)。Xcode 26.6 构建了主应用、分享扩展与 UI 测试。iPhone 17 Pro 模拟器上通过了文本收件、预览、保存、重启与重读。真实文章使用 Linux Swift 核心层独立验证。设备分享、OCR 和 115 真实授权仍需验收。
+
 ## 启动
 
 直接打开已提交的 `ClipFlow.xcodeproj`，选择共享 scheme **ClipFlow** 和 iPhone 或 iPad 模拟器。无需额外工程生成工具。需要支持 Swift 6.0 的 Xcode 和 iOS SDK。仓库 CI 实测使用 Xcode 26.6。SDK 与编译器支持时，iOS 26 的保存按钮使用原生玻璃效果，减少透明度和旧系统使用标准按钮。

@@ -1,5 +1,15 @@
 # 验收记录 · 2026-12-24
 
+## 最新通过的原生检查
+
+[GitHub Actions 51594444156](https://github.com/Darkspace-As/ClipFlow/actions/runs/51594444156) 在提交 5be3ba3 运行成功。应用与测试源码和 aa504d6 一致。该次使用标准 Intel Mac 运行器、Xcode 26.6 和 iPhone 17 Pro 模拟器。先对目标设备执行 build-for-testing，再启动模拟器。分配的总时限为 45 分钟。
+
+- ClipFlow.app、ClipFlowShare.appex 和 ClipFlowUITests 一同编译成功，确认主应用包里的扩展内含 Preprocess.js。
+- macOS SwiftPM 共 18 项，17 通过，1 项真实网络用例按配置跳过，0 失败。Linux 单独启用真实网络用例后 18 项通过。
+- 模拟器完成安装、首次启动、终止。随后 [testSaveAndReopen](../UITests/ClipFlowUITests.swift) 通过，1 项、0 失败。XCTest 在收件箱输入临时生成的数字文本，加入任务、打开预览、保存、终止应用并重启，进入资料库重新打开条目并核对标题。未向主应用添加测试数据入口。
+- 这项 UI 测试不涉及真实网页、文件选择、系统分享面板、OCR、真机签名或 115。真实文章与 ZIP 往返在 Linux 核心层单独执行。
+- 构建有警告。分享扩展在 NSItemProvider 的回调中捕获非 Sendable 的 Receipt。当前逐附件等待复制完成并返回，使用 Swift 5 语言模式，迁移到严格并发检查前应隔离可变状态。日志另有测试框架签名剥离和部分目标跳过 App Intents 元数据提取的警告。快捷指令仍需实机确认。
+
 ## 已执行
 
 |环境|检查与结果|证据与边界|
@@ -19,7 +29,7 @@
 ### 后续原生构建
 
 - [d765b35](https://github.com/Darkspace-As/ClipFlow/actions/runs/51586703143) 和 [aa504d6](https://github.com/Darkspace-As/ClipFlow/actions/runs/51587552699) 的 Intel Mac 任务均通过 Check native targets。该步骤构建 ClipFlow.app，并要求 ClipFlowShare.appex 中存在 Preprocess.js。两个任务都在随后的 swift test 阶段耗尽 25 分钟总时限，未执行 UI 操作。不能据此认为后续单元测试已在 macOS 通过。
-- [d675056](https://github.com/Darkspace-As/ClipFlow/actions/runs/51589139633) 将 UI 测试的编译前置至启动模拟器之前，只编译所选模拟器架构。首轮因托管 ARM64 运行器容量不足未取得机器，已发起重试。应用源码与 aa504d6 相同。
+- [d675056](https://github.com/Darkspace-As/ClipFlow/actions/runs/51589139633) 将 UI 测试的编译前置至启动模拟器之前，只编译所选模拟器架构。首轮因托管 ARM64 运行器容量不足未取得机器，重试排队 27 分钟后，在等价 Intel 工作流通过编译与核心测试时取消。后续以 5be3ba3 的完整验证为准。
 
 ## 补充验证
 

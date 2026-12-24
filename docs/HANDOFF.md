@@ -2,6 +2,10 @@
 
 仓库 [Darkspace-As/ClipFlow](https://github.com/Darkspace-As/ClipFlow)。工作分支 [codex/clipflow-ios-foundation](https://github.com/Darkspace-As/ClipFlow/tree/codex/clipflow-ios-foundation)。起点 2c34f49aca0a3f6803dfa36378f74edc3b13a3d6。未合入 main，未申请外部审核。接手先 fetch 并检查状态、远端历史及[验收记录](ACCEPTANCE.md)，以实际最新分支为准。
 
+## 已通过的基线
+
+[5be3ba3 工作流](https://github.com/Darkspace-As/ClipFlow/actions/runs/51594444156) 已通过 Xcode 26.6 构建、扩展资源检查、macOS 核心测试和 iPhone 模拟器的文本保存重开 UI 测试。应用和测试代码最后一次改动在 aa504d6。后续只调整了工作流和记录。使用 Swift 5 语言模式，分享扩展存在 Receipt 并发捕获警告。详情见[验收记录](ACCEPTANCE.md)。
+
 ## 从哪里继续
 
 - 先按 [README](../README.md) 打开工程。主应用和分享扩展使用同一份 Config/Project.xcconfig 与 Config/ClipFlow.entitlements。临时开发配置写在未跟踪的 Config/Local.xcconfig。根目录的 Package.swift 提供可独立测试的核心。
