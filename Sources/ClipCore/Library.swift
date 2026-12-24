@@ -287,7 +287,7 @@ public actor Library {
             encoder.outputFormatting = .sortedKeys
             let local = try destination.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
             let incoming = try temp.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
-            guard try local == incoming, encoder.encode(previous) == encoder.encode(c)
+            guard local == incoming, try encoder.encode(previous) == encoder.encode(c)
             else { throw Problem("同一快照 ID 已存在且内容不同，原件未改动。") }
         } else {
             guard try !entries().contains(where:{ $0.item == c.item && $0.identity != c.identity })
