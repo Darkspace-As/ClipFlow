@@ -6,6 +6,8 @@
 
 [29 项轮换](FORMAT_CHECKS.jsonl)、[社区及作品复查](PUBLIC_CHECKS.jsonl)、[链接复核](LINK_CHECKS.jsonl)与[原作品复核](DETAIL_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。Vimeo 和 Wikipedia 主样本改为直连，另有 7 个平台的其他类型直连通过，实存及恢复 38 个图片附件。按至少一种内容类型计算，有 96 个平台具备直连证据，20 个仅有回放，4 个仍需本人提供。小黑盒游戏资料、知道日报文章、Dribbble Stories、Trakt 更新文章、CodePen Radio 简介、Yelp 社区指南及 eBay 社区讨论分别独立于论坛帖、问答、设计稿、影视详情、Pen 作品、商户及商品页。
 
+[公开作品与分享入队](PAGE_CHECKS.jsonl)单列 27 个来源的最新检查。21 次 Swift 直连均未取到目标正文。新取米游社桌面 DOM 1 份、既有实页 DOM 1 份、历史 HTML 离线投影 7 份通过已加载网页入队与恢复。没有增加直连数。
+
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
 回放主证据分为原页 HTML 5 项、第三方测试库历史原站 HTML 19 项、实页 DOM 3 项和官方 JSON 0 项。基础闭环中的 52 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
@@ -148,7 +150,7 @@
 |97|IMDb |imdb|imdb.com|imdb.to|影视|基础适配已验证|`^/title/(tt[0-9]+)(?=/\|$)`|
 |98|MyAnimeList |myanimelist|myanimelist.net|—|影视|基础适配已验证|`^/((?:anime\|manga)/[0-9]+)(?=/\|$)`|
 |99|AniList |anilist|anilist.co|—|影视|基础适配已验证|`^/((?:anime\|manga)/[0-9]+)(?=/\|$)`|
-|100|Trakt |trakt|trakt.tv|—|影视|基础适配已验证|`^/(movies/[^/]+)(?=/\|$)`|
+|100|Trakt |trakt|trakt.tv|—|影视|基础适配已验证|`^/(movies/[a-zA-Z0-9_-]+\|shows/[a-zA-Z0-9_-]+(?:/seasons/[0-9]+(?:/episodes/[0-9]+)?)?)/?$`|
 |101|GitHub |github|github.com|git.io|代码|基础适配已验证|`^/([^/]+/[^/]+(?:/(?:issues\|pull\|discussions)/[0-9]+\|/commit/[a-f0-9]+)?)$`|
 |102|GitLab |gitlab|gitlab.com|—|代码|基础适配已验证|`^/([^/]+/[^/]+/-/(?:issues\|merge_requests)/[0-9]+)(?=/\|$)`|
 |103|Stack Overflow |stackoverflow|stackoverflow.com|—|问答|基础适配已验证|`^/(?:questions\|q)/([0-9]+)(?=/\|$)`|
