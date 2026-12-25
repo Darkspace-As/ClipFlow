@@ -66,6 +66,10 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "heybox" where host == "api.xiaoheihe.cn" && url.path == "/game/get_game_detail_share":
+            guard let id = digits("steam_appid"), id.first != "0", id.count <= 10,
+                  !items.contains(where:{ $0.name == "link_id" }) else { return nil }
+            return "game/" + id
         case "kuaishou" where PlatformRegistry.isKuaishouShare(url):
             return definition.acceptsNetwork(url) ? url.lastPathComponent : nil
         case "miyoushe" where host == "m.miyoushe.com":
@@ -198,6 +202,12 @@ struct PageAdapter: SourceAdapter {
            url.path.hasPrefix("/share/"), c.sourceID != nil {
             // The redirect adds per-request tracking. The public share path works by itself.
             c.canonical = "https://www.iesdouyin.com" + url.path + (url.path.hasSuffix("/") ? "" : "/")
+        }
+        if name == "小黑盒", c.sourceKind == "游戏", let url {
+            if let card = try Self.gameShare(doc,target:url,clip:c) { return card }
+            c.bodyResult = .failed
+            c.warnings = ["未能核对游戏编号或简介，请打开游戏分享原页。"]
+            return c
         }
         let structured = mode == .authorized || mode == .first
         var red: RedNote?

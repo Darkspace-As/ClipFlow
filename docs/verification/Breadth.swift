@@ -177,6 +177,14 @@ private final class Probe: WebClient {
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("heybox", "game/1238810"):
+                try require(checked.title == "战地风云5" && checked.category == "游戏" && checked.bodyResult == .partial)
+                try require(checked.markdown.contains("Battlefield") && checked.markdown.contains("主游戏"))
+                try require(!checked.markdown.contains("历史最低") && !checked.markdown.contains("评分"))
+                try require(checked.author == nil && checked.published == nil && checked.comments.isEmpty)
+                try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:11))
+                try require(!checked.assets.contains { $0.role == .video || $0.source?.contains("movie.") == true })
+                try require(checked.pictures[1].source?.contains("/ss_73a21e43") == true)
             case ("vimeo", "1084537"):
                 try require(["oembed","offline-oembed"].contains(probe.transport))
                 try require(checked.title == "Big Buck Bunny" && checked.author == "Blender")

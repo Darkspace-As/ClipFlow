@@ -20,6 +20,68 @@ extension PageAdapter {
         return url
     }
 
+    // Read the public game card's declared app number as data. Never open
+    // the deep link or reuse the numeric game key as a forum post ID.
+    static func gameShareAddress(_ doc:Document) throws -> URL? {
+        guard try doc.select("link[href^='/static/game/game_detail_share/css/game-detail.css']").size() == 1,
+              try doc.select("body > .game-infomation > .cn-name").size() == 1,
+              try doc.select("body > .game-intro > .game-intro-content").size() == 1 else { return nil }
+        var ids = Set<String>()
+        for script in try doc.select("script:not([src])") {
+            let data = script.data()
+            guard data.utf8.count < 128 << 10 else { continue }
+            for hit in data.matches(of:##/\/open_inapp\/#heybox:\/\/opengame\?appid=([1-9][0-9]{0,9})&game_type=pc['"]/##) {
+                ids.insert(String(hit.1))
+            }
+        }
+        guard ids.count == 1, let id = ids.first else { return nil }
+        return URL(string:"https://api.xiaoheihe.cn/game/get_game_detail_share/?steam_appid=" + id)
+    }
+
+    static func gameShare(_ doc:Document, target:URL, clip:Clip) throws -> Clip? {
+        guard let key = clip.sourceID, key.hasPrefix("game/"),
+              let page = try gameShareAddress(doc), forURL(page).contentID(page) == key,
+              try doc.select(".tcaptcha-transform,.login-required,.post-unavailable,[data-testid=paywall]").isEmpty(),
+              try !forURL(target).blockedPage(doc,title:doc.title(),url:target) else { return nil }
+        try doc.select("script,style,noscript,iframe,video,audio,object,form,template,svg,[hidden],[aria-hidden=true],.hide,.hidden").remove()
+        guard let name = try doc.select("body > .game-infomation > .cn-name").first()?.text().blankNil,
+              name == (try doc.title()), try doc.select(".game-intro > .game-intro-title").text() == "游戏简介",
+              let body = try doc.select("body > .game-intro > .game-intro-content").first() else { return nil }
+        try body.select(".pub,.advertisement,.related-games").remove()
+        guard let intro = try body.text().blankNil else { return nil }
+        let number = key.dropFirst("game/".count)
+        var shots:[String] = []
+        for image in try doc.select("body > .video-list-wrapper .video-list .video-item-wrapper img[src]") {
+            guard let raw = image.field("src"), let link = URL(string:raw), PublicWeb.allowed(link),
+                  ["media.st.dl.eccdnx.com","shared.akamai.steamstatic.com","shared.fastly.steamstatic.com"].contains(link.host),
+                  let path = link.path.wholeMatch(of:#//(?:store_item_assets/)?steam/apps/([0-9]+)/ss_[a-zA-Z0-9._-]+\.jpg/#)
+            else { continue }
+            guard path.1 == number else { return nil }
+            shots.append(raw)
+        }
+        // Require independent evidence for the app number on an imported page.
+        guard !shots.isEmpty else { return nil }
+        var c = clip
+        c.title = name
+        c.adapter = "小黑盒/game/1"
+        c.canonical = page.absoluteString
+        let english = try doc.select("body > .game-infomation > .en-name").first()?.text().blankNil
+        c.markdown = [english == name ? nil : english, intro].compactMap { $0 }.map(Clip.sharedLiteral).joined(separator:"\n\n")
+        c.bodyResult = .partial
+        c.warnings = ["仅取得分享页显示的游戏简介和配图，未获取预告片、价格或评论。"]
+        if let raw = try doc.select("body > .main-video-wrapper .main-video img[src]").first()?.field("src"),
+           let cover = URL(string:raw), PublicWeb.allowed(cover), cover.host == "heyboxbj.max-c.com",
+           cover.path.hasPrefix("/gameimg/"), ["jpg","png","webp"].contains(cover.pathExtension) {
+            c.assets.append(Asset(role:.cover,order:0,source:raw))
+        }
+        var seen = Set<String>()
+        for shot in shots where c.assets.count < 150 && seen.insert(shot).inserted {
+            c.assets.append(Asset(role:.image,order:c.assets.count,source:shot))
+        }
+        c.coverage.stop = "游戏分享页未采集评论"
+        return c
+    }
+
     static func importedPostURL(_ html: String) throws -> URL? {
         let doc = try SwiftSoup.parse(html)
         var declared: URL?
@@ -52,6 +114,7 @@ extension PageAdapter {
                 }
             }
         }
+        if declarations.isEmpty(), let game = try gameShareAddress(doc) { return game }
         if declarations.isEmpty(), let topic = try ebayTopic(doc) { return topic }
         if declarations.isEmpty(), doc.body()?.hasClass("daily-view") == true {
             guard let url = try Publication.dailyIdentity(doc) else {

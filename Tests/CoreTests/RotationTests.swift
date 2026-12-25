@@ -11,6 +11,38 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testPublicGameShareBindsScreenshotsAndExcludesPlayer() async throws {
+        let path = "api.xiaoheihe.cn/game/get_game_detail_share/?steam_appid=321"
+        let html = """
+        <title>Sample game</title>
+        <link href="/static/game/game_detail_share/css/game-detail.css?v=2">
+        <script>window.location = '/open_inapp/#heybox://opengame?appid=321&game_type=pc'</script>
+        <div class=game-infomation><div class=cn-name>Sample game</div></div>
+        <div class=game-intro><div class=game-intro-title>游戏简介</div>
+        <div class=game-intro-content><div class=pub>Download now</div>A brief overview</div></div>
+        <div class=video-list-wrapper><div class=video-list><div class=video-item-wrapper>
+        <img src="https://media.st.dl.eccdnx.com/steam/apps/123/movie.jpg">
+        <img src="https://media.st.dl.eccdnx.com/steam/apps/321/ss_one.jpg">
+        <img src="https://media.st.dl.eccdnx.com/steam/apps/321/ss_two.jpg">
+        <video src="https://example.org/unrelated.mp4"></video></div></div></div>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.absoluteString,"https://" + path)
+        let post = try await parse(path,html)
+        XCTAssertEqual(post.sourceID,"game/321")
+        XCTAssertEqual(post.category,"游戏")
+        XCTAssertEqual(post.markdown,"A brief overview")
+        XCTAssertEqual(post.bodyResult,.partial)
+        XCTAssertEqual(post.assets.map(\.role),[.image,.image])
+        XCTAssertTrue(post.assets.first?.source?.hasSuffix("ss_one.jpg") == true)
+        let wrong = try await parse(path,html.replacingOccurrences(of:"321/ss_two",with:"456/ss_two"))
+        let conflict = try await parse(path + "&steam_appid=321",html)
+        let restricted = try await parse(path,html + "<div class=login-required>Login</div>")
+        for page in [wrong,conflict,restricted] {
+            XCTAssertEqual(page.bodyResult,.failed)
+            XCTAssertTrue(page.assets.isEmpty && page.markdown.isEmpty)
+        }
+    }
+
     func testVimeoPublicShareProtectsHiddenIDsAndSeparatesUploadTime() async throws {
         let link = URL(string:"https://vimeo.com/12345")!
         let player = URL(string:"https://player.vimeo.com/video/12345")!
