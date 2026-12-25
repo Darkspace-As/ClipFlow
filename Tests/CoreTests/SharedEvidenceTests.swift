@@ -103,6 +103,11 @@ final class SharedEvidenceTests:XCTestCase {
                      "discord.com/channels/1/2/3","user.qzone.qq.com/123","weibo.com.example.org/123/abc"] {
             XCTAssertFalse(RenderedPage.canOpen(source(path)),path)
         }
+        var archived = source("tieba.baidu.com/p/123")
+        archived.original = "http://tieba.baidu.com/p/123"
+        XCTAssertTrue(RenderedPage.canOpen(archived))
+        XCTAssertTrue(RenderedPage.matches(URL(string:"https://tieba.baidu.com/p/123")!,clip:archived))
+        XCTAssertFalse(RenderedPage.matches(URL(string:archived.original!)!,clip:archived))
         let clip = source("www.reddit.com/r/swift/comments/post")
         let page = RenderedPage(url:URL(string:clip.original! + "/sample/")!,
             html:"<shreddit-post id=t3_post><div slot=text-body>原帖</div></shreddit-post>",selection:"选区")

@@ -21,7 +21,7 @@ public struct RenderedPage {
 
     static func matches(_ url:URL, clip:Clip) -> Bool {
         guard let raw = clip.original, let entry = URL(string:raw),
-              entry.web, entry.scheme == "https", entry.port == nil, url.web, url.scheme == "https", url.port == nil,
+              entry.web, entry.port == nil, url.web, url.scheme == "https", url.port == nil,
               let host = entry.host?.lowercased(), host == url.host?.lowercased(),
               let site = PlatformRegistry.match(entry), site.name == clip.platform, manualSites.contains(site.id),
               PlatformRegistry.match(url)?.id == site.id, site.acceptsNetwork(url),
@@ -48,7 +48,7 @@ public struct RenderedPage {
     public static func canOpen(_ clip: Clip) -> Bool {
         if manual(clip) {
             guard let url = clip.original.flatMap(URL.init(string:)) else { return false }
-            return matches(url,clip:clip)
+            return matches(PageAdapter.pageRequest(url),clip:clip)
         }
         guard let raw = clip.original, let url = URL(string:raw), let host = url.host?.lowercased(),
               url.web, url.port == nil,
