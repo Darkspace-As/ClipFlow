@@ -2,7 +2,12 @@
 # Linux SwiftPM. One explicitly selected public sample at a time. Never echo HTML or response URLs.
 set -euo pipefail
 [[ $# == 1 && $1 =~ ^[1-9][0-9]{0,2}$ && $1 -le 120 ]] || { echo 'usage: bash docs/verification/breadth.sh 1..120' >&2; exit 2; }
-if [[ -n ${CLIPFLOW_READABLE_FILE:-} || ${CLIPFLOW_FILING:-} == 1 ]]; then
+if [[ -n ${CLIPFLOW_DOCUMENT_FILE:-} ]]; then
+    [[ $CLIPFLOW_DOCUMENT_FILE == *.html && -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} &&
+       -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_FILING:-} != 1 &&
+       ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 ]] || exit 2
+    IFS=$'\t' read -r number address expected < <(tr -d '\r' <docs/platforms/DOCUMENT_INPUTS.tsv | grep -E "^$1[[:space:]]") || exit 2
+elif [[ -n ${CLIPFLOW_READABLE_FILE:-} || ${CLIPFLOW_FILING:-} == 1 ]]; then
     [[ -z ${CLIPFLOW_EXCERPT_FILE:-} && -z ${CLIPFLOW_HTML_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 ]] || exit 2
     IFS=$'\t' read -r number address expected mode < <(tr -d '\r' <docs/platforms/ROUND_INPUTS.tsv | grep -E "^$1[[:space:]]") || exit 2
     if [[ $mode == pdf ]]; then
@@ -28,8 +33,8 @@ elif [[ -n ${CLIPFLOW_EXCERPT_FILE:-} || ${CLIPFLOW_LOCAL_LINK:-} == 1 ]]; then
 else
     IFS=$'\t' read -r number address expected < <(cat docs/platforms/samples/*.tsv | tr -d '\r' | grep -E "^0?$1[[:space:]]")
 fi
-[[ $address == https://* || ( $address == http://* && ( -n ${CLIPFLOW_EXCERPT_FILE:-} || ( ${CLIPFLOW_HTML_FILE:-} == *.html && ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 ) ) ) ]] || { echo '此项仅测试主动提供的内容，无公开链接。' >&2; exit 2; }
-if [[ -z ${CLIPFLOW_READABLE_FILE:-} && -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_LIVE:-} != 1 ]]; then
+[[ $address == https://* || ( $address == http://* && ( -n ${CLIPFLOW_DOCUMENT_FILE:-} || -n ${CLIPFLOW_EXCERPT_FILE:-} || ( ${CLIPFLOW_HTML_FILE:-} == *.html && ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 ) ) ) ]] || { echo '此项仅测试主动提供的内容，无公开链接。' >&2; exit 2; }
+if [[ -z ${CLIPFLOW_DOCUMENT_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} && -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_LIVE:-} != 1 ]]; then
     echo 'Set CLIPFLOW_LIVE=1 for a live page, or CLIPFLOW_HTML_FILE for a saved page.' >&2
     exit 2
 fi

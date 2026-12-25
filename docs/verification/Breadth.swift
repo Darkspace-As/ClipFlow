@@ -5,10 +5,11 @@ import Intake
 // Only run on the public examples in samples/*.tsv. Never emit page text, tokens or redirect URLs.
 private final class Probe: WebClient {
     var transport = "none"
+    var documentOnly = false
     var localOnly = false
     var attemptedAccess = false
     func get(_ url:URL, image:Bool) async throws -> Fetch {
-        if localOnly { attemptedAccess = true; throw Problem("主动摘录不能请求网络") }
+        if documentOnly || localOnly { attemptedAccess = true; throw Problem("主动摘录不能请求网络") }
         do {
             let reply = try await PublicWeb().get(url,image:image)
             if !image {
@@ -31,7 +32,7 @@ private final class Probe: WebClient {
         }
     }
     func picture(_ url:URL,page:URL?) async throws -> Fetch {
-        if localOnly { attemptedAccess = true; throw Problem("主动摘录不能请求图片") }
+        if documentOnly || localOnly { attemptedAccess = true; throw Problem("主动摘录不能请求图片") }
         return try await PublicWeb().picture(url,page:page)
     }
 }
@@ -45,7 +46,8 @@ private final class Probe: WebClient {
         let env = ProcessInfo.processInfo.environment
         // Keep the exact historical permalink when replaying old HTML. A
         // plaintext HTTP URL is never permission to contact the origin.
-        let archival = env["CLIPFLOW_HTML_FILE"]?.hasSuffix(".html") == true &&
+        let fileInput = env["CLIPFLOW_DOCUMENT_FILE"]
+        let archival = (fileInput ?? env["CLIPFLOW_HTML_FILE"])?.hasSuffix(".html") == true &&
             env["CLIPFLOW_IMAGES"] != "1" && env["CLIPFLOW_RENDERED"] != "1" && env["CLIPFLOW_LIVE"] != "1"
         guard args.count == 4, let number = Int(args[1]), let url = URL(string:args[2]), url.web,
               url.scheme == "https" || env["CLIPFLOW_EXCERPT_FILE"] != nil || archival,
@@ -57,7 +59,15 @@ private final class Probe: WebClient {
         let selection = env["CLIPFLOW_EXCERPT_FILE"]
         let files = env["CLIPFLOW_ATTACHMENT"].map { [URL(fileURLWithPath:$0)] } ?? []
         let id: UUID
-        if let selection {
+        if let fileInput {
+            try require(archival && selection == nil && files.isEmpty && env["CLIPFLOW_HTML_FILE"] == nil &&
+                        env["CLIPFLOW_READABLE_FILE"] == nil && env["CLIPFLOW_LOCAL_LINK"] != "1")
+            probe.documentOnly = true
+            probe.transport = "html-file"
+            let receipt = try inbox.start()
+            try receipt.copy(URL(fileURLWithPath:fileInput))
+            id = try receipt.commit()
+        } else if let selection {
             try require(env["CLIPFLOW_HTML_FILE"] == nil)
             let text = try String(contentsOfFile:selection,encoding:.utf8)
             probe.localOnly = true
@@ -98,7 +108,7 @@ private final class Probe: WebClient {
             }
             id = try receipt.commit()
         }
-        guard let incoming = try inbox.list().first, incoming.id == id, incoming.link == args[2] else { exit(3) }
+        guard let incoming = try inbox.list().first, incoming.id == id, incoming.link == (probe.documentOnly ? nil : args[2]) else { exit(3) }
         var options = Options()
         options.pictures = env["CLIPFLOW_IMAGES"] == "1"
         options.mode = .first
@@ -107,7 +117,14 @@ private final class Probe: WebClient {
         let c = try await lib.prepare(incoming,options:options)
         try require(!probe.attemptedAccess)
         let preview = try await lib.preview(id)
-        try require(preview?.markdown == c.markdown && c.platformID == platform.id && c.original == args[2])
+        try require(preview?.markdown == c.markdown && c.platformID == platform.id)
+        if probe.documentOnly, c.original != args[2] {
+            // File metadata may contain a checksum, fragment or fewer share tags.
+            // Never inject the sample URL. Require the same host, path and stable ID.
+            guard let original = c.original, let fileURL = URL(string:original),
+                  fileURL.host == url.host, fileURL.path == url.path,
+                  let key = PageAdapter.forURL(url).contentID(url), key == c.sourceID else { exit(9) }
+        } else { try require(c.original == args[2]) }
         let saved = try await lib.save(c)
         let reopened = Library(inbox:Inbox(root:dir))
         let rows = try await reopened.entries()
@@ -148,7 +165,7 @@ private final class Probe: WebClient {
                 try require(checked.provenance.contains(number == 77 ? "RSS" : "Atom"))
             }
         }
-        if env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+        if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             guard let key = args[3].split(separator:"|").first(where:{ checked.markdown.localizedCaseInsensitiveContains(String($0)) }) else { exit(7) }
             let restored = try await dest.entries()
             try require(Clip.catalog(restored,folder:.platform(platform.name),search:String(key)).count == 1)
@@ -187,6 +204,15 @@ private final class Probe: WebClient {
             "images":art.count,"saved":art.filter { $0.path != nil }.count,"attempted":options.pictures,
             "video":c.assets.contains { $0.role == .video },"comments":c.comments.count,"zip":true
         ]
+        if let fileInput {
+            let documents = checked.assets.filter { $0.role == .document }
+            guard checked.provenance == "用户导入 HTML", documents.count == 1,
+                  let path = documents.first?.path, md.contains(path),
+                  try Data(contentsOf:folder.appendingPathComponent(path)) == Data(contentsOf:URL(fileURLWithPath:fileInput))
+            else { exit(8) }
+            report["network"] = false
+            report["sha256"] = try Record(path,in:folder).sha256
+        }
         if probe.transport == "pdf" {
             guard checked.assets.count == 1, let asset = checked.assets.first, asset.role == .document,
                   let path = asset.path, asset.source == args[2], md.contains(path) else { exit(6) }

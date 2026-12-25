@@ -8,6 +8,22 @@ final class SourceSnapshotTests: XCTestCase {
         return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
     }
 
+    func testStandaloneFileSourceBinding() throws {
+        let weibo = """
+        <title>单条 - @作者的微博 - 微博</title>
+        <article><header><a class=head-info_time_x href='https://weibo.com/123/x123'>Date</a></header>
+        <div class=wbpro-feed-ogText>Post</div></article>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(weibo)?.absoluteString,"https://weibo.com/123/x123")
+        XCTAssertNil(try PageAdapter.importedPostURL(weibo + "<article>Next</article>"))
+        XCTAssertNil(try PageAdapter.importedPostURL(weibo.replacingOccurrences(of:"weibo.com",with:"weibo.com.example.org")))
+        let forum = "<link rel=canonical href='//tieba.baidu.com/p/123'>"
+        XCTAssertEqual(try PageAdapter.importedPostURL(forum)?.absoluteString,"https://tieba.baidu.com/p/123")
+        let question = "<link rel=canonical href='https://www.quora.com/Which-question'>"
+        XCTAssertThrowsError(try PageAdapter.importedPostURL(question + "<meta property='og:url' content='https://www.quora.com/Other-question'>"))
+        XCTAssertNil(try PageAdapter.importedPostURL(question.replacingOccurrences(of:"Which-question",with:"profile/a")))
+    }
+
     func testTopicAndSmileyAreNotProse() async throws {
         let post = try await page("tieba.baidu.com/p/123","""
             <h1>Example question</h1><div class="d_post_content"><img class="BDE_Smiley"

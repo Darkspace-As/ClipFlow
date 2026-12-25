@@ -281,7 +281,9 @@ public actor Library {
         guard let html = WebAccess.decode(try Data(contentsOf:file)), html.blankNil != nil else { throw Problem("网页为空，请换一份文件。") }
         if let page = try PageAdapter.importedPostURL(html) {
             let adapter = PageAdapter.forURL(page)
-            guard adapter.name == clip.platform, clip.sourceID == nil || adapter.contentID(page) == clip.sourceID
+            guard adapter.name == clip.platform,
+                  adapter.definition?.id != "quora" || (source.host == page.host && source.path == page.path),
+                  clip.sourceID == nil || adapter.contentID(page) == clip.sourceID
             else { throw Problem("网页标明的来源或帖子编号不同，请作为独立文件导入。") }
         }
         let receipt = try inbox.start()

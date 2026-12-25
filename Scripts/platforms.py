@@ -1,11 +1,13 @@
 """Regenerate the public sample matrix from the app definitions and manually reviewed observations."""
 import argparse
 import csv
+import hashlib
 import io
 import json
 import re
 from collections import Counter
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/platforms"
@@ -13,7 +15,8 @@ STATES = "未开始 已识别 基础适配待验证 基础适配已验证 部分
 HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口 分享接收 链接识别 稳定ID 标题 正文或说明 作者 "
           "发布原文时间 图片引用 实存图片 视频作品链接 原评论实取 Markdown与ZIP 样本 预期关键词 日期 批次 测试方式 "
           "结果 状态 阻塞原因 后续 缺口复查 主动收录验证 主动样本 摘录出处 命中词 选文或坐标字符 附件数 实存字节 主动输入复核日期 主动输入限制与依据 "
-          "本轮复查日期 本轮入口 本轮样本 核对词或文件SHA256 本轮分区字数 本轮文档字节 本轮结果与限制").split()
+          "前轮复查日期 前轮入口 前轮样本 核对词或文件SHA256 前轮分区字数 前轮文档字节 前轮结果与限制 "
+          "主证据类型 本次轮换日期 本次轮换地址 历史HTML出处 解压HTML校验SHA256 文件单独导入 订阅地址 订阅校验SHA256 本次轮换结果与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -45,7 +48,7 @@ def read():
             if record.get("replayLength") is not None:
                 assert record.get("replay") and record.get("saved", 0) > 0 and record["replayLength"] > 0
             if record.get("review"):
-                assert record["transport"] in {"html", "offline", "offline-oembed", "oembed", "api", "offline-api", "rendered"}
+                assert record["transport"] in {"html", "offline", "offline-oembed", "oembed", "api", "offline-api", "rendered", "rss", "atom"}
                 assert record["zip"] and (record["title"] or record["body"])
                 assert record["length"] > 0 and record["result"] in {"部分取得", "已保存"}
             checks[n] = path.stem, record
@@ -88,7 +91,7 @@ ROUND_ROUTES = {"provided":"本人提供 · 模拟", "blocked":"未获原页", "
 
 
 def round_reports(folder=None):
-    """Only independently reviewed HTML/JSON and real DOM are main-matrix passes."""
+    """Keep prior observations independent from later HTML and feed results."""
     definitions, _, checks = read()
     history = share_reports()
     rows = {}
@@ -101,18 +104,18 @@ def round_reports(folder=None):
         assert (route == "provided") == (original["transport"] == "synthetic")
         rows[n] = row
         if route in {"provided", "blocked"}:
-            assert "report" not in row and not original.get("review")
+            assert "report" not in row
             continue
         item = row["report"]
         assert item["number"] == n and item["platform"] == row["platform"]
         assert item["transport"] == route and item["zip"] and not item["attempted"]
         assert row["sample"].startswith("https://") and row["expected"]
         if route == "pdf":
-            assert not original.get("review") and item["localBytes"] > 0
+            assert item["localBytes"] > 0
             assert re.fullmatch("[0-9a-f]{64}",row["expected"]) and item["sha256"] == row["expected"]
             suffix = "live"
         elif route == "readable":
-            assert not original.get("review") and item["length"] > 0 and item["body"]
+            assert item["length"] > 0 and item["body"]
             assert item["result"] == "部分取得" and row["lines"] > 0
             assert re.fullmatch("[0-9a-f]{64}",row["sourceSHA256"])
             suffix = "text"
@@ -126,13 +129,69 @@ def round_reports(folder=None):
             if not file.is_file() or json.loads(file.read_text(encoding="utf8")) != item:
                 raise SystemExit(f"Round report mismatch: {n}")
             if route == "readable":
-                import hashlib
                 raw = (folder / f"{n}.txt").read_bytes()
                 if hashlib.sha256(raw).hexdigest() != row["sourceSHA256"] or len(raw.split(b"\n")) != row["lines"]:
                     raise SystemExit(f"Public text mismatch: {n}")
     assert set(rows) == set(history) and len(rows) == 30
     if folder:
         print("Round reports OK:", sum("report" in r for r in rows.values()))
+    return rows
+
+
+def rotation_reports(folder=None):
+    """Independent evidence from the 28 gaps at 54b8140, including failed controls."""
+    definitions, samples, checks = read()
+    rows = {}
+    for line in (OUTPUT / "ROTATION_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
+        row = json.loads(line)
+        n = row["number"]
+        assert n not in rows and row["platform"] == definitions[n][0] and row["note"] and row["date"]
+        rows[n] = row
+        for key, ext, mode, method in [("archive", "html", "raw", "offline"), ("feed", "xml", "xml", "offline-feed")]:
+            if key not in row:
+                continue
+            source = row[key]
+            if key == "archive":
+                assert re.fullmatch("[0-9a-f]{40}", source["commit"]) and source["repository"] and source["path"]
+            else:
+                assert source["url"].startswith("https://")
+            assert re.fullmatch("[0-9a-f]{64}", source["sha256"]) and source["bytes"] > 0
+            report = source["report"]
+            assert report["number"] == n and report["platform"] == row["platform"]
+            assert report["transport"] == method and not report["attempted"] and report["zip"]
+            assert report["body"] and report["length"] > 0
+            if folder:
+                data = (folder / f"{n}.{ext}").read_bytes()
+                if len(data) != source["bytes"] or hashlib.sha256(data).hexdigest() != source["sha256"]:
+                    raise SystemExit(f"Source mismatch: {n}.{ext}")
+                if json.loads((folder / f"{n}-{mode}.json").read_text(encoding="utf8")) != report:
+                    raise SystemExit(f"Rotation report mismatch: {n} {mode}")
+        if document := row.get("document"):
+            assert document["transport"] == "html-file" and document["network"] is False
+            assert document["sha256"] == row["archive"]["sha256"] and document["zip"]
+            assert all(document[k] == row["archive"]["report"][k] for k in
+                       ("number","platform","kind","title","body","author","time","id","result","comments"))
+            if folder and json.loads((folder / f"{n}-doc.json").read_text(encoding="utf8")) != document:
+                raise SystemExit(f"Document mismatch: {n}")
+        direct = row.get("direct")
+        if direct:
+            assert direct["number"] == n and direct["platform"] == row["platform"]
+            if direct["transport"] in {"rss", "atom"}:
+                assert all(v == direct[k] for k,v in row["feed"]["report"].items() if k != "transport")
+            else:
+                assert not direct["body"]
+            if folder and json.loads((folder / f"{n}-live.json").read_text(encoding="utf8")) != direct:
+                raise SystemExit(f"Direct report mismatch: {n}")
+        latest = checks[n][1]
+        assert bool(row.get("review")) == bool(latest.get("review"))
+        if row.get("review"):
+            assert samples[n] == (row["sample"], row["expected"])
+            report = direct if latest["transport"] in {"rss", "atom"} else row["archive"]["report"]
+            assert all(latest[k] == v for k,v in report.items()) and report["body"]
+    assert set(rows) == set(round_reports()) - {17,111}
+    if folder:
+        print("Rotation OK:", len(rows), "sources,", sum("archive" in r for r in rows.values()), "HTML,",
+              sum("feed" in r for r in rows.values()), "XML,", sum("document" in r for r in rows.values()), "files")
     return rows
 
 
@@ -149,7 +208,11 @@ def check_replay(folder):
             problems.append(f"{n}: missing")
             continue
         result = json.loads(path.read_text(encoding="utf8"))
-        if result.get("transport") not in {"offline", "offline-oembed", "offline-api", "rendered"} or result.get("attempted") is not False:
+        expected_transport = {"rss":"offline-feed", "atom":"offline-feed", "oembed":"offline-oembed",
+                              "api":"offline-api", "rendered":"rendered"}.get(row["transport"])
+        if result.get("transport") not in {"offline", "offline-oembed", "offline-api", "rendered", "offline-feed"} or result.get("attempted") is not False:
+            problems.append(f"{n}: unexpected replay environment")
+        if expected_transport and expected_transport != result.get("transport"):
             problems.append(f"{n}: expected replay without image requests")
         for key in ("number", "platform", "kind", "title", "body", "author", "time", "length", "result",
                     "id", "images", "video", "comments", "zip"):
@@ -171,7 +234,8 @@ def render():
     stats, groups = Counter(), {}
     followups = share_reports()
     rounds = round_reports()
-    inputs, probes = [], []
+    rotations = rotation_reports()
+    inputs, probes, documents = [], [], []
     registry = []
     for n, (platform, name, domains, short, kind, pattern, selectors) in definitions.items():
         url, key = samples[n]
@@ -201,14 +265,29 @@ def render():
             status = "部分可用" if row["title"] or row["body"] or report or probe else "受限阻塞"
         assert status in STATES
         stats[status] += 1
-        stats["直接"] += int(ok and method in {"html", "oembed", "api"})
+        rotation = rotations.get(n,{})
+        archive = rotation.get("archive",{})
+        feed = rotation.get("feed",{})
+        if "document" in rotation:
+            documents.append("\t".join([str(n),rotation["sample"],rotation["expected"]]))
+        fixture = ""
+        if archive:
+            fixture = f"https://github.com/{archive['repository']}/blob/{archive['commit']}/{quote(archive['path'])}"
+        direct = method in {"html","oembed","api","atom","rss"}
+        lane = ("Swift 直连" if direct else "实页 DOM 回放" if method == "rendered" else
+                "历史原站 HTML 回放" if archive else "原页 HTML 回放" if method == "offline" else "官方 JSON 回放") if ok else "未通过"
+        stats[lane] += 1
+        stats["直接"] += int(ok and direct)
+        stats["片段"] += int(ok and row["result"] == "部分取得")
         stats["图片"] += int(row.get("saved", 0) > 0)
         stats["已恢复图片"] += row.get("saved", 0)
         groups.setdefault(batch, []).append((name, ok))
         transport = {"html":"Swift 联网", "offline":"公开 HTML 回放", "offline-oembed":"官方 JSON 回放",
                      "rendered":"浏览器公开页面预处理回放", "api":"Swift API 联网", "offline-api":"官方 API JSON 回放",
-                     "oembed":"Swift oEmbed 联网", "unavailable":"Swift 请求未取得 HTML",
+                     "rss":"Swift RSS 联网", "atom":"Swift Atom 联网", "oembed":"Swift oEmbed 联网", "unavailable":"Swift 请求未取得 HTML",
                      "synthetic":"模拟主动分享", "":"未测"}.get(method, "网络失败")
+        if ok and archive and not direct:
+            transport = "历史原站 HTML 回放"
         if row.get("replay"):
             transport += " + 断网复核"
         def yn(field):
@@ -236,6 +315,9 @@ def render():
         line.extend([current.get("date",""), ROUND_ROUTES.get(route,""), current.get("sample",""),
                      current.get("expected",""), probe.get("length","") if route == "readable" else "",
                      probe.get("localBytes","") if route == "pdf" else "", current.get("note","")])
+        line.extend([lane,rotation.get("date",""),rotation.get("sample",rotation.get("probe","")),fixture,
+                     archive.get("sha256",""),"自动识别且原件恢复" if "document" in rotation else "",
+                     feed.get("url",""),feed.get("sha256",""),rotation.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -248,7 +330,9 @@ def render():
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-[最近轮换](ROUND_CHECKS.jsonl)另有 {stats['readable']} 项原站公开文本投影与 {stats['pdf']} 项 PDF 原件实测，保持部分可用。文本投影不验证客户端取页或页面 DOM，文档恢复不验证帖子正文。原始测试与本轮路径分列，同一平台不重复计数。
+回放主证据分为原页 HTML {stats['原页 HTML 回放']} 项、第三方测试库历史原站 HTML {stats['历史原站 HTML 回放']} 项、实页 DOM {stats['实页 DOM 回放']} 项和官方 JSON {stats['官方 JSON 回放']} 项。基础闭环中的 {stats['片段']} 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+
+[前轮记录](ROUND_CHECKS.jsonl)中的 {stats['readable']} 项原站公开文本投影与 {stats['pdf']} 项 PDF 原件单列，不充抵帖子正文。[本次轮换](ROTATION_CHECKS.jsonl)保留 {len(rotations)} 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。另有 {len(documents)} 个[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
 ## 批次
 
@@ -266,7 +350,7 @@ def render():
 |编号|平台|ID|域名|短链|默认类型|状态|路径提取|
 |---|---|---|---|---|---|---|---|
 """
-    return {"ROUND_INPUTS.tsv":"\n".join(probes)+"\n", "SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
+    return {"DOCUMENT_INPUTS.tsv":"\n".join(documents)+"\n", "ROUND_INPUTS.tsv":"\n".join(probes)+"\n", "SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
 
 
 if __name__ == "__main__":
@@ -275,7 +359,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-replay", type=Path, metavar="DIR", help="compare one offline probe JSON per recorded replay")
     parser.add_argument("--check-shared", type=Path, metavar="DIR", help="compare offline selection and location reports")
     parser.add_argument("--check-round", type=Path, metavar="DIR", help="compare text projections, DOM replays and original PDF receipt")
+    parser.add_argument("--check-rotation", type=Path, metavar="DIR", help="verify historical HTML, XML and probe receipts")
     args = parser.parse_args()
+    if args.check_rotation:
+        rotation_reports(args.check_rotation)
+        args.check = True
     if args.check_round:
         round_reports(args.check_round)
         args.check = True

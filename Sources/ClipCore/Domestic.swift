@@ -8,16 +8,33 @@ extension PageAdapter {
     static func importedPostURL(_ html: String) throws -> URL? {
         let doc = try SwiftSoup.parse(html)
         var declared: URL?
-        for node in try doc.select("head link[rel=canonical], head meta[property='og:url']") {
+        let declarations = try doc.select("head link[rel=canonical], head meta[property='og:url']")
+        for node in declarations {
             guard let raw = node.field("href") ?? node.field("content"),
-                  let url = URL(string:raw), url.web else { continue }
+                  let url = URL(string:raw.hasPrefix("//") ? "https:" + raw : raw), url.web else { continue }
             let site = forURL(url)
-            guard let id = site.contentID(url) else { continue }
+            let id = site.contentID(url)
+            // Quora's canonical slug names the question, not a particular answer.
+            // Keep it as a URL, never as a fabricated numeric identifier.
+            let question = url.host == "www.quora.com" && url.scheme == "https" &&
+                url.port == nil && url.query == nil && url.fragment == nil &&
+                url.path.wholeMatch(of:#//[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/#) != nil
+            guard id != nil || question else { continue }
             if let first = declared {
-                guard site.name == forURL(first).name, site.contentID(first) == id else {
+                guard site.name == forURL(first).name, id == nil ? first == url : site.contentID(first) == id else {
                     throw Problem("文件声明了多个不同的来源，无法确定原帖。请分享目标页面或选中文字。")
                 }
             } else { declared = url }
+        }
+        // A saved desktop post can omit both canonical and Open Graph URLs.
+        // Only accept the absolute timestamp permalink of a single Weibo post.
+        if declarations.isEmpty(), try doc.title().hasSuffix("的微博 - 微博"),
+           try doc.select("article").size() == 1, try doc.select("article .wbpro-feed-ogText").size() == 1 {
+            let links = try doc.select("article header a[class*=head-info_time][href]")
+            if links.size() == 1, let raw = links.first()?.field("href"), let post = URL(string:raw),
+               PublicWeb.allowed(post), post.host == "weibo.com", post.port == nil,
+               post.query == nil, post.fragment == nil,
+               post.path.wholeMatch(of:#//[0-9]+/[A-Za-z0-9]+/#) != nil { return post }
         }
         return declared
     }
