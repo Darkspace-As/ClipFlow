@@ -4,7 +4,7 @@ import SwiftSoup
 /// Editorial formats have their own identity and extraction boundary. A story
 /// cannot stand in for a shot, a podcast for a Pen, or a column for an answer.
 enum Publication {
-    case daily(String), story(String), episode(String)
+    case daily(String), story(String), episode(String), guide(String)
 
     init?(_ url:URL) {
         guard url.web, url.port == nil else { return nil }
@@ -19,6 +19,9 @@ enum Publication {
         case "dribbble.com":
             guard let match = url.path.wholeMatch(of:#//stories/([0-9]{4}/[0-9]{2}/[0-9]{2}/[a-zA-Z0-9_-]{1,200})/?/#) else { return nil }
             self = .story(String(match.1))
+        case "blog.yelp.com":
+            guard let match = url.path.wholeMatch(of:#//(community|news|life-at-yelp)/([a-z0-9-]{1,200})/?/#) else { return nil }
+            self = .guide("\(match.1)/\(match.2)")
         case "blog.codepen.io":
             guard let match = url.path.wholeMatch(of:#//([0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{1,5}-[a-zA-Z0-9_-]{1,200})/?/#) else { return nil }
             self = .episode(String(match.1))
@@ -31,6 +34,7 @@ enum Publication {
         case .daily(let key): return "daily/" + key
         case .story(let path): return "story/" + path
         case .episode(let path): return "episode/" + path
+        case .guide(let path): return "blog/" + path
         }
     }
 
@@ -80,6 +84,16 @@ enum Publication {
             let day = try root.one(".info > span:first-child")?.text()
             let date = day.flatMap { PageAdapter.localTime($0 + " 00:00:00") == nil ? nil : $0 }
             return Content(blocks:[content],title:title,author:author,stamp:date,cover:try root.one("#daily-img")?.pictureSource)
+        case .guide:
+            guard let header = try doc.one("main header.c-subheader-post"),
+                  let title = try header.one("h1.c-subheader-post__title")?.text().blankNil,
+                  let content = try doc.one("main article.item-single .item-single__content"),
+                  try !content.select("p").isEmpty() else { return nil }
+            let author = try header.one(".c-subheader-post__authors a[href^='https://blog.yelp.com/author/']")?.text().blankNil
+            let date = try header.one("time[datetime]")?.field("datetime")
+            let image = try doc.one("head meta[property='og:image']")?.field("content")
+            try content.select(".social-share,.related-posts,.advertisement,img[src*='Blog-author-block-']").remove()
+            return Content(blocks:[content],title:title,author:author,stamp:date,cover:image)
         case .story:
             guard let root = try doc.one(".dd-hero-inner header"),
                   let title = try root.one(".dd-hero-title")?.text().blankNil,

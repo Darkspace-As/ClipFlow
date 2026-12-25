@@ -46,7 +46,8 @@ public struct PlatformDefinition {
              "alltrails" where path.hasPrefix("/blog/"): return "文章"
         case "xueqiu" where url?.host == "stockn.xueqiu.com" && path.hasSuffix(".pdf"): return "文档"
         case "weibo" where path == "/ttarticle/p/show": return "文章"
-        case "trakt" where url?.host == "forums.trakt.tv" && path.hasPrefix("/t/"): return "讨论"
+        case "ebay" where url?.host == "community.ebay.com" && path.contains("/topic/"),
+             "trakt" where url?.host == "forums.trakt.tv" && path.hasPrefix("/t/"): return "讨论"
         case "bilibili" where path.hasPrefix("/read/"), "acfun" where path.hasPrefix("/a/"): return "文章"
         case "bilibili" where path.hasPrefix("/opus/") || url?.host == "t.bilibili.com",
              "douyin" where path.contains("/note/"), "tiktok" where path.contains("/photo/"): return "图文"

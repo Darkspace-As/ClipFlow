@@ -36,9 +36,9 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "Dribbble", "CodePen", "腾讯视频", "QQ音乐": return "breadth/1.1"
-        case "百度知道", "腾讯新闻", "Reddit": return "breadth/1.2"
-        case "Chiphell", "雪球", "观察者网": return "breadth/1.3"
+        case "网易新闻", "腾讯视频", "QQ音乐", "Yelp", "eBay": return "breadth/1.1"
+        case "Dribbble", "CodePen", "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "百度知道", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
         case "米游社": return "breadth/1.4"
@@ -85,6 +85,9 @@ struct PageAdapter: SourceAdapter {
             return url.path.wholeMatch(of:#//help/feedback/([0-9]+)/#).map { "guide/" + $0.1 }
         case "xueqiu" where host == "stockn.xueqiu.com":
             return url.path.wholeMatch(of:#//[A-Z0-9]+/[0-9]+\.pdf/#).map { "document" + $0.0 }
+        case "ebay" where host == "community.ebay.com":
+            // Topics use a different namespace from listings. A slug may change.
+            return url.path.wholeMatch(of:#//forum/[a-zA-Z0-9-]+-[0-9]+/topic/[a-zA-Z0-9-]+-([1-9][0-9]{0,17})/?/#).map { "topic/" + $0.1 }
         case "trakt" where host == "forums.trakt.tv":
             return url.path.wholeMatch(of:#//t/[^/]+/([0-9]+)/#).map { "forum/" + $0.1 }
         case "wechat" where url.path == "/s":
@@ -257,6 +260,24 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
+            if let url, url.host == "community.ebay.com", url.path.contains("/topic/") {
+                // A thread also contains answer cards and a marketplace header.
+                // Use the public, URL-bound DiscussionForumPosting, never hidden
+                // fragments from the streamed UI or a reply's article element.
+                guard !restricted, let id = c.sourceID, id.hasPrefix("topic/"),
+                      let canonical = try Self.ebayTopic(doc), contentID(canonical) == id,
+                      schema.data.str("@type") == "DiscussionForumPosting",
+                      schema.data.str("url") == canonical.absoluteString,
+                      schema.data.str("headline").blankNil != nil,
+                      let post = schema.data.str("text").blankNil else {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["未能核实社区话题和首帖，请分享已打开的讨论。"]
+                    return c
+                }
+                c.markdown = post.replacingOccurrences(of:"<",with:"&lt;")
+                c.bodyResult = .saved
+            }
             if let url, let article = Publication(url) {
                 guard !restricted, article.id == c.sourceID, let content = try article.read(doc) else {
                     c.title = name
@@ -369,15 +390,18 @@ struct PageAdapter: SourceAdapter {
                 c.warnings = ["景点编号与原址不符，请核对链接。"]
                 return c
             }
-            if definition?.id == "codepen", let declared = meta("og:url") {
-                guard let page = URL(string:declared), page.web, page.host == "codepen.io", let key = contentID(page), key == c.sourceID,
-                      let path = page.path.wholeMatch(of:#//([A-Za-z0-9_-]+)/(?:pen|full|details)/[a-zA-Z0-9-]+/?/#) else {
+            if definition?.id == "codepen", let url, let owner = Self.penOwner(url) {
+                let declared = try doc.select("head meta[property='og:url'], head link[rel=canonical]")
+                guard declared.allSatisfy({ node in
+                    guard let raw = node.field("content") ?? node.field("href"), let page = URL(string:raw) else { return false }
+                    return Self.penOwner(page)?.lowercased() == owner.lowercased() && contentID(page) == c.sourceID
+                }) else {
                     c.bodyResult = .failed
                     c.warnings = ["无法确认 CodePen 作品编号，请分享该作品的详情页。"]
                     return c
                 }
-                c.handle = String(path.1)
-                c.profile = "https://codepen.io/" + String(path.1)
+                c.handle = owner
+                c.profile = "https://codepen.io/" + owner
             }
             if definition?.id == "qqmusic", let album = try Self.qqAlbumIdentity(doc),
                c.sourceID != "albumDetail/" + album {
@@ -538,6 +562,19 @@ struct PageAdapter: SourceAdapter {
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
             switch definition?.id {
+            case "dribbble":
+                // Twitter's creator field may be a different account. Read the
+                // actual shot owner's link before removing the profile panel.
+                let links = try doc.select(".shot-content .user-details-section a.user-name[href]")
+                if links.size() == 1, let link = links.first(), let writer = try link.text().blankNil,
+                   let address = md.resolve(link.field("href")), let profile = URL(string:address),
+                   profile.host == "dribbble.com", profile.query == nil, profile.fragment == nil,
+                   let handle = profile.path.wholeMatch(of:#//[A-Za-z0-9_-]{1,64}/#),
+                   meta("twitter:data1").map({ $0.lowercased() == "@" + handle.0.dropFirst().lowercased() }) ?? true {
+                    c.handle = String(handle.0.dropFirst())
+                    c.author = writer
+                    c.profile = address
+                }
             case "zhidao":
                 if let key = c.sourceID, key.contains("/answer/"), let answer = key.split(separator:"/").last {
                     // Page-level author and time may identify the questioner.
@@ -548,6 +585,15 @@ struct PageAdapter: SourceAdapter {
                        try card.select("#target-content-\(answer)").size() == 1,
                        try card.select(".wgt-replyer-all-uname").size() == 1 {
                         c.author = get(".wgt-replyer-all-uname",nil,card)
+                        if try card.select("a.reply-user-tohometip[href] .wgt-replyer-all-uname").size() == 1,
+                           let href = try card.select(".wgt-replyer-all-uname").first()?.parent()?.field("href"),
+                           let profile = URL(string:href), profile.host == "zhidao.baidu.com",
+                           profile.path == "/usercenter", PublicWeb.allowed(profile),
+                           let ids = URLComponents(url:profile,resolvingAgainstBaseURL:false)?.queryItems?.filter({ $0.name == "uid" }),
+                           ids.count == 1, let uid = ids[0].value, uid.wholeMatch(of:#/[A-Za-z0-9_-]{1,64}/#) != nil {
+                            c.handle = uid
+                            c.profile = "https://zhidao.baidu.com/usercenter?uid=" + uid
+                        }
                         if try card.select(".wgt-replyer-all-time").size() == 1,
                            let stamp = get(".wgt-replyer-all-time",nil,card),
                            stamp.wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil,
@@ -644,7 +690,11 @@ struct PageAdapter: SourceAdapter {
                 c.author = meta("author") ?? schema.author.str("name").blankNil
                 c.handle = nil
                 c.profile = nil
-                if id == "ebay" { c.author = get("#mbgLink .mbg-nw") ?? c.author }
+                if id == "ebay", c.sourceID?.hasPrefix("topic/") == true {
+                    c.title = schema.data.str("headline")
+                    c.author = schema.author.str("name").blankNil
+                    c.publishedText = schema.data.str("datePublished").blankNil
+                } else if id == "ebay" { c.author = get("#mbgLink .mbg-nw") ?? c.author }
                 if id == "imdb" {
                     c.publishedText = c.publishedText ?? get(".title_wrapper [itemprop=datePublished]","content")
                 }
@@ -1023,7 +1073,9 @@ struct PageAdapter: SourceAdapter {
             poster = nil
         }
         if definition?.id == "codepen", let shot = poster, URL(string:shot)?.host == "shots.codepen.io" {
-            _ = md.add(shot,.thumbnail,nil)
+            if let id = c.sourceID, let path = URL(string:shot)?.path,
+               let key = path.wholeMatch(of:#//[A-Za-z0-9_-]+/pen/([a-zA-Z0-9-]+)-[0-9]+\.(?:jpg|png|webp)/#),
+               key.1 == id { _ = md.add(shot,.thumbnail,nil) }
             poster = nil
         }
         if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }

@@ -177,6 +177,23 @@ private final class Probe: WebClient {
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("ebay", "topic/470601"):
+                try require(checked.title == "Combined shipping questions" && checked.category == "讨论")
+                try require(checked.author == "krskvl_9" && checked.published != nil)
+                try require(checked.markdown.contains("potential buyer") && checked.markdown.contains("automatically fix"))
+                try require(checked.comments.count == 4 && !checked.markdown.contains("View listings"))
+            case ("yelp", "blog/community/a-yelp-elites-guide-to-comics-conventions-and-collectibles-in-socal"):
+                try require(checked.title.contains("collectibles in SoCal") && checked.author == "Quintin Ellis Jr.")
+                try require(checked.published != nil && checked.category == "文章")
+                try require(checked.markdown.contains("Cosplay all day") && checked.markdown.contains("Collection for more finds"))
+                try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:6))
+                try require(!checked.markdown.contains("Share This") && !checked.markdown.contains("Blog-author-block"))
+            case ("codepen", "wrPKgL"):
+                try require(checked.handle == "purnama_A" && checked.bodyResult == .partial)
+                try require(checked.pictures.filter { $0.role != .icon }.map(\.role) == [.thumbnail] && checked.markdown.contains("drag and drop"))
+            case ("dribbble", "18895539"):
+                try require(checked.author == "Phenomenon Studio" && checked.handle == "phenomenonstudio")
+                try require(checked.profile == "https://dribbble.com/phenomenonstudio" && checked.pictures.filter { [.image,.cover,.thumbnail].contains($0.role) }.count == 7)
             case ("zhidao", "daily/4076"):
                 try require(checked.title == "穿越地心，需要多久？" && checked.author == "科学世界")
                 try require(checked.publishedText == "2015-03-30" && checked.category == "文章")
@@ -200,7 +217,8 @@ private final class Probe: WebClient {
                 try require(checked.published != nil && checked.markdown.contains("方向盘加热"))
             case ("zhidao", "1551795850018152027/answer/4494525567"):
                 try require(checked.author == "繁星" && checked.publishedText == "2023-10-12")
-                try require(checked.markdown.contains("带父母旅行"))
+                try require(checked.markdown.contains("带父母旅行") && checked.handle != nil)
+                try require(checked.profile == "https://zhidao.baidu.com/usercenter?uid=" + (checked.handle ?? ""))
             case ("reddit", "1bbbwk") where checked.markdown.contains("PyPI"):
                 try require(checked.author == nil && checked.published?.timeIntervalSince1970 == 1_364_669_184)
             default: break

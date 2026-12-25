@@ -11,6 +11,91 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testTopicUsesBoundPublicTextAndKeepsRepliesSeparate() async throws {
+        let path = "community.ebay.com/forum/selling-12/topic/delivery-345/"
+        let html = """
+        <body><link rel=canonical href="https://\(path)"><meta property="og:url" content="https://\(path)">
+        <meta name=author content="Community"><article>Other listing</article>
+        <script type="application/ld+json">
+        {"@type":"DiscussionForumPosting","url":"https://\(path)","headline":"Delivery","text":"Combine parcels?",
+        "author":{"name":"Seller"},"datePublished":"2026-02-03T02:01:00Z"}
+        </script></body>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.host,"community.ebay.com")
+        let post = try await parse(path,html)
+        XCTAssertEqual(post.sourceID,"topic/345")
+        XCTAssertEqual(post.category,"讨论")
+        XCTAssertEqual(post.title,"Delivery")
+        XCTAssertEqual(post.author,"Seller")
+        XCTAssertEqual(post.markdown,"Combine parcels?")
+        let other = try await parse(path.replacingOccurrences(of:"345",with:"456"),html)
+        XCTAssertEqual(other.bodyResult,.failed)
+        let conflict = try await parse(path,html.replacingOccurrences(of:"</body>",with:"<link rel=canonical href='https://www.ebay.com/itm/345'></body>"))
+        XCTAssertTrue(conflict.markdown.isEmpty)
+    }
+
+    func testGuideExcludesRelatedListingAndShareImages() async throws {
+        let path = "blog.yelp.com/community/local-shops/"
+        let html = """
+        <link rel=canonical href="https://\(path)"><main><header class=c-subheader-post>
+        <h1 class=c-subheader-post__title>Local shops</h1><div class=c-subheader-post__authors>
+        <a href="https://blog.yelp.com/author/ada/">Ada</a><img src="/share.png"></div></header>
+        <article class=item-single><div class=item-single__content><p>Explore this area</p>
+        <img src="/places.png"></div></article><article>Recommended shop</article></main>
+        """
+        let post = try await parse(path,html)
+        XCTAssertEqual(post.sourceID,"blog/community/local-shops")
+        XCTAssertEqual(post.category,"文章")
+        XCTAssertEqual(post.author,"Ada")
+        XCTAssertEqual(post.assets.map(\.source),["https://blog.yelp.com/places.png"])
+        XCTAssertFalse(post.markdown.contains("Recommended"))
+        let other = try await parse("blog.yelp.com/community/another/",html)
+        XCTAssertEqual(other.bodyResult,.failed)
+    }
+
+    func testQuestionSeparatesAcceptedTextAndReplyCards() async throws {
+        let page = "zhidao.baidu.com/question/345.html"
+        let replies = "<div class='line content'>Unrelated reply</div>"
+        let html = replies + "<div class=best-text>Selected answer</div>" + replies
+        let post = try await parse(page,html)
+        XCTAssertEqual(post.markdown,"Selected answer")
+        let missing = try await parse(page,replies)
+        XCTAssertFalse(missing.markdown.contains("Unrelated reply"))
+    }
+
+    func testPenEditorRequiresMatchingOwnerAndThumbnailID() async throws {
+        let path = "codepen.io/editor/ada/pen/abc"
+        let html = """
+        <meta property="og:url" content="https://\(path)">
+        <meta property="og:title" content="Tools"><meta property="og:description" content="Layout demo">
+        <meta property="og:image" content="https://shots.codepen.io/ada/pen/different-800.jpg">
+        <article>Rendered output</article>
+        """
+        let card = try await parse(path,html)
+        XCTAssertEqual(card.handle,"ada")
+        XCTAssertEqual(card.markdown,"Layout demo")
+        XCTAssertTrue(card.assets.isEmpty)
+        let other = try await parse("codepen.io/guest/pen/abc",html)
+        XCTAssertEqual(other.bodyResult,.failed)
+        XCTAssertTrue(RenderedPage.matches(URL(string:"https://codepen.io/ada/details/abc")!,clip:card))
+        XCTAssertFalse(RenderedPage.matches(URL(string:"https://codepen.io/guest/pen/abc")!,clip:card))
+        XCTAssertFalse(RenderedPage.matches(URL(string:"https://codepen.io/ada/pen/abc?token=test")!,clip:card))
+    }
+
+    func testShotUsesDesignProfileInsteadOfSocialHandle() async throws {
+        let path = "dribbble.com/shots/55"
+        let html = """
+        <meta name="twitter:creator" content="@Social"><meta name="twitter:data1" content="@studio">
+        <div class=shot-content><div class=user-details-section><a class=user-name href="/studio">Studio team</a></div>
+        <div class=shot-page-container>Notes</div></div>
+        """
+        let post = try await parse(path,html)
+        XCTAssertEqual(post.author,"Studio team")
+        XCTAssertEqual(post.profile,"https://dribbble.com/studio")
+        XCTAssertTrue(RenderedPage.matches(URL(string:"https://dribbble.com/shots/55-Layout")!,clip:post))
+        XCTAssertFalse(RenderedPage.matches(URL(string:"https://dribbble.com/shots/56-Layout")!,clip:post))
+    }
+
     func testSavedProjectSeparatesDisplayCandidatesAndOwnerFromPublisher() async throws {
         let address = "www.behance.net/gallery/42/Design"
         let credit = """

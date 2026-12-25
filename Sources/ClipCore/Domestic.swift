@@ -5,6 +5,21 @@ import Intake
 extension PageAdapter {
     var domestic: Bool { ["小红书","酷安","小黑盒","抖音"].contains(name) }
 
+    // The streamed community page puts both declarations directly in body.
+    // Require a single pair, never use a canonical nested inside a post.
+    static func ebayTopic(_ doc:Document) throws -> URL? {
+        let links = try doc.select("link[rel=canonical]")
+        let social = try doc.select("meta[property='og:url']")
+        guard links.size() == 1, social.size() == 1,
+              let link = links.first(), let meta = social.first(),
+              ["head","body"].contains(link.parent()?.tagName() ?? ""),
+              ["head","body"].contains(meta.parent()?.tagName() ?? ""),
+              let value = link.field("href"), value == meta.field("content"),
+              let url = URL(string:value), url.host == "community.ebay.com", PublicWeb.allowed(url),
+              url.query == nil, url.fragment == nil, forURL(url).contentID(url)?.hasPrefix("topic/") == true else { return nil }
+        return url
+    }
+
     static func importedPostURL(_ html: String) throws -> URL? {
         let doc = try SwiftSoup.parse(html)
         var declared: URL?
@@ -37,6 +52,7 @@ extension PageAdapter {
                 }
             }
         }
+        if declarations.isEmpty(), let topic = try ebayTopic(doc) { return topic }
         if declarations.isEmpty(), doc.body()?.hasClass("daily-view") == true {
             guard let url = try Publication.dailyIdentity(doc) else {
                 throw Problem("无法核对知道日报的文章编号，请分享原址或选中文字。")

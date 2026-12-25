@@ -10,7 +10,7 @@ public struct RenderedPage {
     // for the three established adapters separate from the exact-host policy.
     private static let manualSites:Set<String> = [
         "kuaishou","weibo","tieba","wechat","tencent-video","nga","lofter","chiphell","xueqiu",
-        "miyoushe","zhidao","guancha","ximalaya","qqmusic","reddit","medium","behance","dribbble","imdb","trakt",
+        "miyoushe","zhidao","guancha","ximalaya","qqmusic","reddit","medium","behance","dribbble","codepen","imdb","trakt",
         "producthunt","google-maps","tripadvisor","yelp","ebay","etsy","fandom","alltrails"
     ]
 
@@ -42,6 +42,18 @@ public struct RenderedPage {
         let adapter = PageAdapter.forURL(entry)
         guard let id = adapter.contentID(entry), id == adapter.contentID(url),
               clip.sourceID == nil || clip.sourceID == id else { return false }
+        if site.id == "codepen" {
+            guard let owner = PageAdapter.penOwner(entry), PageAdapter.penOwner(url) == owner,
+                  entry.query == nil, url.query == nil, entry.fragment == nil, url.fragment == nil else { return false }
+            return true
+        }
+        if site.id == "dribbble", host == "dribbble.com", entry.path != url.path, !id.hasPrefix("story/") {
+            // A bare /shots/ID can acquire a human-readable slug.
+            return [entry,url].allSatisfy {
+                $0.path.wholeMatch(of:#//shots/[0-9]+(?:-[A-Za-z0-9_-]+)?/?/#) != nil &&
+                $0.query == nil && $0.fragment == nil
+            }
+        }
         if site.id == "zhidao" {
             // Keep a question separate from any individual answer. The public
             // daily column needs its full HTML declaration, removed by Safari.

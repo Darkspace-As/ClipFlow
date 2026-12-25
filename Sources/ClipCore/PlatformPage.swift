@@ -169,6 +169,13 @@ extension PageAdapter {
         return Date(timeIntervalSince1970:Double(ms)/1000)
     }
 
+    static func penOwner(_ url:URL) -> String? {
+        guard PublicWeb.allowed(url), url.host == "codepen.io", url.port == nil,
+              let path = url.path.wholeMatch(of:#//(?:editor/)?([A-Za-z0-9_-]{1,64})/(?:pen|full|details)/[A-Za-z0-9-]{1,64}/?/#),
+              forURL(url).contentID(url) != nil else { return nil }
+        return String(path.1)
+    }
+
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.
     func platformRoot(_ doc:Document, url:URL?) throws -> Element? {
@@ -176,6 +183,18 @@ extension PageAdapter {
         if definition?.id == "zhidao", let link = url, let id = contentID(link)?.components(separatedBy:"/answer/").last,
            id.wholeMatch(of:#/[0-9]+/#) != nil {
             return try doc.select("#target-content-\(id)").first()
+        }
+        if definition?.id == "zhidao", let url, contentID(url)?.hasSuffix(".html") == true {
+            // The question permalink may include a best answer and a list of
+            // unrelated replies. Never choose the first generic .line.content.
+            let accepted = try doc.select(".best-text")
+            if !accepted.isEmpty() { return accepted.size() == 1 ? accepted.first() : nil }
+            let cards = try doc.select(".best-answer, .wgt-best [id^=best-answer-]")
+            if cards.size() == 1, let card = cards.first() {
+                let body = try card.select(".answer-text, .target-text, .line.content")
+                if body.size() == 1 { return body.first() }
+            }
+            return nil
         }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
