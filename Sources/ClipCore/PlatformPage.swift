@@ -1,6 +1,66 @@
 import Foundation
 import SwiftSoup
 
+// Decode only the public route card embedded in the HTML. The surrounding
+// widget also contains account, map and service data that must not be archived.
+struct PublicTrailWidget: Decodable {
+    struct Label: Decodable { let name: String }
+    struct Link: Decodable { let path: String }
+    struct RouteMap: Decodable {
+        let trailId: Int
+        let contentPrivacy: String
+        let hidden: Bool?
+        let `private`: Bool?
+    }
+    struct Trail: Decodable {
+        struct Metadata: Decodable { let status: String; let updated: String? }
+        let id: Int
+        let name, slug, overview: String
+        let routeType, area: Label?
+        let metadata: Metadata
+    }
+    let links: [Link]
+    let atMap: RouteMap
+    let trail: Trail
+
+    static func apply(_ doc:Document, to clip:inout Clip, mode:CommentMode, limit:Int) throws -> Bool {
+        let cards = try doc.select("div[data-react-class=MapWidget]")
+        guard cards.size() == 1, let raw = cards.first()?.field("data-react-props"),
+              raw.utf8.count <= 2 << 20, let key = clip.sourceID,
+              let card = try? JSONDecoder().decode(Self.self,from:Data(raw.utf8)),
+              card.atMap.contentPrivacy == "urn:alltrails:visibility:public",
+              card.atMap.hidden != true, card.atMap.private != true,
+              card.trail.id > 0, card.trail.id == card.atMap.trailId,
+              card.trail.metadata.status == "A", card.trail.slug == key,
+              card.links.count == 1,
+              ["/trail/" + key, "/trail/" + key + "?"].contains(card.links[0].path),
+              let title = card.trail.name.blankNil, title.count <= 240,
+              let overview = card.trail.overview.blankNil, overview.utf8.count <= 100_000 else { return false }
+
+        func plain(_ value:String) -> String {
+            value.replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression)
+                .replacingOccurrences(of:"&",with:"&amp;")
+                .replacingOccurrences(of:"<",with:"&lt;")
+                .replacingOccurrences(of:"[",with:"&#91;")
+        }
+        var paragraphs = [plain(overview)]
+        if let area = card.trail.area?.name.blankNil { paragraphs.append("区域 · " + plain(area)) }
+        if let kind = card.trail.routeType?.name.blankNil { paragraphs.append("路线类型 · " + plain(kind)) }
+        clip.title = title
+        clip.markdown = paragraphs.joined(separator:"\n\n")
+        clip.bodyResult = .partial
+        if let stamp = card.trail.metadata.updated, let date = ISO8601DateFormatter().date(from:stamp) {
+            clip.modifiedText = stamp
+            clip.modified = date
+        }
+        clip.coverage.mode = mode
+        clip.coverage.limit = limit
+        if mode != .none { clip.coverage.stop = "嵌入页没有提供路线评论" }
+        clip.warnings.append("仅取得公开路线简介和地点资料，未保存轨迹、照片或评论。")
+        return true
+    }
+}
+
 extension PageAdapter {
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.

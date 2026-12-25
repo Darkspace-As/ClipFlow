@@ -159,6 +159,17 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if c.platformID == "alltrails", args[2].contains("/widget/trail/"), env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            let dunn = checked.sourceID == "canada/british-columbia/dunn-peak"
+            if dunn || checked.sourceID == "canada/alberta/skyline-trail-jasper" {
+                try require(checked.title == (dunn ? "Dunn Peak" : "Skyline Trail"))
+                try require(checked.markdown.contains(dunn ? "Thompson-Nicola" : "Improvement District"))
+                try require(checked.markdown.contains(dunn ? "Dunn Peak Protected Area" : "Jasper National Park"))
+                try require(checked.bodyResult == .partial && checked.modified != nil && checked.published == nil)
+                try require(checked.comments.isEmpty && checked.assets.isEmpty && checked.author == nil)
+                try require(!md.contains("data-react-props") && !md.contains("mapboxToken"))
+            }
+        }
         if c.platformID == "netease-news", c.sourceID == "DJQAO7CH0518EC74", env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             let pictures = checked.assets.filter { $0.role == .image }
             try require(checked.handle == "T1491550299928" && checked.author == "程序员客栈官方账号")

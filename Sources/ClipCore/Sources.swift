@@ -38,7 +38,7 @@ struct PageAdapter: SourceAdapter {
         case "喜马拉雅": return "rss/1"
         case "网易新闻", "腾讯新闻", "观察者网": return "breadth/1.1"
         case "Chiphell", "雪球": return "breadth/1.3"
-        case "快手", "AllTrails": return "breadth/1.4"
+        case "快手", "AllTrails": return "breadth/1.5"
         case "米游社": return "breadth/1.3"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
@@ -63,7 +63,7 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
-        case "kuaishou" where host == "v.m.chenzhongtech.com":
+        case "kuaishou" where PlatformRegistry.isKuaishouShare(url):
             return definition.acceptsNetwork(url) ? url.lastPathComponent : nil
         case "miyoushe" where host == "m.miyoushe.com":
             if let app = url.path.wholeMatch(of:#//([a-z]{1,12})/?/#),
@@ -164,7 +164,7 @@ struct PageAdapter: SourceAdapter {
            definition == nil || (url.flatMap(contentID) == contentID(parsed) && (contentID(parsed) != nil || url?.path == parsed.path)),
            url?.query == nil || url?.query == parsed.query { c.canonical = canonical }
         c.sourceID = url.flatMap(contentID) ?? original.flatMap { URL(string:$0) }.flatMap(contentID)
-        if definition?.id == "kuaishou", let url, url.host == "v.m.chenzhongtech.com", c.sourceID != nil {
+        if definition?.id == "kuaishou", let url, PlatformRegistry.isKuaishouShare(url), c.sourceID != nil {
             c.canonical = Self.pageRequest(url).absoluteString
         }
         if name == "抖音", let url, original != url.absoluteString, url.host == "www.iesdouyin.com",
@@ -220,6 +220,13 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if definition?.id == "alltrails", let url, url.path.contains("/widget/trail/") {
+                if !restricted, try PublicTrailWidget.apply(doc,to:&c,mode:mode,limit:limit) { return c }
+                c.title = url.host ?? name
+                c.bodyResult = .failed
+                c.warnings = ["无法核实嵌入页中的公开路线，请核对链接或导入有权保存的路线文件。"]
+                return c
             }
             if definition?.id == "discord" {
                 // A user-provided conversation may include multiple messages and

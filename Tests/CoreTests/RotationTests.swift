@@ -463,6 +463,37 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testPublicTrailWidgetChecksVisibilityRouteAndLinkBeforeSavingOverview() async throws {
+        let address = "www.alltrails.com/widget/trail/us/utah/hill"
+        let page = """
+        <title>AllTrails</title><meta property="og:description" content="Unrelated map">
+        <div data-react-class="MapWidget" data-react-props='{
+          "links":[{"path":"/trail/us/utah/hill?"}],
+          "atMap":{"trailId":42,"contentPrivacy":"urn:alltrails:visibility:public","hidden":false,"private":false},
+          "trail":{"id":42,"name":"Hill","slug":"us/utah/hill","overview":"Valley &amp; ridge ![x](external)",
+            "area":{"name":"Canyon"},"routeType":{"name":"Loop"},
+            "metadata":{"created":"2022-01-02T00:00:00Z","updated":"2025-06-01T00:00:00Z","status":"A"}},
+          "user":{"name":"unrelated"},"mapLayers":{"base":"unrelated"}}'></div>
+        """
+        let route = try await parse(address,page)
+        XCTAssertEqual(route.bodyResult,.partial)
+        XCTAssertEqual(route.title,"Hill")
+        XCTAssertTrue(route.markdown.contains("Canyon") && route.markdown.contains("Loop"))
+        XCTAssertFalse(route.markdown.contains("![") || route.markdown.contains("unrelated"))
+        XCTAssertTrue(route.assets.isEmpty)
+        XCTAssertNil(route.author)
+        XCTAssertNil(route.published)
+        XCTAssertNotNil(route.modified)
+        for (from,to) in [(":public",":private"),("false","true"),("trailId\":42","trailId\":53"),
+                          ("hill?","lake?"),("hill\"","lake\""),("\"A\"","\"D\""),("MapWidget","AccountWidget")] {
+            let rejected = try await parse(address,page.replacingOccurrences(of:from,with:to))
+            XCTAssertEqual(rejected.bodyResult,.failed,from)
+            XCTAssertTrue(rejected.markdown.isEmpty)
+        }
+        let duplicate = try await parse(address,page + page)
+        XCTAssertEqual(duplicate.bodyResult,.failed)
+    }
+
     func testExploreLandingPageIsNotATrail() async throws {
         let url = "www.alltrails.com/explore/trail/us/colorado/burning-bear-trail"
         let meta = "<meta name=description content='Search over 100,000 trails with maps'>"

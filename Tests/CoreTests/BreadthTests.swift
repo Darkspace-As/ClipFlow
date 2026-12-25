@@ -62,6 +62,18 @@ final class BreadthTests:XCTestCase {
             let wrong = await route.accepts(try XCTUnwrap(URL(string:bad)))
             XCTAssertFalse(wrong,bad)
         }
+        let publicShare = base.replacingOccurrences(of:"v.m.",with:"kphm5nf3.m.")
+        let next = try XCTUnwrap(URL(string:publicShare + "?photoId=3x1234567890abc&shareToken=omit"))
+        let nextRoute = PublicWeb.Route(start:entry,image:false)
+        let followed = await nextRoute.accepts(next)
+        XCTAssertTrue(followed)
+        XCTAssertEqual(PageAdapter.pageRequest(next).absoluteString,publicShare)
+        for wrong in [publicShare + "?photoId=456", publicShare + "X",
+                      publicShare.replacingOccurrences(of:"kphm5nf3",with:"arbitrary"),
+                      publicShare.replacingOccurrences(of:"/photo/",with:"/long-video/")] {
+            let denied = await nextRoute.accepts(try XCTUnwrap(URL(string:wrong)))
+            XCTAssertFalse(denied)
+        }
         let other = try XCTUnwrap(URL(string:base.replacingOccurrences(of:"/photo/",with:"/long-video/")))
         XCTAssertEqual(PageAdapter.forURL(other).contentID(other),key)
         let errorPage = "<meta property='og:description' content='See other works'><div class=error-content>作品未找到</div>"

@@ -23,7 +23,7 @@ public struct PlatformDefinition {
 
     public var shareOnly: Bool { ["moments","channels","qzone","discord"].contains(id) }
     func acceptsNetwork(_ url:URL) -> Bool {
-        if id == "kuaishou", url.host == "v.m.chenzhongtech.com" {
+        if id == "kuaishou", PlatformRegistry.isKuaishouShare(url) {
             guard url.path.wholeMatch(of:#//fw/(?:photo|long-video)/[a-zA-Z0-9_-]{8,48}/?/#) != nil else { return false }
             let ids = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.filter { $0.name == "photoId" } ?? []
             return ids.isEmpty || (ids.count == 1 && ids.first?.value == url.lastPathComponent)
@@ -69,7 +69,7 @@ public enum PlatformRegistry {
     public static let all: [PlatformDefinition] = [
         .init(1, "rednote", "小红书", "xiaohongshu.com", "xhslink.com", "图文", "/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)", "#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content"),
         .init(2, "douyin", "抖音", "douyin.com iesdouyin.com", "v.douyin.com", "视频", "^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)", "[data-e2e=video-desc], .message-con__content, .video-info .desc"),
-        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption, .video-detail .video-desc, .js-question-detail .detail"),
+        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video kphm5nf3.m.chenzhongtech.com/fw/photo", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption, .video-detail .video-desc, .js-question-detail .detail"),
         .init(4, "bilibili", "哔哩哔哩", "bilibili.com", "b23.tv bili2233.cn", "视频", "^/((?:video/(?:BV[A-Za-z0-9]+|av[0-9]+)|read/cv[0-9]+|bangumi/play/ep[0-9]+))(?=/|$)", "#v_desc .desc-info-text, #v_desc, .article-holder, .opus-module-content"),
         .init(5, "weibo", "微博", "weibo.com weibo.cn", "", "帖子", "^/(?:detail|status|[0-9]+)/([a-zA-Z0-9]+)(?=/|$)", ".wbpro-feed-ogText, .weibo-text, .WB_text, .detail_wbtext"),
         .init(6, "zhihu", "知乎", "zhihu.com", "", "问答", "^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?|p/[0-9]+|answer/[0-9]+)(?=/|$)", ".Post-RichText, .AnswerItem .RichText, .QuestionRichText"),
@@ -196,6 +196,13 @@ public enum PlatformRegistry {
             return (host,String(raw.dropFirst(host.count)),site)
         }
     }.sorted { $0.0.count > $1.0.count }
+
+    // Only hosts with an observed work path in the registry. A shared
+    // parent domain does not make another subdomain a trusted redirect.
+    static func isKuaishouShare(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return byName["快手"]?.domains.contains { $0.hasPrefix(host + "/fw/") } == true
+    }
 
     public static func match(_ url:URL?) -> PlatformDefinition? {
         guard let url, url.web, url.port == nil || url.port == (url.scheme == "https" ? 443 : 80),

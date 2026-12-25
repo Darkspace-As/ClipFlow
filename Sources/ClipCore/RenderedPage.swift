@@ -25,7 +25,7 @@ public struct RenderedPage {
         guard let raw = clip.original, let original = URL(string:raw) else { return nil }
         if clip.platform == "快手", original.host == "v.kuaishou.com", original.web, original.port == nil,
            let key = clip.sourceID, let canonical = clip.canonical, let url = URL(string:canonical),
-           url.host == "v.m.chenzhongtech.com", PublicWeb.allowed(url), url.port == nil,
+           PlatformRegistry.isKuaishouShare(url), PublicWeb.allowed(url), url.port == nil,
            PageAdapter.forURL(url).contentID(url) == key {
             return PageAdapter.pageRequest(url)
         }

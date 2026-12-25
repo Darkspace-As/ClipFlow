@@ -77,7 +77,7 @@ extension PageAdapter {
         if link.scheme == "http", site.name != "网页" { parts?.scheme = "https" }
         // Use only the public work path for display and storage. Never
         // persist transient identifiers from a short link's Location.
-        if site.definition?.id == "kuaishou", link.host == "v.m.chenzhongtech.com",
+        if site.definition?.id == "kuaishou", PlatformRegistry.isKuaishouShare(link),
            site.contentID(link) != nil {
             parts?.query = nil
             parts?.fragment = nil
@@ -279,8 +279,9 @@ extension PageAdapter {
         if !domestic, let url = URL(string:original), c.title != url.host && c.title != name {
             // The failed response can be labelled with the confirmed redirect
             // host. Never overwrite a real title or describe a link as a video file.
-            guard shortVideo, c.bodyResult == .failed, c.title == "v.m.chenzhongtech.com",
+            guard shortVideo, c.bodyResult == .failed,
                   let raw = c.canonical, let target = URL(string:raw), target.host == c.title,
+                  PlatformRegistry.isKuaishouShare(target),
                   let id = c.sourceID, contentID(target) == id else { return }
         }
         var title: String? = prefix, byline: String?
