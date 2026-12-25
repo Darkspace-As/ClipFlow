@@ -46,6 +46,47 @@ final class BreadthTests:XCTestCase {
         XCTAssertEqual(Inbox.links("图文 (https://en.wikipedia.org/wiki/Swift_(programming_language))。"),["https://en.wikipedia.org/wiki/Swift_(programming_language)"])
     }
 
+    func testKuaishouRedirectKeepsOnlyTheVerifiedWorkAndRejectsConflictingIDs() async throws {
+        let entry = try XCTUnwrap(URL(string:"https://v.kuaishou.com/example"))
+        let base = "https://v.m.chenzhongtech.com/fw/photo/3x1234567890abc"
+        let url = try XCTUnwrap(URL(string:base + "?shareToken=example&photoId=3x1234567890abc#preview"))
+        let route = PublicWeb.Route(start:entry,image:false)
+        let accepted = await route.accepts(url)
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(PageAdapter.pageRequest(url).absoluteString,base)
+        let key = await route.id
+        XCTAssertEqual(key,"3x1234567890abc")
+        for bad in [base + "?photoId=other",base + "/extra",base + "?photoId=3x1234567890abc&photoId=other",
+                    base.replacingOccurrences(of:"/photo/",with:"/profile/"),
+                    base.replacingOccurrences(of:"v.m.",with:"other.v.m."),base+"2"] {
+            let wrong = await route.accepts(try XCTUnwrap(URL(string:bad)))
+            XCTAssertFalse(wrong,bad)
+        }
+        let other = try XCTUnwrap(URL(string:base.replacingOccurrences(of:"/photo/",with:"/long-video/")))
+        XCTAssertEqual(PageAdapter.forURL(other).contentID(other),key)
+        let errorPage = "<meta property='og:description' content='See other works'><div class=error-content>作品未找到</div>"
+        let failed = try await PageAdapter.forURL(url).parse(html:errorPage,url:url,original:entry.absoluteString,mode:.none,limit:0)
+        XCTAssertEqual(failed.bodyResult,.failed)
+        XCTAssertTrue(failed.markdown.isEmpty)
+        XCTAssertEqual(failed.canonical,base)
+        XCTAssertTrue(RenderedPage.canOpen(failed))
+        XCTAssertTrue(RenderedPage.matches(url,clip:failed))
+        var spoof = failed
+        spoof.canonical = base + "2"
+        XCTAssertFalse(RenderedPage.canOpen(spoof))
+    }
+
+    func testAllTrailsWidgetCanResolveOnlyItsOwnTrailOnTheSameHost() throws {
+        var clip = Clip()
+        clip.platform = "AllTrails"
+        clip.original = "https://www.alltrails.com/widget/trail/canada/british-columbia/dunn-peak?u=m"
+        let link = "https://www.alltrails.com/trail/canada/british-columbia/dunn-peak"
+        XCTAssertTrue(RenderedPage.matches(try XCTUnwrap(URL(string:link)),clip:clip))
+        for other in [link + "-loop",link.replacingOccurrences(of:"www.",with:"other.")] {
+            XCTAssertFalse(RenderedPage.matches(try XCTUnwrap(URL(string:other)),clip:clip))
+        }
+    }
+
     func testIDsRedirectsAndAddressBoundaries() async throws {
         func key(_ address:String) -> String? {
             let url = URL(string:"https://" + address)!
@@ -60,6 +101,13 @@ final class BreadthTests:XCTestCase {
         XCTAssertNil(key("news.ycombinator.com/item?id=1&id=2"))
         XCTAssertNil(key("x.com/u/status/123abc"))
         XCTAssertNil(key("youtube.com/abcdefghijk"))
+        XCTAssertEqual(key("m.miyoushe.com/ys/#/article/51181478"),key("www.miyoushe.com/ys/article/51181478"))
+        XCTAssertNil(key("m.miyoushe.com/ys/#/article/51181478/replies"))
+        for prefix in ["", "widget/", "explore/", "fr/"] {
+            XCTAssertEqual(key("www.alltrails.com/" + prefix + "trail/us/colorado/burning-bear-trail/?u=i"),
+                           "us/colorado/burning-bear-trail")
+        }
+        XCTAssertNil(key("www.alltrails.com/profile/private/trail/us/colorado/path"))
         let route = PublicWeb.Route(start:URL(string:"https://b23.tv/key")!,image:false)
         let ok = await route.accepts(URL(string:"https://www.bilibili.com/video/BV123")!)
         let replacement = await route.accepts(URL(string:"https://www.bilibili.com/video/BV124")!)

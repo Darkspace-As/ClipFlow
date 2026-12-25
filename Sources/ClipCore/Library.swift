@@ -66,6 +66,14 @@ public struct PublicWeb: WebClient {
             guard follow, let url = request.url else { completionHandler(nil); return }
             var next = request
             if url.host != response.url?.host { next.setValue(nil,forHTTPHeaderField:"Referer") }
+            if url.host == "v.m.chenzhongtech.com" {
+                guard url.scheme == "https", PageAdapter.forURL(url).contentID(url) != nil else {
+                    completionHandler(nil)
+                    return
+                }
+                // Keep the provider's Location in this ephemeral session only.
+                // The public result below excludes the redirect query.
+            }
             Task {
                 guard await route.accepts(url), await WebAccess.publicHost(url) else { completionHandler(nil); return }
                 completionHandler(next)
@@ -183,7 +191,8 @@ public struct PublicWeb: WebClient {
                 metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
                 filing ? (http.statusCode == 200 && mime == "application/pdf" && final == url) : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源响应的地址或文件类型不符合预期，请用 Safari 分享已打开的页面。") }
-        return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
+        let resolved = final.host == "v.m.chenzhongtech.com" ? PageAdapter.pageRequest(final) : final
+        return Fetch(data:data, finalURL:resolved, type:mime, redirectedID:await route.id)
     }
 }
 
@@ -454,7 +463,10 @@ public actor Library {
             let source = PageAdapter.forURL(link)
             c.platform = source.name
             c.sourceID = source.contentID(link) ?? c.sourceID ?? redirectID
-            c.canonical = input.link
+            if link.host == "v.kuaishou.com", let final, final.host == "v.m.chenzhongtech.com",
+               let key = source.contentID(final), key == c.sourceID {
+                c.canonical = PageAdapter.pageRequest(final).absoluteString
+            } else { c.canonical = input.link }
         }
         if let provided = input.providedSource {
             c.platform = provided.rawValue

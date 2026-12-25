@@ -19,8 +19,21 @@ public struct RenderedPage {
         return manualSites.contains(site.id)
     }
 
+    // A provider-confirmed work ID can survive an expired short link. Only
+    // reopen its exact public work path, never an arbitrary imported canonical.
+    static func entryURL(_ clip:Clip) -> URL? {
+        guard let raw = clip.original, let original = URL(string:raw) else { return nil }
+        if clip.platform == "快手", original.host == "v.kuaishou.com", original.web, original.port == nil,
+           let key = clip.sourceID, let canonical = clip.canonical, let url = URL(string:canonical),
+           url.host == "v.m.chenzhongtech.com", PublicWeb.allowed(url), url.port == nil,
+           PageAdapter.forURL(url).contentID(url) == key {
+            return PageAdapter.pageRequest(url)
+        }
+        return original
+    }
+
     static func matches(_ url:URL, clip:Clip) -> Bool {
-        guard let raw = clip.original, let entry = URL(string:raw),
+        guard let entry = entryURL(clip),
               entry.web, entry.port == nil, url.web, url.scheme == "https", url.port == nil,
               let host = entry.host?.lowercased(), host == url.host?.lowercased(),
               let site = PlatformRegistry.match(entry), site.name == clip.platform, manualSites.contains(site.id),
@@ -36,7 +49,11 @@ public struct RenderedPage {
                     .map { $0.1.lowercased() }
             }
             guard let subreddit = thread(entry), thread(url) == subreddit else { return false }
-        } else if entry.path != url.path { return false }
+        } else if entry.path != url.path {
+            // Trail, Explore and widget permalinks can designate the same
+            // itinerary. The host and complete route key were checked above.
+            guard site.id == "alltrails", !id.hasPrefix("blog/") else { return false }
+        }
         if ["tieba","nga","chiphell"].contains(site.id) {
             let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
             if query.contains(where:{ ["page","pn"].contains($0.name) && $0.value != "1" }) { return false }
@@ -47,7 +64,7 @@ public struct RenderedPage {
 
     public static func canOpen(_ clip: Clip) -> Bool {
         if manual(clip) {
-            guard let url = clip.original.flatMap(URL.init(string:)) else { return false }
+            guard let url = entryURL(clip) else { return false }
             return matches(PageAdapter.pageRequest(url),clip:clip)
         }
         guard let raw = clip.original, let url = URL(string:raw), let host = url.host?.lowercased(),
@@ -124,7 +141,7 @@ import WebKit
     private(set) var diagnostics = PostCapture()
 
     public init(clip: Clip, scriptURL: URL) async throws {
-        guard RenderedPage.canOpen(clip), let raw = clip.original, let source = URL(string:raw) else {
+        guard RenderedPage.canOpen(clip), let source = RenderedPage.entryURL(clip) else {
             throw Problem("请从 Safari 分享可访问的页面。")
         }
         let config = WKWebViewConfiguration()

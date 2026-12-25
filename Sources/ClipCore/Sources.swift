@@ -37,8 +37,8 @@ struct PageAdapter: SourceAdapter {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
         case "Chiphell", "雪球": return "breadth/1.3"
-        case "快手": return "breadth/1.2"
-        case "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
+        case "快手", "AllTrails", "米游社": return "breadth/1.3"
+        case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
     }
@@ -61,6 +61,13 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "kuaishou" where host == "v.m.chenzhongtech.com":
+            return definition.acceptsNetwork(url) ? url.lastPathComponent : nil
+        case "miyoushe" where host == "m.miyoushe.com":
+            if let app = url.path.wholeMatch(of:#//([a-z]{1,12})/?/#),
+               let post = url.fragment?.wholeMatch(of:#//article/([0-9]{1,24})(?:\?[^#]*)?/#) {
+                return "\(app.1)/article/\(post.1)"
+            }
         case "kuaishou" where host == "ir.kuaishou.com":
             guard let path = url.path.wholeMatch(of:#//(?:(?:zh-hans|zh-hant)/)?news-releases/news-release-details(?:-[0-9]+|/[a-zA-Z0-9-]{1,220})/?/#) else { return nil }
             return "news/" + path.0.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
@@ -153,6 +160,9 @@ struct PageAdapter: SourceAdapter {
            definition == nil || (url.flatMap(contentID) == contentID(parsed) && (contentID(parsed) != nil || url?.path == parsed.path)),
            url?.query == nil || url?.query == parsed.query { c.canonical = canonical }
         c.sourceID = url.flatMap(contentID) ?? original.flatMap { URL(string:$0) }.flatMap(contentID)
+        if definition?.id == "kuaishou", let url, url.host == "v.m.chenzhongtech.com", c.sourceID != nil {
+            c.canonical = Self.pageRequest(url).absoluteString
+        }
         if name == "抖音", let url, original != url.absoluteString, url.host == "www.iesdouyin.com",
            url.path.hasPrefix("/share/"), c.sourceID != nil {
             // The redirect adds per-request tracking. The public share path works by itself.

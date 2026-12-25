@@ -75,6 +75,13 @@ extension PageAdapter {
         let site = forURL(link)
         var parts = URLComponents(url:link,resolvingAgainstBaseURL:false)
         if link.scheme == "http", site.name != "网页" { parts?.scheme = "https" }
+        // Use only the public work path for display and storage. Never
+        // persist transient identifiers from a short link's Location.
+        if site.definition?.id == "kuaishou", link.host == "v.m.chenzhongtech.com",
+           site.contentID(link) != nil {
+            parts?.query = nil
+            parts?.fragment = nil
+        }
         // Public, query-free desktop permalinks also have an iOS share representation.
         if site.name == "抖音", ["www.douyin.com","douyin.com"].contains(link.host),
            link.port == nil, link.query == nil, link.path.wholeMatch(of:#//(video|note)/[0-9]+/?/#) != nil {

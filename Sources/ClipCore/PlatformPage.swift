@@ -248,6 +248,9 @@ extension PageAdapter {
         case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
         case "nga" where heading.hasPrefix("访客") || heading.hasPrefix("访问受限"): return true
         case "zhidao" where heading == "百度知道 - 信息提示": return true
+        case "kuaishou":
+            if let failure = try doc.select(".error-content").first()?.text(),
+               ["作品未找到","作品已删除","作品不可见"].contains(failure) { return true }
         case "imdb","dribbble":
             if try !doc.select("#challenge-container, #aws-waf-captcha-container").isEmpty() { return true }
         default: break
