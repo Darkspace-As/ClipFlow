@@ -26,6 +26,16 @@ extension PageAdapter {
                 }
             } else { declared = url }
         }
+        // Older attraction pages list regional alternates instead of a canonical URL.
+        // Accept one explicit English permalink corroborated by the listing ID.
+        if declarations.isEmpty(), let page = try tripListing(doc) { return page }
+        // Some saved album pages declare the generic site index. Use only
+        // the album identifier corroborated by the visible header.
+        if declared == nil, declarations.size() == 1,
+           declarations.first()?.field("href") == "https://y.qq.com/n/ryqq/index.html",
+           let mid = try qqAlbumIdentity(doc) {
+            return URL(string:"https://y.qq.com/n/ryqq/albumDetail/" + mid)
+        }
         // A saved desktop post can omit both canonical and Open Graph URLs.
         // Only accept the absolute timestamp permalink of a single Weibo post.
         if declarations.isEmpty(), try doc.title().hasSuffix("的微博 - 微博"),

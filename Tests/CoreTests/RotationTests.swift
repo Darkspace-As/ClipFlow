@@ -90,6 +90,78 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(ambiguous.markdown.isEmpty)
     }
 
+    func testSavedAlbumUsesOnlyMatchingIdentityAndIntro() async throws {
+        let album = """
+        <head><link rel=canonical href="https://y.qq.com/n/ryqq/index.html"></head>
+        <div class=mod_data><h1 class=data__name_txt>Sample</h1>
+        <li class=data_info__item_song>发行时间： 2021-05-07</li></div>
+        <div class=mod_about><h3 class=about__tit>简介</h3>
+        <div class=about__cont>Public album notes</div></div>
+        <div class=mod_songlist>Track listing</div>
+        <script>window.__INITIAL_DATA__ ={"detail":{"title":"Sample","picurl":"test","id":20,"albumMid":"001234567890ab","singer":[]}}</script>
+        """
+        let path = "y.qq.com/n/ryqq/albumDetail/001234567890ab"
+        XCTAssertEqual(try PageAdapter.importedPostURL(album)?.absoluteString,"https://" + path)
+        let parsed = try await parse(path,album)
+        XCTAssertEqual(parsed.markdown,"Public album notes")
+        XCTAssertEqual(parsed.publishedText,"2021-05-07")
+        XCTAssertEqual(parsed.bodyResult,.partial)
+        let mismatch = try await parse(path + "c",album)
+        XCTAssertTrue(mismatch.markdown.isEmpty)
+        XCTAssertNil(try PageAdapter.importedPostURL(album.replacingOccurrences(of:">Sample<",with:">Other<")))
+    }
+
+    func testSharedPageRejectsOtherPostsAndMarketIndex() async throws {
+        for (page,wrong) in [
+            ("xueqiu.com/123/456","/hq"),
+            ("www.chiphell.com/thread-76-1-1.html","/thread-77-1-1.html"),
+            ("www.kuaishou.com/short-video/aa","/short-video/bb"),
+            ("www.alltrails.com/trail/us/mountain","/trail/us/river"),
+            ("www.behance.net/gallery/10/first","/gallery/20/next")
+        ] {
+            let item = try await parse(page,"<meta property='og:url' content='\(wrong)'><meta property='og:description' content='Other content'>")
+            XCTAssertEqual(item.bodyResult,.failed)
+            XCTAssertTrue(item.markdown.isEmpty)
+        }
+    }
+
+    func testAttractionAddressExcludesListingsAndReviews() async throws {
+        let url = "www.tripadvisor.com/Attraction_Review-g23-d111-Reviews-Garden.html"
+        let html = """
+        <link rel=alternate hreflang=en href="http://\(url)">
+        <h1 id=HEADING property=name>Garden</h1><span class=savesHover data-locationid=111></span>
+        <div class=above_fold_listing_details><div class="detail_section info">
+        <address><span property=address><span property=streetAddress>Main Street</span>
+        <span property=addressLocality>Town</span></span></address></div></div>
+        <span itemprop=address>Nearby shop</span><article>Other review</article>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.absoluteString,"http://" + url)
+        let parsed = try await parse(url,html)
+        XCTAssertEqual(parsed.title,"Garden")
+        XCTAssertEqual(parsed.markdown,"Main Street Town")
+        XCTAssertEqual(parsed.bodyResult,.partial)
+        XCTAssertNil(try PageAdapter.importedPostURL(html.replacingOccurrences(of:"locationid=111",with:"locationid=112")))
+        let other = try await parse(url.replacingOccurrences(of:"d111",with:"d112"),html)
+        XCTAssertTrue(other.markdown.isEmpty)
+    }
+
+    func testPenCardBindsPreviewAndRejectsPlaceholder() async throws {
+        let html = """
+        <meta property="og:url" content="https://codepen.io/artist/details/abc">
+        <meta property="og:title" content="Landscape"><meta property="og:description" content="Scene notes">
+        <meta property="og:image" content="https://shots.codepen.io/artist/pen/abc-800.jpg">
+        <iframe>Demo</iframe><div class=pen-details>Editor settings</div><div class=pen-details>Privacy</div>
+        """
+        let parsed = try await parse("codepen.io/artist/pen/abc",html)
+        XCTAssertEqual(parsed.markdown,"Scene notes")
+        XCTAssertEqual(parsed.handle,"artist")
+        XCTAssertEqual(parsed.assets.map(\.role),[.thumbnail])
+        let other = try await parse("codepen.io/artist/pen/def",html)
+        XCTAssertTrue(other.markdown.isEmpty && other.assets.isEmpty)
+        let placeholder = try await parse("codepen.io/artist/pen/abc",html.replacingOccurrences(of:"Scene notes",with:"..."))
+        XCTAssertTrue(placeholder.markdown.isEmpty)
+    }
+
     func testTiebaFloorScope() async throws {
         func floor(_ n:Int) -> String {
             """

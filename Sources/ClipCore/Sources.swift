@@ -173,6 +173,42 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen"].contains(site),
+               let url, let key = contentID(url) {
+                // Do not attribute a landing page or another work's metadata to
+                // the original URL when a user supplies a saved HTML file.
+                for node in try doc.select("head meta[property='og:url'], head link[rel=canonical]") {
+                    guard let raw = node.field("content") ?? node.field("href"),
+                          let declared = URL(string:raw,relativeTo:url)?.absoluteURL, declared.web,
+                          contentID(declared) == key else {
+                        c.title = url.host ?? name
+                        c.bodyResult = .failed
+                        c.warnings = ["页面声明的作品与原址不一致，请核对链接或重新分享目标页。"]
+                        return c
+                    }
+                }
+            }
+            if definition?.id == "tripadvisor", let page = try Self.tripListing(doc), contentID(page) != c.sourceID {
+                c.bodyResult = .failed
+                c.warnings = ["景点编号与原址不符，请核对链接。"]
+                return c
+            }
+            if definition?.id == "codepen", let declared = meta("og:url") {
+                guard let page = URL(string:declared), page.web, page.host == "codepen.io", let key = contentID(page), key == c.sourceID,
+                      let path = page.path.wholeMatch(of:#//([A-Za-z0-9_-]+)/(?:pen|full|details)/[a-zA-Z0-9-]+/?/#) else {
+                    c.bodyResult = .failed
+                    c.warnings = ["无法确认 CodePen 作品编号，请分享该作品的详情页。"]
+                    return c
+                }
+                c.handle = String(path.1)
+                c.profile = "https://codepen.io/" + String(path.1)
+            }
+            if definition?.id == "qqmusic", let album = try Self.qqAlbumIdentity(doc),
+               c.sourceID != "albumDetail/" + album {
+                c.bodyResult = .failed
+                c.warnings = ["页面中的专辑与来源链接不一致，请核对专辑地址。"]
+                return c
+            }
             if definition?.id == "weibo", url?.path == "/ttarticle/p/show" {
                 // Keep the article separate from the normal post, its sidebar and follower prompts.
                 guard !restricted, let url, let key = contentID(url),
@@ -253,8 +289,8 @@ struct PageAdapter: SourceAdapter {
         c.author = meta("author") ?? get("[rel=author], [itemprop=author], .author-name, .author .name")
         if let headline = schema.data.str("headline").blankNil, !broad || meta("og:title") == nil { c.title = headline }
         c.author = c.author ?? schema.author.str("name").blankNil ?? schema.data.str("author").blankNil
-        c.handle = get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
-        c.profile = md.resolve(get("a[rel=author], .author a","href"))
+        c.handle = c.handle ?? get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
+        c.profile = c.profile ?? md.resolve(get("a[rel=author], .author a","href"))
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
         if broad {
@@ -295,6 +331,11 @@ struct PageAdapter: SourceAdapter {
                 c.profile = nil
                 c.handle = nil
             case "qqmusic":
+                if c.sourceID?.hasPrefix("albumDetail/") == true {
+                    let dates = try doc.select(".mod_data li.data_info__item_song").array()
+                        .compactMap { try $0.text().wholeMatch(of:#/发行时间[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/#).map { String($0.1) } }
+                    if dates.count == 1 { c.publishedText = dates[0] }
+                }
                 if let artist = schema.data["byArtist"] as? JSON {
                     c.author = artist.str("name").blankNil ?? c.author
                 }
@@ -605,6 +646,10 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
+        if definition?.id == "qqmusic", c.bodyResult == .saved {
+            c.bodyResult = .partial
+            c.warnings.append("仅保存公开资料简介，不获取音频、歌词或曲目列表。")
+        }
         if definition?.id == "lofter", url?.path == "/selection", c.bodyResult == .saved {
             c.bodyResult = .partial
             c.warnings.append("已收录公开专题的可见内容，未逐篇获取其中的作品。")
@@ -671,6 +716,10 @@ struct PageAdapter: SourceAdapter {
         if definition?.id == "mgtv", poster?.hasPrefix("https://static.hitv.com/pc/icons/") == true { poster = nil }
         if definition?.id == "imgur", fragment != nil { poster = nil }
         if definition?.id == "google-maps" { poster = nil }
+        if definition?.id == "codepen", let shot = poster, URL(string:shot)?.host == "shots.codepen.io" {
+            _ = md.add(shot,.thumbnail,nil)
+            poster = nil
+        }
         if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }
         if broad, c.sourceKind == "视频", !c.markdown.isEmpty || poster != nil || (c.sourceID != nil && c.title != url?.host && c.title != name) {
             _ = md.add(c.canonical,.video,nil)

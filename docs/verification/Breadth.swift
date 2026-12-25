@@ -142,6 +142,7 @@ private final class Probe: WebClient {
         if let uploaded = c.uploadedText { try require(md.contains(uploaded)) }
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
+        try require(checked.handle == c.handle && checked.profile == c.profile)
         let heading = c.excerptOnly == true
             ? c.title.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
             : c.title

@@ -52,7 +52,7 @@ extension PageAdapter {
         if definition?.id == "codepen" {
             // A saved editor page may contain rendered demos with their own
             // <article> or <main>. Read only the pen's explanatory metadata.
-            try doc.select("pre,code,.editor,.preview").remove()
+            try doc.select("pre,code,.editor,.preview,.pen-details-form,.pen-details label,.pen-details button").remove()
             for selector in [".pen-description",".pen-details"] {
                 let descriptions = try doc.select(selector)
                 if !descriptions.isEmpty() { return descriptions.size() == 1 ? descriptions.first() : nil }
@@ -61,7 +61,15 @@ extension PageAdapter {
         }
         if definition?.id == "qqmusic" {
             try doc.select(".lyric,.lyric__cont,#lrc_content,.songlist,.mod_songlist").remove()
-            return try doc.select(body).first()
+            if let url, contentID(url)?.hasPrefix("albumDetail/") == true {
+                let about = try doc.select(".mod_about")
+                if about.size() == 1, let box = about.first(), try box.select(".about__tit").first()?.text() == "简介",
+                   try box.select(".about__cont").size() == 1 {
+                    return try box.select(".about__cont").first()
+                }
+            }
+            let descriptions = try doc.select(body)
+            return descriptions.size() == 1 ? descriptions.first() : nil
         }
         if definition?.id == "reddit", let url, let id = contentID(url),
            let entry = try doc.select(".Post[id^=t3_]").first(where:{ $0.id() == "t3_" + id }) {
@@ -85,6 +93,22 @@ extension PageAdapter {
             if try first.hasText() || !first.select("img").isEmpty() { return first }
         }
         return nil
+    }
+
+    /// Read the public album identity only. The page may include other
+    /// releases, player state and a track list, none of which supply prose.
+    static func qqAlbumIdentity(_ doc:Document) throws -> String? {
+        let headings = try doc.select(".mod_data h1.data__name_txt")
+        guard headings.size() == 1, let title = try headings.first()?.text().blankNil,
+              try doc.select(".mod_about .about__cont").size() == 1 else { return nil }
+        let marker = "window.__INITIAL_DATA__"
+        let blocks = try doc.select("script:not([src])").array().map { try $0.html() }.filter { $0.contains(marker) }
+        guard blocks.count == 1 else { return nil }
+        let parts = blocks[0].components(separatedBy:marker)
+        guard parts.count == 2,
+              let hit = parts[1].prefix(2048).firstMatch(of:#/^\s*=\s*\{"detail":\{"title":"([^"\\]{1,240})","picurl":"[^"]{1,1024}","id":[0-9]+,"albumMid":"([A-Za-z0-9]{14})",/#),
+              String(hit.1) == title else { return nil }
+        return String(hit.2)
     }
 
     struct WeiboArticle {
@@ -113,8 +137,8 @@ extension PageAdapter {
                   items.filter({ $0.name == "refer_flag" }).map(\.value) == ["2309400003_" + id] else { return nil }
         }
         let style = (body.field("style") ?? "").lowercased().filter { !$0.isWhitespace }
-        let configs = try doc.select("head script:not([src])").array().map { try $0.html() }
-            .filter { $0.contains("$CONFIG[") }
+        let configs = try doc.select("script:not([src])").array().map { try $0.html() }
+            .filter { $0.contains("$CONFIG['isMask']") || $0.contains("$CONFIG['isPay']") }
         if !configs.isEmpty || !style.isEmpty || !refs.isEmpty() {
             guard configs.count == 1, refs.size() == 1,
                   ["","visibility:hidden","visibility:hidden;"].contains(style) else { return nil }
@@ -265,8 +289,35 @@ extension PageAdapter {
 }
 
 extension PageAdapter {
+    static func tripListing(_ doc:Document) throws -> URL? {
+        let links = try doc.select("head link[rel=alternate][hreflang=en]")
+        guard links.size() == 1, let raw = links.first()?.field("href"),
+              let link = URL(string:raw), link.web, link.host == "www.tripadvisor.com",
+              link.query == nil, link.fragment == nil, link.port == nil,
+              let key = forURL(link).contentID(link),
+              try doc.select("h1#HEADING[property=name]").size() == 1 else { return nil }
+        let markers = try doc.select(".savesHover[data-locationid]")
+        guard markers.size() == 1, let location = markers.first()?.field("data-locationid"),
+              location.wholeMatch(of:#/[0-9]+/#) != nil, key.hasSuffix("-d" + location) else { return nil }
+        return link
+    }
+
     /// Only visible place details, not the viewport, suggestions or nearby businesses.
     func placeDetails(_ doc: Document, url: URL?, clip: inout Clip) throws {
+        if definition?.id == "tripadvisor", let url,
+           let page = try Self.tripListing(doc), contentID(page) == contentID(url) {
+            let addresses = try doc.select(".above_fold_listing_details .detail_section.info address [property=address]")
+            guard addresses.size() == 1, let address = addresses.first(),
+                  let title = try doc.select("#HEADING").first()?.text().blankNil,
+                  try address.select("[property=streetAddress]").size() == 1,
+                  try address.select("[property=addressLocality]").size() == 1,
+                  let line = try address.text().blankNil, line.count <= 400 else { return }
+            clip.title = title
+            clip.markdown = line.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+            clip.bodyResult = .partial
+            clip.warnings.append("仅取得景点页面提供的地址，未核对当前营业情况或用户评价。")
+            return
+        }
         guard definition?.id == "google-maps", let url,
               Self.mapLabel(url) != nil else { return }
         let panels = try doc.select("[role=main][aria-label]")
@@ -371,6 +422,9 @@ extension PageAdapter {
 
     func cleanSummary(_ text:String?,title:String) -> String {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
+        if definition?.id == "qqmusic", summary.hasPrefix("QQ音乐是腾讯公司") { return "" }
+        if definition?.id == "tripadvisor", summary.contains("See reviews, articles, and photos of") { return "" }
+        if definition?.id == "codepen", ["...", "…", "Untitled"].contains(summary) { return "" }
         if definition?.id == "lofter", ["LOFTER品质生活内容专题","LOFTER专题"].contains(summary) { return "" }
         let boilerplate = ["快手是一款国民级短视频","AcFun是国内首家","芒果TV-大家都在看","即刻App，享受探索","米游社是米哈游",
                            "国内专业音频分享平台","Discover the magic of the internet at Imgur",
