@@ -22,6 +22,8 @@ public struct PublicWeb: WebClient {
     static func allowed(_ url: URL) -> Bool {
         guard url.web, url.scheme == "https", let host = url.host?.lowercased(),
               host.contains("."), !host.hasSuffix(".local"), !host.hasSuffix(".localhost"),
+              url.port == nil || url.port == 443, !host.contains(".."), !host.contains("%"),
+              ![".internal",".lan",".home",".home.arpa",".localdomain",".onion"].contains(where:host.hasSuffix),
               host.last?.isLetter == true else { return false }
         return true
     }
@@ -30,13 +32,15 @@ public struct PublicWeb: WebClient {
     actor Route {
         let site: PageAdapter?
         private(set) var id: String?
+        private var hops = 0
         init(start: URL, image: Bool) {
             let origin = PageAdapter.forURL(start)
-            site = !image && origin.domestic ? origin : nil
+            site = !image && origin.definition != nil ? origin : nil
             id = site?.contentID(start)
         }
         func accepts(_ url: URL) -> Bool {
-            guard PublicWeb.allowed(url) else { return false }
+            hops += 1
+            guard hops <= 8, PublicWeb.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { return false }
             guard let site else { return true }
             guard PageAdapter.forURL(url).name == site.name else { return false }
             if let next = site.contentID(url) {
@@ -55,7 +59,10 @@ public struct PublicWeb: WebClient {
             guard let url = request.url else { completionHandler(nil); return }
             var next = request
             if url.host != response.url?.host { next.setValue(nil,forHTTPHeaderField:"Referer") }
-            Task { completionHandler(await route.accepts(url) ? next : nil) }
+            Task {
+                guard await route.accepts(url), await WebAccess.publicHost(url) else { completionHandler(nil); return }
+                completionHandler(next)
+            }
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
@@ -84,7 +91,9 @@ public struct PublicWeb: WebClient {
     }
     private func fetch(_ source: URL, image: Bool, page: URL?) async throws -> Fetch {
         var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
-        guard let url = request.url, Self.allowed(url) else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
+        guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
+        guard await WebAccess.publicHost(url) else { throw Problem("地址无法解析或不是公共网络地址。") }
+        try Task.checkCancellation()
         request.setValue(image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
         if !image, PageAdapter.forURL(url).domestic {
             request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
@@ -287,13 +296,18 @@ public actor Library {
             if let file = input.files.first, ["html","htm"].contains((file as NSString).pathExtension) {
                 let source = inbox.folder(input.id).at(file)
                 guard try source.bytes <= 5 << 20 else { throw Problem("HTML 文件过大。") }
-                html = try String(contentsOf:source,encoding:.utf8)
+                guard let decoded = WebAccess.decode(try Data(contentsOf:source)) else { throw Problem("无法识别网页编码。") }
+                html = decoded
                 origin = "用户导入 HTML"
+            }
+            if html == nil, let link, !options.sourceOnly, PlatformRegistry.match(link)?.acceptsNetwork(link) == false {
+                options.sourceOnly = true
+                c.warnings.append("此来源仅接收你主动提供的内容。可附上已打开的页面、文字或截图。")
             }
             if html == nil, let link, !options.sourceOnly {
                 let fetch = try await web.get(PageAdapter.pageRequest(link),image:false)
                 let site = PageAdapter.forURL(link)
-                if site.domestic {
+                if site.definition != nil {
                     guard PageAdapter.forURL(fetch.finalURL).name == site.name else { throw Problem("分享链接跳转到其他网站。") }
                     if let id = site.contentID(link), let redirected = site.contentID(fetch.finalURL), id != redirected {
                         throw Problem("分享链接跳转到另一条内容。")
@@ -301,7 +315,8 @@ public actor Library {
                 }
                 redirectID = fetch.redirectedID
                 final = fetch.finalURL
-                html = String(data:fetch.data,encoding:.utf8) ?? String(data:fetch.data,encoding:.isoLatin1)
+                guard let decoded = WebAccess.decode(fetch.data) else { throw Problem("无法识别网页编码。") }
+                html = decoded
                 origin = "公开链接"
             }
             if let html, !options.sourceOnly {
@@ -331,6 +346,17 @@ public actor Library {
             c.platform = source.name
             c.sourceID = source.contentID(link) ?? c.sourceID ?? redirectID
             c.canonical = input.link
+        }
+        if link == nil, c.platform == "本机", let provided = PlatformRegistry.provided(input.text) {
+            c.platform = provided.name
+            c.adapter = provided.name + "/user"
+            c.provenance = "用户指定来源"
+        }
+        if let site = PlatformRegistry.byName[c.platform] {
+            c.platformID = site.id
+            c.sourceKind = c.sourceKind ?? site.category(c.canonical.flatMap { URL(string:$0) } ?? link)
+            if ["rednote","douyin","instagram","facebook","x"].contains(site.id),
+               c.assets.contains(where:{ $0.role == .video }) { c.sourceKind = "视频" }
         }
         if c.coverage.mode == .none && options.mode != .none {
             c.coverage.mode = options.mode

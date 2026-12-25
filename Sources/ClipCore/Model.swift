@@ -129,6 +129,8 @@ public struct Clip: Codable, Identifiable {
     public var original: String?
     public var canonical: String?
     public var platform = "本机"
+    public var platformID: String?
+    public var sourceKind: String?
     public var sourceID: String?
     public var title = ""
     public var author: String?
@@ -205,6 +207,7 @@ public struct Clip: Codable, Identifiable {
         }
     }
     public var category: String {
+        if let kind = sourceKind { return kind }
         if assets.contains(where: { $0.role == .video }) { return "视频" }
         if !pictures.isEmpty && markdown.isEmpty { return "图集" }
         return original == nil ? "资料" : "网页"

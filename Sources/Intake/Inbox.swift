@@ -61,8 +61,14 @@ public struct Inbox {
 
     public static func links(_ text: String) -> [String] {
         var seen = Set<String>()
-        return text.matches(of: #/https?://[^\s<>"“”，。！？、；]+/#).compactMap {
-            let value = String($0.output).trimmingCharacters(in: CharacterSet(charactersIn: ".,!;)]）】"))
+        return text.matches(of: #/(?i:https?)://[^\s<>"“”，。！？、；「」《》【】（）]+/#).compactMap {
+            var value = String($0.output)
+            var balance = value.reduce(0) { $0 + ($1 == "(" ? 1 : $1 == ")" ? -1 : 0) }
+            while let end = value.last {
+                if ".,!;]".contains(end) { value.removeLast() }
+                else if end == ")" && balance < 0 { value.removeLast(); balance += 1 }
+                else { break }
+            }
             guard URL(string: value)?.web == true, seen.insert(value).inserted else { return nil }
             return value
         }

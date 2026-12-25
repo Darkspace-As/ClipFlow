@@ -13,16 +13,29 @@ public protocol SourceAdapter {
 }
 
 struct PageAdapter: SourceAdapter {
-    let name: String
+    let definition: PlatformDefinition?
     var largeRedImages = false
-    let hosts: [String]
-    let idPattern: String
-    let body: String
-    let comment: String
+    var name: String { definition?.name ?? "网页" }
+    var idPattern: String { definition?.pathPattern ?? "" }
+    var body: String { definition?.selectors.blankNil ?? "article, main, [role=main]" }
+    var comment: String {
+        switch name {
+        case "小红书": return ".comment-item, .reply-container [data-reply-id], .sub-comment-item"
+        case "酷安": return ".reply-item, .feed-reply, .hot-reply-item, .feed-hot-reply [data-reply-id], .reply-list [data-reply-id], .sub-reply-item"
+        case "小黑盒": return ".link-comment__comment-item, .comment-children-item, .comment-item, .sub-comment-item, .reply-item"
+        case "抖音": return "[data-e2e=comment-item]"
+        case "YouTube": return "ytd-comment-view-model[data-id]"
+        case "X": return "article[data-comment-id]"
+        case "Instagram": return "li[data-comment-id]"
+        case "Facebook": return "[role=article][data-comment-id]"
+        default: return "[itemprop=comment][id]"
+        }
+    }
+    var broad: Bool { definition != nil && !domestic && !["X","Instagram","YouTube","Facebook"].contains(name) }
     var version: String {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
-        default: return domestic ? "dom/2.3" : "dom/1.2"
+        default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
     }
     var abilities: [String:Support] {
@@ -30,30 +43,34 @@ struct PageAdapter: SourceAdapter {
          "评论":.partial, "回复":.partial, "分页":supportsCommentPages ? .partial : .unavailable, "授权":.permission,
          "导出":.partial, "保留":.partial]
     }
-    static let sites: [Self] = [
-        .init(name:"小红书", hosts:["xiaohongshu.com","xhslink.com"], idPattern:"/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)",
-              body:"#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content", comment:".comment-item, .reply-container [data-reply-id], .sub-comment-item"),
-        .init(name:"酷安",hosts:["coolapk.com","coolapk.cn"],idPattern:"^/feed/([0-9]+)(?:/|$)",
-              body:".feed-article-message, .feed-message, .feed-article-content, .feed-content, .feed-detail",comment:".reply-item, .feed-reply, .hot-reply-item, .feed-hot-reply [data-reply-id], .reply-list [data-reply-id], .sub-reply-item"),
-        .init(name:"小黑盒",hosts:["xiaoheihe.cn","heybox.cn"],idPattern:"/(?:link|bbs|share/detail)/([a-fA-F0-9]+)(?:/|$)",
-              body:".image-text__container .image-text__content, .image-text__content, .post__content .hb-article, .bbs-link-article-content .hb-article, .bbs-link-article-content, .hb-article, .article-content, .post-content, #post-static article, .post-body",comment:".link-comment__comment-item, .comment-children-item, .comment-item, .sub-comment-item, .reply-item"),
-        .init(name:"抖音",hosts:["douyin.com","iesdouyin.com"],idPattern:"^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)",
-              body:"[data-e2e=video-desc], .message-con__content, .video-info .desc",comment:"[data-e2e=comment-item]"),
-        .init(name:"YouTube",hosts:["youtube.com","youtu.be"],idPattern:"/(?:shorts/|embed/)?([\\w-]{11})(?:/|$)",
-              body:"#description-inline-expander, #description",comment:"ytd-comment-view-model[data-id]"),
-        .init(name:"X",hosts:["x.com","twitter.com"],idPattern:"/status/([0-9]+)",
-              body:"article[data-testid=tweet]",comment:"article[data-comment-id]"),
-        .init(name:"Instagram",hosts:["instagram.com"],idPattern:"/(?:p|reel|tv)/([\\w-]+)",
-              body:"article",comment:"li[data-comment-id]"),
-        .init(name:"Facebook",hosts:["facebook.com","fb.watch"],idPattern:"/(?:posts|videos|reel)/([0-9]+)",
-              body:"[data-ad-preview=message]",comment:"[role=article][data-comment-id]")
-    ]
-    static let web = Self(name:"网页",hosts:[],idPattern:"",body:"article, main, [role=main]",comment:"[itemprop=comment][id]")
-    static func forURL(_ url: URL?) -> Self {
-        let host = url?.host?.lowercased() ?? ""
-        return sites.first { $0.hosts.contains { host == $0 || host.hasSuffix("." + $0) } } ?? web
-    }
+    static let web = Self(definition:nil)
+    static func forURL(_ url: URL?) -> Self { Self(definition:PlatformRegistry.match(url)) }
+
     func contentID(_ url: URL) -> String? {
+        guard let definition, PlatformRegistry.match(url)?.id == definition.id else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        let items = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
+        func digits(_ key:String) -> String? {
+            let matches = items.filter { $0.name == key }
+            guard matches.count == 1, let value = matches.first?.value,
+                  value.wholeMatch(of:#/[0-9]{1,30}/#) != nil else { return nil }
+            return value
+        }
+        switch definition.id {
+        case "nga" where url.path == "/read.php": return digits("tid")
+        case "hackernews" where url.path == "/item": return digits("id")
+        case "steam" where url.path.hasPrefix("/sharedfiles/filedetails"): return digits("id")
+        case "fliggy" where host == "wiki.fliggy.com" && url.path == "/detail": return digits("id").map { "wiki/" + $0 }
+        case "netease-music" where ["/song","/album","/playlist","/program"].contains(url.path):
+            return digits("id").map { url.path + "/" + $0 }
+        case "apple-podcasts" where items.contains(where:{ $0.name == "i" }): return digits("i").map { "episode/" + $0 }
+        case "reddit" where host == "redd.it": return url.path.wholeMatch(of:#//[a-zA-Z0-9]+/#).map { String($0.output.dropFirst()) }
+        case "telegram" where !definition.acceptsNetwork(url): return nil
+        case "youtube" where !host.hasSuffix("youtu.be") && url.pathComponents.count == 2 && url.path != "/watch": return nil
+        case "bilibili" where url.path.hasPrefix("/video/") && items.contains(where:{ $0.name == "p" }):
+            return digits("p").map { url.path + "?p=" + $0 }
+        default: break
+        }
         if name == "小黑盒", let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "link_id"})?.value,
            id.wholeMatch(of:#/(?:[0-9]+|[a-fA-F0-9]{12})/#) != nil { return id }
         if name == "YouTube", url.path == "/watch",
@@ -62,7 +79,13 @@ struct PageAdapter: SourceAdapter {
         guard !idPattern.isEmpty, let regex = try? NSRegularExpression(pattern:idPattern),
               let match = regex.firstMatch(in:url.path,range:NSRange(url.path.startIndex...,in:url.path)),
               let range = Range(match.range(at:1),in:url.path) else { return nil }
-        return String(url.path[range])
+        let id = String(url.path[range])
+        guard id.utf8.count <= 512, !id.isEmpty else { return nil }
+        // Paths repeat across independently hosted communities and language editions.
+        if ["mastodon","wordpress","blogger","substack","itch","wikipedia","fandom","douban","amazon","smzdm","lofter"].contains(definition.id) {
+            return host + "/" + id
+        }
+        return id
     }
 
     func parse(html: String, url: URL?, original: String?, mode: CommentMode, limit: Int) async throws -> Clip {
@@ -76,6 +99,8 @@ struct PageAdapter: SourceAdapter {
         func meta(_ key:String) -> String? { get("meta[property='\(key)'],meta[name='\(key)']","content") }
         var c = Clip()
         c.platform = name
+        c.platformID = definition?.id
+        c.sourceKind = definition?.category(url)
         c.adapter = name + "/" + version
         c.original = original
         c.canonical = url?.absoluteString
@@ -103,14 +128,49 @@ struct PageAdapter: SourceAdapter {
             douyin = DouyinShare(doc,url:source,id:id,includeComments:structured)
         }
         let schema = try StructuredPost(doc)
-        c.title = meta("og:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
+        var fragment:Element?
+        var artwork:String?
+        c.title = meta("og:title") ?? meta("twitter:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
+        if broad {
+            if try blockedPage(doc,title:get("title") ?? c.title,url:url) {
+                var failure = c
+                failure.title = url?.host ?? name
+                failure.bodyResult = .failed
+                failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
+                return failure
+            }
+            let heading = get("title") ?? get("h1")
+            if meta("og:title") == nil {
+                c.title = meta("twitter:title") ?? schema.data.str("name").blankNil ?? heading ?? c.title
+            }
+            switch definition?.id {
+            case "pixiv": c.title = meta("twitter:title") ?? c.title
+            case "tumblr": c.title = heading ?? c.title
+            case "amazon":
+                c.title = get("#productTitle") ?? heading ?? c.title
+                artwork = get("#landingImage, #imgBlkFront","src")
+            case "meituan": c.title = get(".shop-name") ?? c.title
+            case "dianping": c.title = get(".shop-info .shop-name") ?? c.title
+            default: break
+            }
+            if name == "微信公众号", let heading = get("#activity-name") { c.title = heading }
+        }
         c.author = meta("author") ?? get("[rel=author], [itemprop=author], .author-name, .author .name")
-        if let headline = schema.data.str("headline").blankNil { c.title = headline }
+        if let headline = schema.data.str("headline").blankNil, !broad || meta("og:title") == nil { c.title = headline }
         c.author = c.author ?? schema.author.str("name").blankNil ?? schema.data.str("author").blankNil
         c.handle = get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
         c.profile = md.resolve(get("a[rel=author], .author a","href"))
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
+        if broad {
+            let byline = try byline(doc)
+            c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
+            c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
+        }
+        if let supplement = try supplement(doc,schema:schema,clip:&c) {
+            fragment = supplement.body
+            artwork = supplement.cover ?? artwork
+        }
         if name == "YouTube" {
             c.author = c.author ?? get("[itemprop=author] [itemprop=name]","content")
             c.profile = c.profile ?? md.resolve(get("[itemprop=author] [itemprop=url]","href"))
@@ -160,7 +220,7 @@ struct PageAdapter: SourceAdapter {
             return failure
         }
         let inaccessible = name == "小黑盒" && (try? doc.select(".post-unavailable, .tcaptcha-transform, .login-required").first()) != nil
-        if blocked || gate || inaccessible || (pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil) {
+        if blocked || gate || inaccessible || (fragment == nil && pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil && meta("twitter:description") == nil && meta("description") == nil) {
             return unavailable()
         }
         if name == "小黑盒" {
@@ -234,6 +294,8 @@ struct PageAdapter: SourceAdapter {
             root = try postBody(scope)
         } else if name == "网页" {
             root = articles.first() ?? root ?? doc.body()
+        } else if broad {
+            root = try fragment ?? platformRoot(doc,url:url)
         } else if candidates.size() > 1 {
             root = nil
             if name == "X", let id = c.sourceID {
@@ -324,11 +386,22 @@ struct PageAdapter: SourceAdapter {
             if !c.markdown.isEmpty { c.bodyResult = .saved }
         }
         if c.markdown.isEmpty, let body = schema.text {
-            c.markdown = body
+            c.markdown = body.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
         }
         if c.markdown.isEmpty {
-            c.markdown = caption ?? meta("og:description") ?? (domestic ? nil : meta("description")) ?? ""
+            let card = meta("og:description") ?? meta("twitter:description") ?? schema.data.str("description").blankNil
+            let summary = caption ?? card ?? (domestic ? nil : meta("description"))
+            if broad {
+                var preferred = summary
+                switch definition?.id {
+                case "pixiv": preferred = meta("twitter:description") ?? summary
+                case "iqiyi","soundcloud": preferred = meta("description") ?? summary
+                case "xiaoyuzhou","dailymotion": preferred = schema.data.str("description").blankNil ?? summary
+                default: break
+                }
+                c.markdown = cleanSummary(preferred,title:c.title).replacingOccurrences(of:"<",with:"&lt;")
+            } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述，未确认正文。")
         }
@@ -372,7 +445,14 @@ struct PageAdapter: SourceAdapter {
         }
         let thumbnail = schema.data.str("thumbnailUrl").blankNil ?? (schema.data["thumbnailUrl"] as? [String])?.first
         _ = md.add(thumbnail,.thumbnail,nil)
-        if meta("og:image") != thumbnail { _ = md.add(meta("og:image"), name == "YouTube" ? .thumbnail : .cover, nil) }
+        if name == "即刻" {
+            for image in try doc.select(".image-item .image-wrap img") { _ = md.add(image.pictureSource,.image,nil) }
+        }
+        let poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
+        if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }
+        if broad, c.sourceKind == "视频", !c.markdown.isEmpty || poster != nil || (c.sourceID != nil && c.title != url?.host && c.title != name) {
+            _ = md.add(c.canonical,.video,nil)
+        }
         _ = md.add(get("link[rel~=icon]","href"), .icon, nil)
         if douyin == nil {
             let avatar = get(".link-section-user .hb-avatar__image, .author img, img.avatar, .author-wrapper img, .feed-user img, .common-userinfo-group .avatar-item img, .post-author img, .author-avatar img, .bbs-link-section-author-avatar img","src",scope)
@@ -381,6 +461,12 @@ struct PageAdapter: SourceAdapter {
         _ = md.add(meta("og:video") ?? meta("og:video:secure_url") ?? meta("og:video:url"), .video, nil)
         if domestic && c.markdown.isEmpty && !md.assets.contains(where:{ $0.role == .image || $0.role == .cover }) {
             return unavailable()
+        }
+        if broad, c.markdown.isEmpty {
+            if looksLikeHome(c.title) { return unavailable() }
+            if !md.assets.contains(where:{ [.image,.video,.cover,.thumbnail].contains($0.role) }) {
+                c.bodyResult = .failed
+            }
         }
         c.assets = md.assets
         return c

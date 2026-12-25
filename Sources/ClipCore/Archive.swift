@@ -112,6 +112,8 @@ public enum BundleIO {
                         "snapshot: " + scalar(c.id),"platform: " + scalar(c.platform),
                         "tags: " + scalar(c.tagNames),"folder: " + scalar(c.personal.collection),
                         "collected: " + scalar(iso.string(from:c.firstSaved))]
+        if let id = c.platformID { head.append("platform_id: " + (try scalar(id))) }
+        if let kind = c.sourceKind { head.append("content_type: " + (try scalar(kind))) }
         if let author = c.displayAuthor { head.append("author: " + (try scalar(author))) }
         if let source = c.original { head.append("source: " + (try scalar(source))) }
         if let published = c.published { head.append("published: " + (try scalar(iso.string(from:published)))) }

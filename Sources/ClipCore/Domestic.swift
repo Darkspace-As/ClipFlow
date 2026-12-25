@@ -210,8 +210,10 @@ extension PageAdapter {
 
     /// A share caption may supply an editable title. It is never a retrieved body.
     func applyShareText(_ text: String, to c: inout Clip) {
-        guard domestic, c.markdown.isEmpty, let original = c.original, Inbox.links(text) == [original],
+        guard definition != nil, c.markdown.isEmpty, let original = c.original, Inbox.links(text) == [original],
               let prefix = text.components(separatedBy:original).first?.blankNil, prefix.count <= 1500 else { return }
+        guard prefix.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains) else { return }
+        if !domestic, let url = URL(string:original), c.title != url.host && c.title != name { return }
         var title: String? = prefix, byline: String?
         if name == "小红书", let match = prefix.firstMatch(of:#/【(.+?) - ([^|】]+) \| 小红书[^】]*】/#) {
             title = String(match.1).blankNil

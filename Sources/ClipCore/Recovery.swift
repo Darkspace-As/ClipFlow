@@ -53,7 +53,7 @@ extension Library {
                 try page.validate(for:result)
             } else {
                 let response = try await web.get(PageAdapter.pageRequest(address),image:false)
-                guard let html = String(data:response.data,encoding:.utf8) else { throw BundleIO.invalid }
+                guard let html = WebAccess.decode(response.data) else { throw BundleIO.invalid }
                 page = RenderedPage(url:response.finalURL,html:html,selection:nil)
             }
             let adapter = PageAdapter.forURL(page.url)

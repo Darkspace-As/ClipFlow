@@ -5,19 +5,32 @@ import SwiftSoup
 struct StructuredPost {
     var data:JSON = [:]
     init(_ document:Document) throws {
-        let types = Set(["Article","NewsArticle","BlogPosting","SocialMediaPosting","DiscussionForumPosting","VideoObject","TechArticle"])
+        let types = Set(["Article","NewsArticle","BlogPosting","SocialMediaPosting","DiscussionForumPosting","VideoObject","TechArticle",
+                         "ReportageNewsArticle","Question","Answer","Review","Book","Movie","TVSeries",
+                         "CreativeWork","Product","MusicAlbum","MusicRecording","MusicPlaylist","PodcastSeries",
+                         "PodcastEpisode","AudioObject","VisualArtwork","VideoGame","ImageObject","SoftwareApplication",
+                         "Restaurant","Hotel","Place","TouristAttraction","SportsEvent"])
         for node in try document.select("script[type='application/ld+json']") {
             let raw = try node.html()
             guard raw.utf8.count < 1 << 20, let object = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) else { continue }
             let rows = object as? [JSON] ?? (object as? JSON).map { [$0] } ?? []
             for row in rows {
                 let graph = [row] + (row["@graph"] as? [JSON] ?? [])
-                if let post = graph.first(where:{ types.contains($0.str("@type")) }) { data = post; return }
+                for candidate in graph {
+                    let post = candidate["mainEntity"] as? JSON ?? candidate
+                    let names = post["@type"] as? [String] ?? [post.str("@type")]
+                    if let type = names.first(where:types.contains) {
+                        // A graph commonly puts the publisher's logo before its article.
+                        if type == "ImageObject" && graph.count > 1 { continue }
+                        data = post
+                        return
+                    }
+                }
             }
         }
     }
     var author:JSON { data["author"] as? JSON ?? (data["author"] as? [JSON])?.first ?? [:] }
-    var text:String? { data.str("articleBody").blankNil ?? data.str("text").blankNil }
+    var text:String? { data.str("articleBody").blankNil ?? data.str("reviewBody").blankNil ?? data.str("text").blankNil }
     var images:[String] {
         (data["image"] as? [String]) ?? (data["image"] as? [JSON])?.map { $0.str("url") }
         ?? [(data["image"] as? JSON)?.str("url") ?? data.str("image")].filter { !$0.isEmpty }
