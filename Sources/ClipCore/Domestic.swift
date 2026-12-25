@@ -37,6 +37,12 @@ extension PageAdapter {
                 }
             }
         }
+        if declarations.isEmpty(), try doc.title() == "快手", try !doc.select(KuaishouWork.selector).isEmpty() {
+            guard let work = try KuaishouWork(doc) else {
+                throw Problem("快手分享页缺少匹配的作品编号或可见说明，请核对文件。")
+            }
+            return URL(string:"https://www.kuaishou.com/short-video/" + work.id)
+        }
         // Older attraction pages list regional alternates instead of a canonical URL.
         // Accept one explicit English permalink corroborated by the listing ID.
         if declarations.isEmpty(), let page = try tripListing(doc) { return page }

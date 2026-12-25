@@ -39,7 +39,8 @@ struct PageAdapter: SourceAdapter {
         case "网易新闻", "观察者网", "腾讯视频", "QQ音乐": return "breadth/1.1"
         case "腾讯新闻": return "breadth/1.2"
         case "Chiphell", "雪球": return "breadth/1.3"
-        case "快手", "AllTrails": return "breadth/1.5"
+        case "快手": return "breadth/1.6"
+        case "AllTrails": return "breadth/1.5"
         case "米游社": return "breadth/1.3"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
@@ -240,6 +241,29 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if definition?.id == "kuaishou", try !doc.select(KuaishouWork.selector).isEmpty() {
+                guard !restricted, let work = try KuaishouWork(doc), work.id == c.sourceID else {
+                    c.title = url?.host ?? name
+                    c.bodyResult = .failed
+                    c.warnings = ["作品编号与可见说明无法核对，请重新分享单条作品。"]
+                    return c
+                }
+                c.title = String(work.caption.prefix(100))
+                c.author = work.author
+                c.published = work.date
+                c.publishedText = work.date.map { ISO8601DateFormatter().string(from:$0) }
+                c.markdown = work.caption.replacingOccurrences(of:"<",with:"&lt;")
+                    .replacingOccurrences(of:"[",with:"&#91;")
+                c.bodyResult = .partial
+                _ = md.add(work.cover,.cover,nil)
+                _ = md.add(c.canonical,.video,nil)
+                c.assets = md.assets
+                c.coverage.mode = mode
+                c.coverage.limit = limit
+                if mode != .none { c.coverage.stop = "分享页未提供可核实的评论" }
+                c.warnings = ["仅保存作品说明与来源，未下载视频。标题取自说明，时间取自作品时间戳。"]
+                return c
             }
             if definition?.id == "tencent-video", let url, url.host == "m.v.qq.com", url.path == "/x/m/play" {
                 guard !restricted, try mobileTencent(doc,url:url,clip:&c), let id = c.sourceID else {

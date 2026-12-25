@@ -500,6 +500,37 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testKuaishouMobileWorkIsBoundToOneVisibleCaption() async throws {
+        let page = """
+        <title>快手</title><div class=work-info-bar><div class=work-info>
+        <div class=author><span class=txt>Camera Club</span></div>
+        <div class=desc><span>Night sky</span><span>#camera</span></div></div></div>
+        <script>window.INIT_STATE = {"one":{"result":1,"photo":{
+        "photoType":"VIDEO","photoStatus":0,"caption":"Night sky #camera","userName":"Camera Club",
+        "share_info":"userId=private&photoId=3xqwerty1234567","timestamp":1700000000000,
+        "coverUrls":[{"url":"https://p2.a.yximgs.com/1.jpg?clientCacheKey=3xqwerty1234567.jpg&token=omit"}],
+        "mainMvUrls":[{"url":"https://example.org/never.mp4"}]}}};</script>
+        """
+        let link = "www.kuaishou.com/short-video/3xqwerty1234567"
+        XCTAssertEqual(try PageAdapter.importedPostURL(page)?.absoluteString,"https://" + link)
+        let parsed = try await parse(link,page)
+        XCTAssertEqual(parsed.markdown,"Night sky #camera")
+        XCTAssertEqual(parsed.author,"Camera Club")
+        XCTAssertEqual(parsed.published?.timeIntervalSince1970,1700000000)
+        XCTAssertEqual(parsed.assets.map(\.role),[.video])
+        XCTAssertEqual(parsed.assets.first?.source,"https://" + link)
+        for change in [page + page,page.replacingOccurrences(of:"Night sky</span>",with:"Other</span>"),
+                       page.replacingOccurrences(of:"photoStatus\":0",with:"photoStatus\":1"),
+                       page.replacingOccurrences(of:"photoId=",with:"photoId=other&photoId="),
+                       page.replacingOccurrences(of:";</script>",with:";ignored()</script>")] {
+            let rejected = try await parse(link,change)
+            XCTAssertEqual(rejected.bodyResult,.failed)
+            XCTAssertTrue(rejected.markdown.isEmpty && rejected.assets.isEmpty)
+        }
+        let other = try await parse(link + "a",page)
+        XCTAssertEqual(other.bodyResult,.failed)
+    }
+
     func testPublicTrailWidgetChecksVisibilityRouteAndLinkBeforeSavingOverview() async throws {
         let address = "www.alltrails.com/widget/trail/us/utah/hill"
         let page = """

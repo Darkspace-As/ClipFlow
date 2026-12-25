@@ -1,6 +1,72 @@
 import Foundation
 import SwiftSoup
 
+/// A public mobile work must match its visible caption and author. Keep
+/// only the public photoId from share_info, never transient query parameters,
+/// opaque state keys, account metadata, player or soundtrack URLs.
+struct KuaishouWork {
+    let id: String
+    let caption: String
+    let author: String
+    let date: Date?
+    let cover: String?
+
+    static let selector = ".work-info-bar .work-info"
+
+    init?(_ doc: Document) throws {
+        let cards = try doc.select(Self.selector)
+        guard cards.size() == 1, let card = cards.first(),
+              try doc.select(".error-content, [hidden] .work-info, [aria-hidden=true] .work-info").isEmpty(),
+              !card.hasAttr("hidden"), card.field("aria-hidden") != "true",
+              try card.select("[hidden],[aria-hidden=true],script,template").isEmpty(),
+              try card.select(".desc").size() == 1, try card.select(".author .txt").size() == 1,
+              let label = try card.select(".author .txt").first()?.text().blankNil,
+              label.count <= 120 else { return nil }
+        let visible = try card.select(".desc").text()
+        var states = [JSON]()
+        for node in try doc.select("script:not([src])") {
+            let raw = node.data().trimmingCharacters(in:.whitespacesAndNewlines)
+            guard raw.hasPrefix("window.INIT_STATE") else { continue }
+            guard raw.utf8.count <= 2 << 20, states.isEmpty,
+                  let assignment = raw.prefixMatch(of:#/window\.INIT_STATE\s*=\s*/#) else { return nil }
+            var json = raw[assignment.range.upperBound...]
+            if json.last == ";" { json = json.dropLast() }
+            guard let state = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? JSON else { return nil }
+            states.append(state)
+        }
+        guard let root = states.first else { return nil }
+        let records = root.values.compactMap { $0 as? JSON }.filter { $0["photo"] != nil }
+        guard records.count == 1, let record = records.first, record.int("result") == 1,
+              let photo = record["photo"] as? JSON,
+              photo.str("photoType") == "VIDEO", photo.int("photoStatus") == 0,
+              let text = photo.str("caption").blankNil, text.count <= 16_000,
+              visible.filter({ !$0.isWhitespace }) == text.filter({ !$0.isWhitespace }),
+              photo.str("userName").blankNil == label,
+              let query = photo["share_info"] as? String, query.utf8.count <= 4096,
+              let items = URLComponents(string:"?" + query)?.queryItems else { return nil }
+        let keys = items.filter { $0.name == "photoId" }
+        guard keys.count == 1, let key = keys.first?.value,
+              key.wholeMatch(of:#/[a-zA-Z0-9_-]{8,48}/#) != nil else { return nil }
+        id = key
+        caption = text
+        author = label
+        if let ms = photo.int("timestamp"), (1_000_000_000_000...4_102_444_800_000).contains(ms) {
+            date = Date(timeIntervalSince1970:Double(ms) / 1000)
+        } else { date = nil }
+        cover = (photo["coverUrls"] as? [JSON] ?? []).compactMap { item -> String? in
+            guard let raw = item["url"] as? String, let url = URL(string:raw),
+                  PublicWeb.allowed(url), url.port == nil, url.fragment == nil,
+                  url.host?.hasSuffix(".yximgs.com") == true, url.pathExtension == "jpg",
+                  let params = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems,
+                  params.allSatisfy({ ["clientCacheKey","di","bp"].contains($0.name) }),
+                  params.filter({ $0.name == "clientCacheKey" }).count == 1,
+                  params.first(where:{ $0.name == "clientCacheKey" })?.value?.hasPrefix(key + ".") == true
+            else { return nil }
+            return raw
+        }.first
+    }
+}
+
 // Decode only the public route card embedded in the HTML. The surrounding
 // widget also contains account, map and service data that must not be archived.
 struct PublicTrailWidget: Decodable {

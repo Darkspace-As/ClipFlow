@@ -165,6 +165,14 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if c.platformID == "kuaishou", c.sourceID == "3xqensd76nig6nw", probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            try require(checked.author == "丨狐说" && checked.title == checked.markdown)
+            try require(checked.markdown.count == 56 && checked.markdown.contains("老铁说热点"))
+            try require(abs((checked.published?.timeIntervalSince1970 ?? 0) - 1_787_725_917.167) < 1)
+            try require(checked.assets.filter { $0.role == .cover && $0.path == nil }.count == 1)
+            try require(checked.assets.filter { $0.role == .video && $0.source == args[2] && $0.path == nil }.count == 1)
+            try require(checked.comments.isEmpty && !md.contains("share_info") && !md.contains(".mp4"))
+        }
         if c.platformID == "tencent-video", c.sourceID == "p3353dbvy6v", env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             try require(checked.title == "一分钟了解企业微信" && checked.author == "企业微信")
             try require(checked.published == nil && checked.uploadedText == "2022年8月23日")
