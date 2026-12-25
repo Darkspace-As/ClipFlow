@@ -23,6 +23,11 @@ extension PageAdapter {
             }
             if !numbered.isEmpty { return numbered.first(where:{ $0.id() == "postcontent0" }) }
         }
+        if definition?.id == "kuaishou", let url, let key = contentID(url),
+           !key.contains("/"), let card = try Self.shortVideoCard(doc) {
+            let captions = try card.select(Self.shortCaption)
+            return captions.size() == 1 ? captions.first() : nil
+        }
         if definition?.id == "kuaishou", url?.host == "ir.kuaishou.com" {
             guard let url, contentID(url) != nil else { return nil }
             let contents = try doc.select("article.node--type-nir-news .node__content")
@@ -215,6 +220,19 @@ extension PageAdapter {
         return article
     }
 
+    static let shortCaption = ".photo-desc,.caption,.video-desc,.video-info-title"
+
+    private static func videoCards(_ doc:Document) throws -> [Element] {
+        try doc.select(".video-detail,.photo-detail").array().filter {
+            try !$0.select(shortCaption).isEmpty()
+        }
+    }
+
+    static func shortVideoCard(_ doc:Document) throws -> Element? {
+        let cards = try videoCards(doc)
+        return cards.count == 1 ? cards.first : nil
+    }
+
     func firstTiebaFloor(_ post:Element) throws -> Bool {
         let labels = try post.select("span.tail-info").array().map { try $0.text() }
         if let floor = labels.first(where:{ $0.wholeMatch(of:#/[0-9]+楼/#) != nil }) { return floor == "1楼" }
@@ -245,6 +263,39 @@ extension PageAdapter {
     func scopeSharedPost(_ doc:Document,id:String?) throws -> Bool {
         guard let id else { return true }
         switch definition?.id {
+        case "chiphell" where id.wholeMatch(of:#/[0-9]+/#) != nil:
+            // A saved first page can begin with a reply when the first floor
+            // has been filtered out. A reply's owner must not become the OP.
+            let posts = try doc.select("#postlist > [id^=post_]").array()
+            if let first = posts.first {
+                let marker = try first.select("[id^=postnum]").first()?.text().blankNil
+                if let marker, !["楼主","樓主","1","1楼","1 楼","#1"].contains(marker) { return false }
+                guard let pid = first.id().wholeMatch(of:#/post_([0-9]+)/#),
+                      try first.select(".t_f").size() == 1,
+                      let body = try first.select(".t_f").first(),
+                      body.id().isEmpty || body.id() == "postmessage_" + pid.1 else { return false }
+                let text = try body.text()
+                if ["提示: 作者被禁止","提示: 该帖被管理员","您无权","本帖被隐藏","本帖已被删除"].contains(where:text.hasPrefix) {
+                    return false
+                }
+                for other in posts.dropFirst() { try other.remove() }
+            } else if try doc.select(".t_f").size() > 1 { return false }
+        case "kuaishou" where id.wholeMatch(of:#/[A-Za-z0-9_-]+/#) != nil:
+            let cards = try Self.videoCards(doc)
+            guard !cards.isEmpty else { return true }
+            let candidates = try cards.filter { card in
+                var ids = Set<String>()
+                if let key = card.field("data-photo-id") { ids.insert(key) }
+                for node in try card.select("a[rel=bookmark][href]") {
+                    guard let raw = node.field("href"),
+                          let link = URL(string:raw,relativeTo:URL(string:"https://www.kuaishou.com"))?.absoluteURL,
+                          PublicWeb.allowed(link), let key = contentID(link) else { return false }
+                    ids.insert(key)
+                }
+                return ids.isEmpty ? cards.count == 1 : ids == [id]
+            }
+            guard candidates.count == 1, try candidates[0].select(Self.shortCaption).size() == 1 else { return false }
+            for card in cards where card !== candidates[0] { try card.remove() }
         case "xueqiu":
             // A timeline and the shared status may be in the same snapshot.
             // A link inside the prose can be a citation, never a permalink.

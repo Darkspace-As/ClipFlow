@@ -101,6 +101,7 @@ var ExtensionPreprocessingJS = {
           if (a.name === "slot" && a.value === "text-body" && n.closest("shreddit-post")) continue
           if (n.matches(".card-wrap") && ["mid","data-mid"].includes(a.name) && /^\d{1,30}$/.test(a.value)) continue
           if (a.name === "data-click-id" && a.value === "text" && n.closest(".Post[id^=t3_]")) continue
+          if (a.name === "data-photo-id" && n.matches(".video-detail,.photo-detail") && /^[A-Za-z0-9_-]{1,100}$/.test(a.value)) continue
           if (a.name === "data-timestamp" && n.matches(".project-published .js-format-timestamp") && /^\d{10}$/.test(a.value)) continue
           if (a.name === "data-locationid" && n.matches(".savesHover") && /^\d{1,20}$/.test(a.value)) continue
           if (a.name === "data-shot-id" && /^\d+$/.test(a.value) && n.matches(".shot-media-container")) continue

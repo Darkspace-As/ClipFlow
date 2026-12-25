@@ -36,7 +36,8 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "快手", "Chiphell", "雪球", "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
+        case "快手", "Chiphell", "雪球": return "breadth/1.2"
+        case "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
     }
@@ -383,10 +384,35 @@ struct PageAdapter: SourceAdapter {
                 if let title = meta("twitter:title"), let label = meta("twitter:description"),
                    label.hasPrefix(title + " by "), let by = String(label.dropFirst(title.count + 4)).blankNil,
                    by.count <= 100, !by.contains("\n"), !by.contains("://") { c.author = by }
+            case "chiphell" where c.sourceID?.wholeMatch(of:#/[0-9]+/#) != nil:
+                if let op = try doc.select("#postlist > [id^=post_]").first() {
+                    c.author = get(".authi .xw1",nil,op) ?? c.author
+                    if let raw = get(".authi .xw1[href]","href",op), let resolved = md.resolve(raw),
+                       let profile = URL(string:resolved), profile.host == url?.host,
+                       profile.query == nil, profile.fragment == nil,
+                       let account = profile.path.wholeMatch(of:#//space-uid-([0-9]+)\.html/#) {
+                        c.profile = resolved
+                        c.handle = String(account.1)
+                    }
+                    if let label = get(".authi [id^=authorposton]",nil,op),
+                       let date = String(label.replacingOccurrences(of:"发表于",with:"")).blankNil,
+                       let time = Self.localTime(date) {
+                        c.publishedText = date
+                        c.published = time
+                    }
+                }
             case "kuaishou" where url?.host == "ir.kuaishou.com":
                 if let displayed = get("article.node--type-nir-news .field--name-field-nir-news-date .field__item"),
                    displayed.wholeMatch(of:#/[0-9]{4}\.[0-9]{2}\.[0-9]{2}/#) != nil {
                     c.publishedText = displayed
+                }
+            case "kuaishou" where c.sourceID != nil:
+                if let card = try Self.shortVideoCard(doc) {
+                    c.author = get(".user-name,.author-name",nil,card) ?? c.author
+                    c.publishedText = get("time[datetime]","datetime",card) ?? c.publishedText
+                    artwork = get("video[poster]","poster",card)
+                    if let caption = get(Self.shortCaption,nil,card),
+                       looksLikeHome(c.title) || c.title == url?.host { c.title = String(caption.prefix(100)) }
                 }
             case "behance" where c.sourceID != nil:
                 try behanceCredits(doc,clip:&c)

@@ -7,7 +7,7 @@ import SwiftSoup
 extension PageAdapter {
     func visibleSection(_ doc: Document, url: URL?, clip: inout Clip) throws {
         guard let site = definition?.id,
-              ["etsy","ebay","medium","reddit","behance","dribbble","producthunt","trakt"].contains(site),
+              ["etsy","ebay","medium","reddit","behance","dribbble","producthunt","trakt","xueqiu"].contains(site),
               let url, let id = contentID(url), let body = doc.body(), clip.markdown.isEmpty else { return }
         for link in try doc.select("link[rel=canonical], meta[property='og:url']") {
             guard let raw = link.field("href") ?? link.field("content"),
@@ -25,6 +25,23 @@ extension PageAdapter {
         }
         var title: String?, author: String?, date: String?, parts = [String]()
         switch site {
+        case "xueqiu":
+            // The column print view has a byline and engagement strip, then
+            // article text and discussions. Never consume replies or totals.
+            guard id.wholeMatch(of:#/[0-9]+\/[0-9]+/#) != nil, url.path == "/" + id,
+                  let byline = lines.prefix(6).firstIndex(where:{ $0.hasPrefix("作者：") }),
+                  byline > 0, lines.filter({ $0.hasPrefix("作者：") }).count == 1,
+                  let writer = String(lines[byline].dropFirst(3)).blankNil, writer.count <= 80,
+                  !writer.contains("://"), let end = index("全部讨论"), end > byline + 2,
+                  let stamp = lines[byline+1].wholeMatch(of:#/发布于[:：]\s*([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})\s+雪球\s+转发[:：][0-9]+\s+回复[:：][0-9]+\s+喜欢[:：][0-9]+/#) else { return }
+            let content = lines[(byline+2)..<end]
+            let gates = ["登录后查看","登录后阅读","付费阅读","打开App查看","全文仅","展开全文","订阅后"]
+            guard !content.contains(where:{ line in gates.contains(where:line.contains) || line.hasPrefix("发布于") }),
+                  !lines[byline-1].contains("://") else { return }
+            title = lines[byline-1]
+            author = writer
+            date = String(stamp.1)
+            parts = content.filter { $0 != "Image" && !$0.hasPrefix("Image:") }
         case "etsy":
             guard let i = index("Item details"), let end = index("Shipping and return policies"),
                   end > i + 3, end - i <= 40, lines[i+1] == "Highlights" else { return }
@@ -122,6 +139,7 @@ extension PageAdapter {
         if let title { clip.title = title }
         clip.author = clip.author ?? author
         clip.publishedText = clip.publishedText ?? date
+        if site == "xueqiu", clip.published == nil { clip.published = Self.localTime(clip.publishedText) }
         clip.markdown = summary.replacingOccurrences(of:"&",with:"&amp;")
             .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
         clip.bodyResult = .partial

@@ -59,6 +59,68 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(journal.markdown,"Blog post")
     }
 
+    func testSharedWorkReadsOnlyTheMatchingCaptionAndPoster() async throws {
+        func card(_ key:String) -> String {
+            """
+            <section class=video-detail data-photo-id="\(key)"><span class=user-name>Person \(key)</span>
+            <time datetime='2024-01-02T11:00:00Z'></time><video poster='/\(key).jpg' src='/never.mp4'></video>
+            <p class=caption>Clip \(key)</p></section>
+            """
+        }
+        let page = "www.kuaishou.com/short-video/abc"
+        let chosen = try await parse(page,"<title>短视频-快手</title>" + card("other")+card("abc"))
+        XCTAssertEqual(chosen.markdown,"Clip abc")
+        XCTAssertEqual(chosen.author,"Person abc")
+        XCTAssertNotNil(chosen.published)
+        XCTAssertEqual(chosen.pictures.compactMap(\.source),["https://www.kuaishou.com/abc.jpg"])
+        XCTAssertEqual(chosen.assets.filter { $0.role == .video }.compactMap(\.source),["https://" + page])
+        for rejected in [card("other"),card("abc")+card("abc")] {
+            let item = try await parse(page,rejected)
+            XCTAssertTrue(item.markdown.isEmpty && item.assets.isEmpty)
+        }
+    }
+
+    func testChiphellDiscussionRejectsMissingOPAndMismatchedPost() async throws {
+        let page = "www.chiphell.com/thread-42-1-1.html"
+        let post = """
+        <div id=post_9><span id=postnum9>楼主</span><div class=authi>
+        <a class=xw1 href="/space-uid-42.html">Ada</a><em id=authorposton9>发表于 2024-08-19 13:00</em></div>
+        <div class=t_f id=postmessage_9>First floor</div></div>
+        """
+        let topic = try await parse(page,"<div id=postlist>" + post + "<div id=post_10><div class=t_f>Other</div></div></div>")
+        XCTAssertEqual(topic.markdown,"First floor")
+        XCTAssertEqual(topic.author,"Ada")
+        XCTAssertEqual(topic.handle,"42")
+        XCTAssertEqual(topic.publishedText,"2024-08-19 13:00")
+        XCTAssertNotNil(topic.published)
+        for bad in [post.replacingOccurrences(of:"楼主",with:"2楼"),post.replacingOccurrences(of:"postmessage_9",with:"postmessage_7")] {
+            let item = try await parse(page,"<div id=postlist>" + bad + "</div>")
+            XCTAssertTrue(item.markdown.isEmpty && item.author == nil)
+        }
+    }
+
+    func testVisibleColumnRequiresBoundariesAndExcludesReplies() async throws {
+        let address = "xueqiu.com/123/456"
+        let page = """
+        <h1>Example column</h1><p>作者：First</p>
+        <p>发布于:2024-02-10 09:10 雪球 转发：1 回复：2 喜欢：3</p>
+        <p>Image</p><p>Long enough paragraph about a book.</p>
+        <h2>全部讨论</h2><p>Other reader</p>
+        """
+        let item = try await parse(address,page)
+        XCTAssertEqual(item.markdown,"Long enough paragraph about a book.")
+        XCTAssertEqual(item.author,"First")
+        XCTAssertEqual(item.publishedText,"2024-02-10 09:10")
+        XCTAssertEqual(item.bodyResult,.partial)
+        XCTAssertTrue(item.comments.isEmpty)
+        for blocked in [page+page,page.replacingOccurrences(of:"Image",with:"登录后查看"),
+                        page.replacingOccurrences(of:"全部讨论",with:"更多内容"),
+                        "<link rel=canonical href='/123/000'>" + page] {
+            let rejected = try await parse(address,blocked)
+            XCTAssertTrue(rejected.markdown.isEmpty)
+        }
+    }
+
     func testXueqiuSharedTimelineNeedsOneMatchingPermalink() async throws {
         let path = "xueqiu.com/123/456"
         func card(_ post:String) -> String {
