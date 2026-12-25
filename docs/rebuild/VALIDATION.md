@@ -1,5 +1,17 @@
 # 验证记录 · 2026-12-25
 
+## 20 个仅回放平台与 7 类原作品
+
+从 `c739158` 接续。应用逻辑及验证工具见 `c846f7a`、`62e206a`，证据和矩阵见 `eded958`。Windows、WSL Swift 6.1.2 和 Edge Chromium 159.0.4402.78。仅本地执行。
+
+- [21 份 Swift 联网收据](../platforms/PAGE_CHECKS.jsonl)涉及 19 个来源，8 份页面无目标正文，13 次未取得可用响应。另有 6 个来源未通过公共地址检查，2 个沿用限制。未新增主类型直连。4 个本人材料入口未请求。未把失败后的来源 ZIP 算成内容成功。
+- 桌面浏览器实际打开米游社 [79329515](https://www.miyoushe.com/ys/article/79329515)，取得分享预处理后的 DOM。断网入队得到 2,074 个 Markdown 字符，含作者、账号、原始月日和两张图片引用。未推断年份。小黑盒新链接仍无可核实正文。
+- 另有 8 份离线投影，其中 1 份来自留存小黑盒实页 DOM，7 份来自历史 HTML。小黑盒 2,037 字符，百度知道指定回答 3,415 字符，Dribbble 3,676 字符。Trakt 电影简介、CodePen 作品说明、Yelp 商户地址、eBay 商品介绍分别 292、154、38、292 字符，均按部分取得处理。Trakt 更新文章另有 10,364 字符。9 例共用实际已加载网页校验与入队、预览、持久化、重开、Markdown 与 ZIP 恢复。只核对图片引用。未新增文本回放或本人输入验证。
+- `python -B docs/verification/visible.py --channel msedge` 运行合成的字段保留与泄露反例。可选本地收据目录可复核 8 份投影哈希。该工具需要 Python Playwright 及 Chromium 浏览器，不是应用依赖。未提交网页原件或浏览器数据。
+- `python -B docs/verification/direct.py <本轮目录> <Linux探针> --pages` 断网核对 30 例，含 8 份拒收对照、9 份已加载页、1 份历史 DOM、6 份原始 HTML 各走回放及单文件导入。此前 12 批另有 113 个比较通过。主样本 114 份离线回归、22 份 HTML 原件导入对照通过。矩阵和历次收据核对通过，运行 `python -B Scripts/platforms.py --check-pages <本轮目录>` 可核对本轮输入字节与报告。上述集合有重叠。
+- Swift Debug 与 Release 各 217 项通过。W3C 文章七进程测试核对搜索、归档、独立恢复、笔记和已取得的 1/2 个图片附件。分享输入模拟通过 80 份有序临时文件及异常路径。工程静态检查、Swift 源码语法、Shell 与 JS 语法检查通过。ZIPFoundation 的 PrivacyInfo.xcprivacy 仍有 SwiftPM 资源警告。
+- Apple 检查脚本返回 2，环境缺完整 Xcode 和 iOS SDK。App、扩展、小组件构建，Safari 实机分享与 iPad 验收均未执行。未触发远端构建。
+
 ## 22 个仅回放平台与 6 类原作品
 
 基线 `32852b4`，提取及样本校验 `0938299`、`a875fe4`，矩阵及工具 `bed9f0f`。实测环境为 Windows 和 WSL Linux Swift 6.1.2。见[来源及收据](../platforms/DETAIL_CHECKS.jsonl)和[降级记录](../platforms/LIMITATIONS.md)。

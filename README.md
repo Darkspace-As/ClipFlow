@@ -8,7 +8,9 @@
 
 粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。116 项通过样本解析与核心库归档。其中 89 项主样本有 Swift 直连记录，另有 5 项原页 HTML、19 项历史原站 HTML 和 3 项浏览器 DOM 回放。52 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。微信视频号、朋友圈、QQ 空间和 Discord 仍缺本人授权样本。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
 
-按平台统计，96 个来源至少有一种内容经过 Swift 直连、保存、重开与 ZIP 恢复，20 个仅有回放。[本轮复核](docs/platforms/DETAIL_CHECKS.jsonl)取得 Wikipedia 英文词条正文，36 张图片只核对了引用。Trakt 单篇更新文章直连恢复 6/6 张图片。小黑盒论坛帖、百度知道问答、Dribbble 设计稿、Trakt 影视详情、CodePen 作品、Yelp 商户及 eBay 商品仍需验证直连。七种[补充内容](docs/platforms/FORMAT_INPUTS.tsv)与主类型分别统计。
+按平台统计，96 个来源至少有一种内容经过 Swift 直连、保存、重开与 ZIP 恢复，20 个仅有回放。[上一轮复核](docs/platforms/DETAIL_CHECKS.jsonl)取得 Wikipedia 英文词条正文，36 张图片只核对了引用。Trakt 单篇更新文章直连恢复 6/6 张图片。小黑盒论坛帖、百度知道问答、Dribbble 设计稿、Trakt 影视详情、CodePen 作品、Yelp 商户及 eBay 商品仍需验证直连。七种[补充内容](docs/platforms/FORMAT_INPUTS.tsv)与主类型分别统计。
+
+[最新 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对上述七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
 
 快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。当前三个地址均未取到作品，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
 

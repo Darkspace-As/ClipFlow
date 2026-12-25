@@ -235,3 +235,12 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - Linux 下复核正文可运行 `CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 CLIPFLOW_REPORT_FILE="$dir/wiki.json" bash docs/verification/breadth.sh 117`。此命令不下载图片。Trakt 单篇更新用 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/update.json" bash docs/verification/breadth.sh 100`。新报告使用不存在的文件名，目录须已创建。
 - `python3 Scripts/platforms.py --check` 核对矩阵，保有原始文件时用 `python3 Scripts/platforms.py --check-details "$archive"` 检查来源摘要和收据。`python3 docs/verification/direct.py "$archive" "$probe" --details` 隔离比较 10 份初次响应、1 份旧 DOM、7 份完整 HTML 及对应独立文件导入。原页数据不提交。
 - 后续筛选 20 个仅回放来源和 7 种仅补充类型直连的主作品。优先有新公开样本、真实加载页面或访问条件变化的来源。
+
+## 2026-12-25 · 20 个仅回放来源和 7 类目标作品
+
+从 `c739158` 继续。按[本轮收据](PAGE_CHECKS.jsonl)复核矩阵中“平台直连范围”仍为“仅回放”和“仅补充类型直连”的 27 项。先单独核实请求结果，再验证分享与原件导入。目标作品可从[矩阵](COVERAGE_MATRIX.csv)的“本轮主类型地址”定位，入口补充来源见 via 字段。复核时仅使用具有访问权限的材料。
+
+- 19 个来源共发出 21 次 Swift 请求。8 份无正文的 HTML 另做断网拒收对照。腾讯新闻、观察者网各有两个独立的公开链接。其余 8 个来源没有发出请求，原因见[限制](LIMITATIONS.md)。
+- [visible.py](../verification/visible.py) 用离线 Chromium 和本地路由运行分享预处理器。CSP 禁止原页脚本、子框架、外部资源与提交。原始页面没有加载外部样式，结果只用于检查静态投影。米游社另用隔离桌面浏览器加载公开文章，再对预处理产物做断网回放。
+- 对 7 类作品各核对一份原始输入，其中 6 份 HTML 另走文件导入。用预处理后的输出再走 `RenderedPage.checked → Library.enqueuePage`，核对 URL、稳定 ID、已加载网页来源、正文、Markdown 与独立资料区恢复。Trakt 更新文章另计。旧 eBay HTML 声明 HTTP 地址，仅作离线身份比较，投影使用相同路径的 HTTPS 地址。
+- 下次优先有新条件的公开文章、帖子和详情页，保留本轮的失败证据。只在 Swift 直接取得同类正文且完成重开与恢复后提升直连级别。本人材料、页面投影和手动文字继续单列。
