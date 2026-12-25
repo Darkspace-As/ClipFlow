@@ -2,6 +2,27 @@
 
 截至 2026-12-25，固定样本有 **116/120** 个基础闭环，含 52 个简介、摘要或资料卡等部分结果。固定主样本 Swift 直连 89 个，含 83 个网页、X 与 Vimeo 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 5 份原页 HTML、19 份历史原站 HTML、3 份桌面浏览器 DOM。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
 
+## 2026-12-25 · 新作品和官方接入条件
+
+[本轮 27 项](PROVIDER_CHECKS.jsonl)包含 21 个新作品链接。检索和外部引用只用于找到作品。5 个主机的地址检查中止，Quora、Fandom、IMDb、Yelp 商户沿用访问或数据使用限制。官方文档只证明接口范围。未使用个人会话、代用密钥、私有端点或验证码脚本。
+
+|来源|适用范围与本轮决定|
+|---|---|
+|Trakt|[摘要端点](https://developer.trakt.tv/docs/caching-and-fresh-data)可用于单部电影或整部剧的简介。按[主机](https://developer.trakt.tv/docs/api-url)和[请求头](https://developer.trakt.tv/docs/required-headers)要求，使用标准应用的公开 Client ID。遵循[使用政策](https://developer.trakt.tv/docs/api-use-policy)，仅在当前视图显示。|
+|Dribbble|[Shots v2](https://developer.dribbble.com/v2/shots/) 按编号查询仅限当前已授权用户自己的作品。无法据此读取其他作者的设计稿。|
+|CodePen、Behance|[Pen 嵌入](https://blog.codepen.io/docs/api/oembed/)和[Behance 分享与嵌入](https://help.behance.net/hc/en-us/articles/19288565618971-Guide-Sharing-and-Embedding-Behance-Content)不证明能取得作品说明。未重复调用此前受限的 Pen 接口。|
+|Yelp、eBay|[Yelp Places](https://docs.developer.yelp.com/docs/places-faq) 的一般数据缓存最多 24 小时，商户 ID 例外。不能用于无限期归档商户详情。eBay 有[旧商品编号查询](https://developer.ebay.com/api-docs/buy/browse/resources/item/methods/getItemByLegacyId)，尚缺 [Buy API 生产访问](https://developer.ebay.com/api-docs/buy/static/buy-requirements.html)。|
+|Facebook、Reddit|[Meta oEmbed Post](https://developers.facebook.com/docs/graph-api/reference/oembed-post) 已取消公开嵌入的令牌要求。页面与 Graph 主机均未通过本地公共地址检查，未调用。未获得 [Reddit 数据访问批准](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy)。|
+|YouTube、Google Maps|分别受 [YouTube API 数据更新政策](https://developers.google.com/youtube/terms/developer-policies/)和 [Places 缓存与署名规则](https://developers.google.com/maps/documentation/places/web-service/policies)约束。未接入长期离线归档。|
+|Tripadvisor、Etsy、IMDb|缺 [Content API 密钥](https://tripadvisor-content-api.readme.io/reference/authentication)及 [IMDb 数据访问条件](https://developer.imdb.com/)。[Etsy 请求规范](https://developers.etsy.com/documentation/essentials/requests/)涉及共享密钥，不嵌入客户端。|
+|米游社、小黑盒、百度知道|米游社网页仅有加载提示，查阅[服务协议](https://www.miyoushe.com/planet/agreement)后暂停自动复测，后续先核实许可。小黑盒帖子只给出空容器，百度知道问答跳转无法确认目标。未核实可用于这些作品的正式开放接口。|
+
+### Trakt 临时查看
+
+默认关闭。[注册应用](https://developer.trakt.tv/docs/create-an-app)后，在未跟踪的 `Config/Local.xcconfig` 设置 `CLIPFLOW_TRAKT_CLIENT_ID` 为该应用公开 Client ID。不要填入 Client Secret 或 OAuth 令牌。仅支持无参数的 HTTPS 电影、剧集总页。打开收录预览或阅读器的原帖信息，点「向 Trakt 查询本片简介」。只请求对应作品的扩展资料，禁止重定向、Cookie、凭据存储和 URL 缓存。核对 slug 或数字编号并只展示标题、年份和简介。可取消或重试，关闭面板释放数据。个人编辑、索引、备份、导出和网盘均不引用该响应。移除配置并重新构建即可关闭。
+
+真机需另验身份匹配、网络失败、取消和关闭面板后的数据隔离。启用时帮助页有官方要求的声明，未来如分发还需在商店说明中包含 “ClipFlow uses Trakt but is not endorsed or certified by Trakt.” 本次未创建应用、使用真实凭据或发布。
+
 ## 2026-12-25 · 新地址与回放图片
 
 [本轮记录](MEDIA_CHECKS.jsonl)保留 19 个来源的 23 个页面请求。8 份无正文 HTML 做了拒收对照，另外 15 次未取得有效页面。没有新增直连来源。下列结论仅限本次网络条件和样本。

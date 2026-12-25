@@ -12,7 +12,9 @@
 
 [上一轮 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对上述七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
 
-[本轮公开链接与图片复核](docs/platforms/MEDIA_CHECKS.jsonl)记录 23 次 Swift 页面请求，未增加正文直连通过数。米游社滚动前缺 3 张图，应用现在会显示未加载位置数，保留已取得的正文。用可访问的公开图片链接实际下载，在 5 个回放来源完成 23 个文件的 ZIP 导出、独立恢复和逐字节核对。详见[矩阵](docs/platforms/COVERAGE_MATRIX.csv)末三列。
+[此前公开链接与图片复核](docs/platforms/MEDIA_CHECKS.jsonl)记录 23 次 Swift 页面请求，未增加正文直连通过数。米游社滚动前缺 3 张图，应用现在会显示未加载位置数，保留已取得的正文。用可访问的公开图片链接实际下载，在 5 个回放来源完成 23 个文件的 ZIP 导出、独立恢复和逐字节核对。详见[矩阵](docs/platforms/COVERAGE_MATRIX.csv)末三列。
+
+[本轮新作品](docs/platforms/PROVIDER_CHECKS.jsonl)覆盖 18 个平台的 21 个新地址，未新增可直连正文。七类作品支持按同页 JSON-LD 引用定位目标，新增腾讯新闻失效页识别。Trakt 单片与整剧简介可选接入，默认关闭，临时查看数据不进入归档。见[官方接口限制与配置](docs/platforms/LIMITATIONS.md)和[验证结果](docs/rebuild/VALIDATION.md)。
 
 快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。当前三个地址均未取到作品，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
 

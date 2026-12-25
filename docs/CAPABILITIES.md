@@ -2,7 +2,9 @@
 
 当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。
 
-[最新媒体复核](platforms/MEDIA_CHECKS.jsonl)将网页请求、离线回放和图片下载列为三种证据。20 个仅回放平台和 7 类原作品本轮没有新增正文直连通过。可访问的图片附件共恢复 23 个。具体数目见[验证记录](rebuild/VALIDATION.md)。平台身份、结构化内容的测试范围见[限制](platforms/LIMITATIONS.md)。
+[新作品与官方接口](platforms/PROVIDER_CHECKS.jsonl)共记录 27 个来源的处理结果。21 个新作品链接未取得目标正文。新增的同页作品、作者、采纳回答引用解析仅经构造测试。Trakt 电影与整剧简介仅为临时查询，尚未真实授权验证。详见[接口限制](platforms/LIMITATIONS.md)。
+
+[此前媒体复核](platforms/MEDIA_CHECKS.jsonl)将网页请求、离线回放和图片下载列为三种证据。20 个仅回放平台和 7 类原作品当轮没有新增正文直连通过。可访问的图片附件共恢复 23 个。具体数目见[验证记录](rebuild/VALIDATION.md)。平台身份、结构化内容的测试范围见[限制](platforms/LIMITATIONS.md)。
 
 [上一轮主类型和已加载网页核对](platforms/PAGE_CHECKS.jsonl)覆盖 20 个仅有回放的来源及 7 个补充类型曾直连的来源。Swift 直连数量不变。Trakt 的电影和剧集按作品与季集分别识别，真实历史电影页核对导演、上映日、片长和类型，剧集身份仅做构造测试。CodePen 保留与当前作者和作品一致的地址提示，Yelp 评分和 eBay 报价单独核对。米游社桌面 DOM 回放只保留页面给出的月日。
 

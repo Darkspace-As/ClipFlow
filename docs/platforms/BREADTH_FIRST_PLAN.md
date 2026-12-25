@@ -253,3 +253,13 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - `python3 Scripts/platforms.py --check` 无需私人文件。持有原始验证目录时追加 `--check-media <目录>`，核对记录、字节、哈希、已恢复文件角色及数量。用 `python3 docs/verification/direct.py <目录> <Linux探针> --media` 重跑网络隔离的 30 例检查。离线重跑不下载附件，也不声称重新验证了外站。
 - 新的图片验证须选有权使用的网页材料。明确指定 `CLIPFLOW_HTML_FILE`、`CLIPFLOW_IMAGES=1`、`CLIPFLOW_MEDIA_AUDIT=1` 和 `CLIPFLOW_REQUIRE_BODY=1`，用新报告文件运行 Breadth 探针。实页 DOM 另设 `CLIPFLOW_RENDERED=1`。仅正文图、封面和缩略图进入本轮附件统计，按恢复后文件字节核对。导航图标或头像缺失时，应用显示的全部图片状态仍可能是部分取得。
 - 接续时按“平台直连范围”筛选 20 个仅回放来源与 7 个仅补充类型直连来源。以新作品、公开页面结构或访问条件变化为前提轮换。出现验证、权限错误、主机安全检查失败即停。4 个主动提供入口仍然不发起网络请求。
+
+## 2026-12-25 · 新作品查重与官方接口
+
+本轮基线 `5093db1`。先从实际作品链接和官方文档确认用途，再在仓库根目录执行 `python3 -B Scripts/public_samples.py <HTTPS作品地址> ...`。地址需用引号包围，只提交不含账户或分享凭据的公开链接。该步骤只比较平台目录内 JSONL、TSV 与本批次的作品身份。可识别部分跨域别名、不同查看方式和跟踪参数，不解析短链落点，不授予访问权限。另核对站点规则及既有阻塞，网络请求仍须经过 PublicWeb。重复地址会报出历史记录文件名。
+
+[本轮结果](PROVIDER_CHECKS.jsonl)记录了新链接、可选发现出处、公开接入参考、失败条目恢复情况和八份 HTML 拒收对照。没有提交网页正文、临时重定向或凭据。矩阵“本轮主类型地址”更新到这批请求，附件和分享证据继续指向历史记录。
+
+- 运行 `python3 -B -m unittest Scripts.test_public_samples` 和 `python3 -B Scripts/platforms.py --check` 核对别名、同日不同文章、主类型与补充类型的边界。
+- 本地保有验证目录时运行 `python3 -B Scripts/platforms.py --check-providers <目录>`。用 `python3 -B docs/verification/direct.py <目录> <Linux探针> --providers` 断网核对八份无正文响应。只有收到的响应可重放。
+- 下一轮优先轮换有新内容路径或许可变化的来源。Trakt 见[配置](LIMITATIONS.md)，即使已取得临时简介也不得按永久归档闭环记账。
