@@ -63,6 +63,9 @@ import WebKit
     private(set) var navigationCode:Int?
     private var loading: WKNavigation?
     private var stopped = false
+    private var awaitingCommit = false
+    private var document = UUID()
+    private var inFlight: PageRead?
     private(set) var diagnostics = PostCapture()
 
     public init(clip: Clip, scriptURL: URL) async throws {
@@ -97,14 +100,36 @@ import WebKit
 
     public func stop() {
         stopped = true
+        inFlight?.cancel()
         view.stopLoading()
     }
 
     public func reloadOriginal() {
         guard !stopped else { return }
+        load(entry)
+    }
+
+    private func load(_ url: URL) {
         navigationIssue = nil
         navigationCode = nil
-        loading = view.load(URLRequest(url:entry,timeoutInterval:22))
+        awaitingCommit = true
+        loading = view.load(URLRequest(url:url,timeoutInterval:22))
+        if loading == nil { navigationIssue = .navigation }
+    }
+
+    // Provisional navigation still exposes the preceding document to JavaScript.
+    // Never consume it as a new sample or as the requested next page.
+    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loading = navigation
+        awaitingCommit = true
+        navigationIssue = nil
+        navigationCode = nil
+    }
+
+    public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard navigation === loading else { return }
+        document = UUID()
+        awaitingCommit = false
     }
 
     // Never persist a failure URL, error description, request or response.
@@ -154,9 +179,7 @@ import WebKit
               PageAdapter.forURL(next).contentID(next) == original.sourceID else {
             throw Problem("页面已变化或超过本次上限。请确认原帖后再添加。")
         }
-        navigationIssue = nil
-        navigationCode = nil
-        loading = view.load(URLRequest(url:next,timeoutInterval:20))
+        load(next)
         guard loading != nil else { throw PostFailure.navigation }
     }
 
@@ -164,40 +187,55 @@ import WebKit
         guard original.platform == "小黑盒" else { return try await snapshot() }
         var capture = PostCapture()
         defer { diagnostics = capture }
-        let result = try await capture.run(for:original,read:{ try await self.snapshot() },reload:{
-            if self.view.isLoading && self.navigationIssue == nil { return false }
+        let deadline = ContinuousClock.now.advanced(by:.seconds(30))
+        let result = try await capture.run(for:original,read:{
+            try await self.readPage(timeout:min(.seconds(4),ContinuousClock.now.duration(to:deadline)))
+        },reload:{
+            if self.view.isLoading && self.navigationIssue == nil && !self.awaitingCommit { return false }
             self.reloadOriginal()
             return true
         },progress:progress)
-        guard !stopped, let last = view.url, PageAdapter.forURL(last).name == original.platform,
+        if let navigationIssue { throw navigationIssue }
+        guard !awaitingCommit, !stopped, let last = view.url, PageAdapter.forURL(last).name == original.platform,
               PageAdapter.forURL(last).contentID(last) == PageAdapter.forURL(result.url).contentID(result.url)
         else { throw PostFailure.moved }
         return result
     }
 
     public func snapshot() async throws -> RenderedPage {
+        try await readPage(timeout:.seconds(5))
+    }
+
+    private func readPage(timeout:Duration) async throws -> RenderedPage {
         try Task.checkCancellation()
+        guard timeout > .zero else { throw PostFailure.timedOut }
         if stopped { throw CancellationError() }
         if let navigationIssue { throw navigationIssue }
-        guard let current = view.url else { throw PostFailure.stillLoading }
+        guard !awaitingCommit, inFlight == nil, let current = view.url else { throw PostFailure.stillLoading }
+        let generation = document
+        let request = PageRead()
+        inFlight = request
+        defer { inFlight = nil }
         let body = script + """
 
         let result;
-        ExtensionPreprocessingJS.run({completionFunction: value => { result = value }});
+        ExtensionPreprocessingJS.run({checkArticle:checkArticle, completionFunction: value => { result = value }});
         return result;
         """
-        let values: [String:String] = try await withCheckedThrowingContinuation { continuation in
-            view.callAsyncJavaScript(body,arguments:[:],in:nil,in:.defaultClient) { result in
+        let values = try await request.read(timeout:timeout) { reply in
+            view.callAsyncJavaScript(body,arguments:["checkArticle": original.platform == "小黑盒"],
+                                     in:nil,in:.defaultClient) { result in
                 guard case .success(let value) = result, let fields = value as? [String:String] else {
-                    continuation.resume(throwing:PostFailure.unreadable)
+                    reply(.failure(.unreadable))
                     return
                 }
-                continuation.resume(returning:fields)
+                reply(.success(fields))
             }
         }
         try Task.checkCancellation()
         if stopped { throw CancellationError() }
         if let navigationIssue { throw navigationIssue }
+        guard !awaitingCommit, generation == document else { throw PostFailure.moved }
         return try RenderedPage.checked(values,before:current,after:view.url,clip:original)
     }
 }

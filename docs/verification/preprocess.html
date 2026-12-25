@@ -49,7 +49,24 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     result.html.includes('data-lazy-src="/second.jpg"'),
     !/omit-me|<script|onclick|<input/.test(result.html)
   ]
-  document.body.textContent = checks.every(Boolean) ? "PASS" : "FAIL " + JSON.stringify(checks)
+  const capture = () => {
+    let value
+    ExtensionPreprocessingJS.run({checkArticle:true, completionFunction: r => { value = r }})
+    return value
+  }
+  checks.push(capture().phase === "loading")
+  document.addEventListener("DOMContentLoaded", () => {
+    const gate = document.createElement("div")
+    gate.className = "tcaptcha-transform"
+    gate.textContent = "验证页"
+    document.body.appendChild(gate)
+    const blocked = capture()
+    checks.push(blocked.phase === "gate" && !blocked.html)
+    gate.hidden = true
+    const loaded = capture()
+    checks.push(loaded.html && loaded.html.includes("上半<br>下半") && !loaded.html.includes("验证页"))
+    document.body.textContent = checks.every(Boolean) ? "PASS" : "FAIL " + JSON.stringify(checks)
+  }, {once:true})
 }})
 </script>
 </body></html>

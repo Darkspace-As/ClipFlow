@@ -36,13 +36,13 @@ final class PostCaptureTests: XCTestCase {
         let first = page("<div class='hb-article'>上段</div>")
         let text = "<div class='hb-article'>上段和下段</div>"
         let full = page(text.replacingOccurrences(of:"</div>",with:"<img src='/asset.jpg'></div>"))
-        var inputs = [page(""),first,page(text),full,full]
+        var inputs = [page(""),first,first,page(text),full,full,full,full]
         var capture = PostCapture()
         capture.delay = .zero
-        let result = try await capture.run(for:clip,read:{ inputs.removeFirst() },
+        let result = try await capture.run(for:clip,read:{ try XCTUnwrap(inputs.isEmpty ? nil : inputs.removeFirst()) },
                                            reload:{ XCTFail("不应重载可用页面"); return false },progress:{ _ in })
         XCTAssertEqual(result.html,full.html)
-        XCTAssertEqual(capture.samples,5)
+        XCTAssertEqual(capture.samples,8)
         XCTAssertEqual(capture.initialIssue,.empty)
     }
 
@@ -75,9 +75,9 @@ final class PostCaptureTests: XCTestCase {
 
     @MainActor func testSlowNavigationAndLastMomentArticle() async throws {
         let full = page("<div class='hb-article'>延迟到达的内容</div>")
-        for misses in [1,2] {
+        for misses in [3,4] {
             var capture = PostCapture()
-            capture.attempts = 2
+            capture.attempts = 4
             capture.delay = .zero
             var calls = 0
             let result = try await capture.run(for:clip,read:{
@@ -87,7 +87,7 @@ final class PostCaptureTests: XCTestCase {
             },reload:{ false },progress:{ _ in })
             XCTAssertEqual(result.html,full.html)
             XCTAssertEqual(capture.reloads,0)
-            XCTAssertEqual(capture.samples,misses + 2)
+            XCTAssertEqual(capture.samples,misses + 4)
         }
     }
 
@@ -120,7 +120,7 @@ final class PostCaptureTests: XCTestCase {
         </div>
         """
         let full = RenderedPage(url:target,html:active,selection:nil)
-        var values = [pending,pending,pending,full,full]
+        var values = [pending,pending,pending,full,full,full,full]
         var capture = PostCapture()
         capture.delay = .zero
         let post = try await capture.run(for:clip,read:{ try XCTUnwrap(values.isEmpty ? nil : values.removeFirst()) },reload:{ false },progress:{ _ in })
@@ -148,12 +148,12 @@ final class PostCaptureTests: XCTestCase {
         """
         let pending = RenderedPage(url:target,html:sections,selection:nil)
         let final = RenderedPage(url:target,html:sections.replacingOccurrences(of:"aria-busy=\"true\"",with:""),selection:nil)
-        var inputs = [pending,pending,final,final]
+        var inputs = [pending,pending,final,final,final,final]
         var capture = PostCapture()
         capture.delay = .zero
         let result = try await capture.run(for:clip,read:{ try XCTUnwrap(inputs.isEmpty ? nil : inputs.removeFirst()) },
                                             reload:{ false },progress:{ _ in })
-        XCTAssertEqual(capture.samples,4)
+        XCTAssertEqual(capture.samples,6)
         let signature = try await result.articleSignature(for:clip)
         let body = signature.text
         var end = body.startIndex
@@ -164,6 +164,52 @@ final class PostCaptureTests: XCTestCase {
         XCTAssertEqual(body.components(separatedBy:"中段").count,2)
         XCTAssertFalse(body.contains("异帖") || body.contains("别篇") || body.contains("暂无评论"))
         XCTAssertEqual(signature.images.count,1)
+    }
+
+    @MainActor func testTransientShorterCopyCannotReplaceALongerArticle() async throws {
+        let first = page("<div class='hb-article'><p>第一段</p><p>第二段</p></div>")
+        let shorter = page("<div class='hb-article'><p>第一段</p></div>")
+        var samples = [first] + Array(repeating:shorter,count:5) + Array(repeating:first,count:4)
+        var capture = PostCapture()
+        capture.delay = .zero
+        let result = try await capture.run(for:clip,read:{
+            try XCTUnwrap(samples.isEmpty ? nil : samples.removeFirst())
+        },reload:{ XCTFail("正文仍在变化，不应重载"); return false },progress:{ _ in })
+        XCTAssertEqual(result.html,first.html)
+        XCTAssertEqual(capture.samples,10)
+    }
+
+    @MainActor func testHungReadCancellationAndLateRepliesResumeOnlyOnce() async throws {
+        let read = PageRead()
+        var reply:PageRead.Reply?
+        do {
+            _ = try await read.read(timeout:.milliseconds(5)) { reply = $0 }
+            XCTFail("没有回调时必须有界退出")
+        } catch let issue as PostFailure { XCTAssertEqual(issue,.timedOut) }
+        reply?(.success(["html":"迟到的结果"]))
+        let pending = PageRead()
+        let task = Task { @MainActor in
+            try await pending.read(timeout:.seconds(20)) { callback in
+                reply = callback
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do { _ = try await task.value; XCTFail("取消不应得到网页") } catch is CancellationError {}
+        reply?(.failure(.navigation))
+        let response = try await PageRead().read(timeout:.seconds(1)) { callback in
+            callback(.success(["html":"新网页"]))
+            callback(.failure(.navigation))
+        }
+        XCTAssertEqual(response["html"],"新网页")
+    }
+
+    func testPreprocessorPhasePrecedesSizeCheck() throws {
+        for (phase,expected) in [("loading",PostFailure.stillLoading),("gate",.gate)] {
+            let fields = ["url":target.absoluteString,"phase":phase]
+            XCTAssertThrowsError(try RenderedPage.checked(fields,before:target,after:target,clip:clip)) {
+                XCTAssertEqual($0 as? PostFailure,expected)
+            }
+        }
     }
 
     @MainActor func testVisibleVerificationStopsBeforeContentAndNeverReloads() async throws {

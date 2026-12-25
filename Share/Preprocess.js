@@ -4,6 +4,23 @@ var ExtensionPreprocessingJS = {
     const result = { url: location.href, selection: String(window.getSelection() || "").slice(0, 100000) }
     try {
       const live = document.documentElement
+      // Only the app's explicit article capture polls. Safari's one-shot
+      // operation keeps the URL and selected text even before the body exists.
+      if (!live || !document.body || (args.checkArticle && document.readyState === "loading")) {
+        result.phase = "loading"
+        return
+      }
+      if (args.checkArticle) {
+        const blocked = document.querySelectorAll(".tcaptcha-transform, iframe[src*='captcha'], .login-required, .post-unavailable")
+        for (const element of blocked) {
+          const style = window.getComputedStyle(element)
+          if (element.getClientRects().length > 0 && style.display !== "none" &&
+              style.visibility !== "hidden" && style.visibility !== "collapse") {
+            result.phase = "gate"
+            return
+          }
+        }
+      }
       const root = live.cloneNode(true)
       // Pair the static lists before removing nodes. Preserve offscreen slides and
       // drop CSS-hidden replies, templates and suggestions from the shared markup.
