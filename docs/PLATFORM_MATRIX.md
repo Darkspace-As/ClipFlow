@@ -32,7 +32,7 @@
 |71|LinkedIn|L2 公开动态|直连 259，work:linkedin，around the Moon|
 |72|Bluesky|L2 单帖|直连 355，work:bluesky，deep dives|
 |70|Snapchat|L1 短视频说明，直连未取得|仅回放 212，schema，pink lighting|
-|68|Pinterest|L1 图片描述，未验证原图|仅回放 297，summary，mesmerizing beauty|
+|68|Pinterest|L0 本样本拒收|旧页回放声明另一作品 ID，已验证拒绝错配，保留原链接|
 |86|Pixiv|L1 短描述，未验证作品图|仅回放 12，summary，奇诺|
 |87|DeviantArt|L1 作品简介，未验证作品图|仅回放 178，summary，artwork by|
 
@@ -43,12 +43,12 @@
 |6|知乎|L2 英文回答|直连 801，.RichText.ztext，groundbreaking sci-fi|
 |16|西瓜视频|L1 视频摘要|仅回放 84，summary，藻井|
 |17|腾讯视频|L1 短说明|仅回放 29，unrecorded，一分钟了解企业微信|
-|18|爱奇艺|L1 剧集卡片|仅回放 128，summary，觉醒年代|
+|18|爱奇艺|L2 剧集剧情|直连 79，.episodeIntro-brief，胡适从相识|
 |19|优酷|L1 剧集说明|仅回放 95，unrecorded，唐朝诡事录|
 |20|芒果TV|L1 节目卡片|仅回放 250，summary，千年文物|
 |21|搜狐视频|L1 视频摘要|仅回放 26，summary，宣德青花|
-|23|虎扑|L1 帖子摘要|仅回放 65，summary，预选赛将于|
-|26|好游快爆|L1 回答核对未命中|仅回放 62，.artCon > .content，不采信|
+|23|虎扑|L2 主帖|直连 1495，main-post-info 内正文，卡塔尔作为东道主，排除回复|
+|26|好游快爆|L2 问答|直连 127，问题与第一条可见署名解答，可移动的方块|
 |28|机核|L2 文章|直连 4709，.articlePage_content .story-show .public-DraftEditor-content，画面表现|
 
 ## 第4 批 · 新闻、旅行和音频
@@ -60,7 +60,7 @@
 |55|飞猪|L2 景点指南|直连 2373，.fliggy-geo-article .fliggy-geo-article-body，成人门票|
 |58|网易云音乐|L1 歌单短介绍，不含音频|直连 97，p#album-desc-more，街头烟火|
 |60|荔枝FM|L2 节目说明|直连 1378，.text-base > .break-words，故事核心|
-|74|Telegram|L1 频道预览|仅回放 299，summary，Channel owners|
+|74|Telegram|L2 公开频道消息|[直连](https://t.me/s/telegram/251) 420，data-post 匹配，Channel owners，未取私聊或邻帖|
 |79|WordPress|L2 官方博客文章|直连 3253，#wpblog-post-body，Student plan|
 |82|Dailymotion|L2 视频说明|直连 284，div[class^=VideoInfoDescription__descriptionText_]，official open movie|
 |83|Twitch|L1 片段摘要|仅回放 95，summary，Flight SMP|
@@ -74,8 +74,8 @@
 |30|LOFTER|L1 精选聚合，非单篇|仅回放 5194，unrecorded，原创第一|
 |36|开源中国|L1 帮助中心，非用户博客|直连 8800，.plan-text，运营源计划|
 |52|美团|L1 相册图注，未验证商户内容|直连 193，.pic-cont，北京烤鸭中国汉堡|
-|85|NicoNico|L1 说明核对未命中|仅回放 50，work:VideoObject，不采信|
-|90|Flickr|L1 图片说明，未验证作品图|仅回放 937，summary，Suggested image credit|
+|85|NicoNico|L2 视频作品说明|直连 50，VideoObject 作品 URL 匹配，レアな現象，未取视频|
+|90|Flickr|L1 图片说明|直连 1007，主图引用与作品号匹配，图片实存 0/1|
 |93|SoundCloud|L1 音频卡片|仅回放 130，summary，Apollo 13|
 |102|GitLab|L1 项目摘要，缺 README|仅回放 28，summary，Inkscape|
 |107|Hashnode|L2 技术文章|直连 6330，.reading-column .prose-reading，writing the code|
@@ -86,7 +86,7 @@
 
 |编号|平台|等级|结果|
 |---|---|---|---|
-|121|财新|L1|直连公开开头 213 字符，保留部分提示，不推断订阅正文|
+|121|财新|L2 公开博客，新闻 L1|[博客](https://fanpusci.blog.caixin.com/archives/214200)直连 12021，#the_content，生命短暂。订阅新闻仅公开开头 213|
 |122|虎嗅|L0|预检响应为动态外壳，需用户分享已加载页面|
 |123|IT之家|L2|直连 787，#paragraph，顶部的项目资源|
 |124|懂球帝|L0|公开页 HTTP 403，停止请求|
@@ -96,12 +96,26 @@
 |128|央视新闻|L2|直连 559，#content_area，名称征集活动|
 |129|Bandcamp|L0|访谈预检为加载提示，专辑说明待验证，不抓取音乐|
 
+## 第七至九批 · 图集、作品和典型页面
+
+|编号|本轮补充|实测范围|
+|---|---|---|
+|1|小红书 L2 图集|原分享链接直连 53 字符、正文图 9/9 共 165805 字节，公开评论 12 条|
+|2|抖音 L2 图集|原分享链接直连 37 字符、正文图 4/4 加封面 1 张共 276120 字节，评论 1 条|
+|4|哔哩哔哩 L2 视频说明|[新样本](https://www.bilibili.com/video/BV1eu4y1B7eJ/)直连 257，按 BV 绑定说明，含多级构造，保留视频地址|
+|15、61、67、102|目标类型仍未通过|头条文章未取得，YouTube、Reddit 无可用响应，GitLab README 只得项目摘要|
+
+第七批还排除了 Pinterest 错配与 DeviantArt 仅有封面的情况，Flickr 只获引用。两组已保存图集的总图片结果仍为部分取得，未把其他角色、评论配图、清晰度或完整评论计入已验证。第八批爱奇艺、虎扑、好游快爆、Telegram、NicoNico 已更新至各自原行。第九批另验证财新公开博客。访问失败没有推断具体账号权限。
+
+[本轮直连报告](platforms/PRODUCT_RESULTS.jsonl)保留 51 次核心库收件结果，包含 48 个不同来源和失败尝试。countsL2 是对该次样本的人工分级。probe.title 与 body 表示核对词命中，false 不等于无标题。zip 为 true 只代表往返成功，失败输入也可存档。部分报告来自该批修复之前，按最后一条和上表判断。核对词只用于验证，不参与解析。此前网页回放、附件另取和主动输入不混入此文件。
+
 ## 产品计数
 
-按唯一来源、指定类型的可读内容计数。**129 个入口，61 个有 L2 样本证据**。其余 68 个中，61 个部分完成或待确认，7 个单列外部阻塞。此数不代表 61 个站点的所有格式、图片、评论或 iOS 分享都已验证。
+按唯一来源、指定类型的可读内容计数。**129 个入口，70 个有 L2 样本证据**。其余 59 个中，52 个部分完成或待确认，7 个单列外部阻塞。此数不代表 70 个站点的所有格式、图片、评论或 iOS 分享都已验证。
 
 - 历史直连保留 34 个，按原表的样本类型和日期，仅计文本、作品说明、图注或含实存展示图的景点资料。其中 AllTrails 是公开嵌入页，复测曾失败。名单为 5 微博、9 酷安、22 AcFun、29 即刻、33 V2EX、34 CSDN、35 掘金、37 博客园、38 吾爱破解、42 东方财富、43 36氪、45 网易新闻、47 搜狐新闻、53 携程旅行、62 TikTok、63 X、64 Threads、65 Instagram、73 Mastodon、77 Medium、78 Substack、80 Blogger、81 Vimeo、91 Imgur、92 Spotify、94 Apple Podcasts、95 Goodreads、101 GitHub、103 Stack Overflow、104 Hacker News、106 DEV Community、112 TripAdvisor、117 Wikipedia、120 AllTrails。
-- 原 41 项中暂缓计入小红书、抖音、B 站、大众点评、喜马拉雅、Product Hunt、Strava。旧样本有短说明、地址、节目或路段字段，图集原件或核心内容不足以在当前标准下确认。
-- 原 49 项中，49 项回放、30 项选择性请求，28 项直连核对词命中，23 项计入 L2。另 9 项新入口贡献 4 项。余下 26 个旧来源仍按旧表保留回放或补充类型证据，包括 YouTube、微信公众号和 Reddit。
+- 原 41 项另有 3 个从本轮新实测计入。大众点评、喜马拉雅、Product Hunt、Strava 暂缓，原样本核心内容不足。
+- 49 个待确认项全部做了离线 HTML 回放。首轮选择 30 个直连，28 个正文核对词命中，23 个计入。补充 5 个后共 28 个计入。新增 9 项中 5 个计入。本轮贡献 3 + 28 + 5 = 36，和历史保留项无重叠。
+- 部分或待确认共 52 个，包括旧 41 项中 4 个、49 项中 21 个、其余 26 个旧来源和下厨房。旧表中 YouTube、微信公众号和 Reddit 等保留原有回放、补充类型或选文证据。
 - 单列 7 项为微信视频号、微信朋友圈、QQ 空间、Discord（只接受本人提供），以及当前被动态页面或访问条件阻塞的虎嗅、懂球帝、Bandcamp。
-- 复核时使用表中样本和核对词。旧清单的关键词有些只匹配标题，不能直接用作正文判据。核心验证工具 docs/verification/Breadth.swift 的 CLIPFLOW_TRACE_RULE=1 输出匹配依据。用于比较的回放不提交网页或用户材料。
+- 复核时使用表中样本和核对词。核心验证工具 docs/verification/Breadth.swift 的 CLIPFLOW_TRACE_RULE=1 输出匹配依据。用于比较的回放不提交网页或用户材料。

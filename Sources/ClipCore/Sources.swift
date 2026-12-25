@@ -175,6 +175,9 @@ struct PageAdapter: SourceAdapter {
             return digits("id").map { url.path + "/" + $0 }
         case "apple-podcasts" where items.contains(where:{ $0.name == "i" }): return digits("i").map { "episode/" + $0 }
         case "reddit" where host == "redd.it": return url.path.wholeMatch(of:#//[a-zA-Z0-9]+/#).map { String($0.output.dropFirst()) }
+        case "caixin" where host.hasSuffix(".blog.caixin.com"):
+            guard let article = url.path.wholeMatch(of:#//archives/([0-9]{1,16})/?/#) else { return nil }
+            return host + "/archives/" + article.1
         case "telegram" where !definition.acceptsNetwork(url): return nil
         case "youtube" where !host.hasSuffix("youtu.be") && url.pathComponents.count == 2 && url.path != "/watch": return nil
         case "bilibili" where url.path.hasPrefix("/video/") && items.contains(where:{ $0.name == "p" }):
@@ -309,16 +312,20 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, (definition?.number ?? 0) > 120 || ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt"].contains(site),
+            if let site = definition?.id, (definition?.number ?? 0) > 120 || ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt","pinterest","deviantart","flickr"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
-                for node in try doc.select("head meta[property='og:url'], head link[rel=canonical]") {
+                // Pinterest sometimes streams the canonical metadata after the head.
+                let declarations = site == "pinterest" ? "meta[property='og:url'], link[rel=canonical]" :
+                    "head meta[property='og:url'], head link[rel=canonical]"
+                for node in try doc.select(declarations) {
                     guard let raw = node.field("content") ?? node.field("href"),
                           let declared = URL(string:raw,relativeTo:url)?.absoluteURL, declared.web,
                           contentID(declared) == key else {
                         c.title = url.host ?? name
                         c.bodyResult = .failed
+                        c.canonical = url.absoluteString
                         c.warnings = ["页面声明的作品与原址不一致，请核对链接或重新分享目标页。"]
                         return c
                     }
@@ -1025,6 +1032,21 @@ struct PageAdapter: SourceAdapter {
                 root = try candidates.first { try !$0.select("a[href*='/status/\(id)']").isEmpty() }
             }
         }
+        if definition?.id == "telegram", let url, url.path.hasPrefix("/s/") {
+            guard matched == "site:telegram-post", let root, let id = c.sourceID else { return unavailable() }
+            let channel = String(id.prefix { $0 != "/" })
+            c.title = "Telegram · " + id
+            c.author = "@" + channel
+            c.publishedText = nil
+            c.profile = nil
+            c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !c.markdown.isEmpty else { return unavailable() }
+            c.contentRule = matched
+            c.bodyResult = .partial
+            c.warnings.append("仅保存该公开消息的可见文字。")
+            c.assets = md.assets
+            return c
+        }
         if let root, !domestic, c.publishedText == nil,
            !["yelp","ebay","etsy","tripadvisor","alltrails"].contains(definition?.id ?? "") {
             c.publishedText = get("time[datetime]","datetime",root) ?? get(".publish-time",nil,root)
@@ -1121,7 +1143,10 @@ struct PageAdapter: SourceAdapter {
             if !c.markdown.isEmpty {
                 c.bodyResult = .saved
                 c.contentRule = matched ?? (definition == nil ? "article" : nil)
-                if definition?.id == "caixin" {
+                if matched == "site:caixin-blog" {
+                    c.sourceKind = "文章"
+                    c.author = get(".author_detail p.name") ?? c.author
+                } else if definition?.id == "caixin" {
                     c.bodyResult = .partial
                     c.warnings.append("仅保存财新公开可见段落，全文可能需要订阅。")
                 } else if ["gamersky","ali213"].contains(definition?.id ?? ""),
@@ -1129,6 +1154,17 @@ struct PageAdapter: SourceAdapter {
                     c.bodyResult = .partial
                     c.warnings.append("仅保存当前分页，可从原文继续阅读。")
                 }
+            }
+        }
+        if definition?.id == "3839", c.sourceID?.hasPrefix("wenda/") == true,
+           let question = get(".artCon .artName"), let root, root.hasClass("content") {
+            c.sourceKind = "问答"
+            c.markdown = Clip.sharedLiteral(question) + "\n\n" + c.markdown
+            if let answer = try doc.select("#reply_con .replyArea > .reply-item .content").first(),
+               let name = get(".user .name",nil,answer), let text = get(".text",nil,answer) {
+                c.markdown += "\n\n## 参考解答 · " + Clip.sharedLiteral(name) + "\n\n" + Clip.sharedLiteral(text)
+                c.bodyResult = .partial
+                c.warnings.append("仅保存问题和第一条可见参考解答。")
             }
         }
         if c.markdown.isEmpty, definition?.id == "zhidao", let url,
@@ -1152,7 +1188,7 @@ struct PageAdapter: SourceAdapter {
         if broad, root == nil, c.markdown.isEmpty {
             try visibleSection(doc,url:url,clip:&c)
         }
-        if c.markdown.isEmpty, let url, let id = c.sourceID,
+        if c.markdown.isEmpty, url != nil, let id = c.sourceID,
            ["dailymotion","niconico"].contains(definition?.id ?? ""),
            schema.data.str("@type") == "VideoObject",
            let page = URL(string:schema.data.str("url")), contentID(page) == id,
@@ -1287,6 +1323,37 @@ struct PageAdapter: SourceAdapter {
             for image in try doc.select(".image-item .image-wrap img") { _ = md.add(image.pictureSource,.image,nil) }
         }
         var poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
+        // A public display image must come from the work itself. An OG card
+        // alone never upgrades to an inline image. Ignore sidebar thumbnails.
+        if ["flickr","deviantart"].contains(definition?.id ?? ""),
+           let id = c.sourceID, let url, contentID(url) == id,
+           let canonical = get("head link[rel=canonical]","href").flatMap({ URL(string:$0,relativeTo:url)?.absoluteURL }),
+           contentID(canonical) == id {
+            var photo:Element?
+            if definition?.id == "flickr" {
+                let mains = try doc.select("img.main-photo[src]")
+                if mains.size() == 1, let main = mains.first(), let raw = main.field("src"),
+                   let picture = URL(string:raw,relativeTo:url)?.absoluteURL,
+                   picture.host == "live.staticflickr.com", picture.lastPathComponent.hasPrefix(id + "_") {
+                    photo = main
+                }
+            } else if definition?.id == "deviantart" {
+                let mains = try doc.select("img[property=contentUrl][fetchpriority=high]")
+                if mains.size() == 1, let main = mains.first(), let raw = main.field("src"),
+                   let poster, let picture = URL(string:raw), picture.host?.hasSuffix(".wixmp.com") == true,
+                   picture.host == URL(string:poster)?.host,
+                   raw == poster || main.field("srcset")?.split(separator:",").contains(where:{ part in
+                       part.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) == poster
+                   }) == true {
+                    photo = main
+                }
+            }
+            if let photo, let raw = photo.field("src"), let image = md.add(raw,.image,photo.field("alt")) {
+                if !c.markdown.contains("](" + image + ")") { c.markdown += "\n\n![作品展示图](" + image + ")" }
+                c.contentRule = "displayPhoto"
+                poster = nil
+            }
+        }
         if definition?.id == "mgtv", poster?.hasPrefix("https://static.hitv.com/pc/icons/") == true { poster = nil }
         if definition?.id == "imgur", fragment != nil { poster = nil }
         if definition?.id == "google-maps" { poster = nil }

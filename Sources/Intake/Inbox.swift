@@ -174,8 +174,9 @@ public struct Inbox {
 
     /// Only a completed batch is visible. Moving a child consumes that entry,
     /// so reopening after interruption cannot enqueue an already delivered URL.
-    private func deliverBatches() throws {
+    private func deliverBatches() throws -> Bool {
         let fm = FileManager.default
+        var incomplete = false
         try fm.createDirectory(at:pending,withIntermediateDirectories:true)
         for batch in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil) {
             let name = batch.lastPathComponent
@@ -188,14 +189,17 @@ public struct Inbox {
                     catch { if fm.fileExists(atPath:member.path) { throw error } }
                 }
                 if try fm.contentsOfDirectory(atPath:batch.path).isEmpty { try fm.removeItem(at:batch) }
-            } catch { if fm.fileExists(atPath:batch.path) { throw error } }
+            } catch {
+                // A damaged or locked batch should not hold up unrelated shares.
+                if fm.fileExists(atPath:batch.path) { incomplete = true }
+            }
         }
+        return incomplete
     }
 
     public func scan() throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
         let fm = FileManager.default
-        var pendingDelivery = false
-        do { try deliverBatches() } catch { pendingDelivery = true }
+        let pendingDelivery = (try? deliverBatches()) ?? true
         var inputs = [Input](), unreadable = [UUID]()
         for dir in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) {
             guard let id = UUID(uuidString:dir.lastPathComponent) else { continue }

@@ -211,6 +211,13 @@ final class BreadthTests:XCTestCase {
             return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.visible,limit:10)
         }
         let post = try await parse("mp.weixin.qq.com/s/abc","<div id=activity-name>文章</div><a id=js_name>甲</a><div id=js_content>第一<img data-src='/a.png'><div class=advertisement>广告</div>第二<img data-src='/b.png'></div>")
+        let wrongPin = try await parse("www.pinterest.com/pin/123/", """
+            <body><h1>误导内容</h1><link rel="canonical" href="https://www.pinterest.com/pin/456/">
+            <meta property="og:image" content="https://example.org/b.jpg"></body>
+            """)
+        XCTAssertEqual(wrongPin.bodyResult,.failed)
+        XCTAssertTrue(wrongPin.assets.isEmpty)
+        XCTAssertEqual(wrongPin.canonical,wrongPin.original)
         XCTAssertEqual(post.author,"甲")
         XCTAssertEqual(post.assets.compactMap(\.source),["https://mp.weixin.qq.com/a.png","https://mp.weixin.qq.com/b.png"])
         XCTAssertFalse(post.markdown.contains("广告"))

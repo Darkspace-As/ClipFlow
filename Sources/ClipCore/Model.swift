@@ -163,6 +163,7 @@ public struct Clip: Codable, Identifiable {
         guard let rule = contentRule else { return nil }
         if rule.hasPrefix("site:") { return "来源页面正文区" }
         if rule.hasPrefix("work:") { return "作品公开字段" }
+        if rule == "displayPhoto" { return "作品展示图与页面说明" }
         if rule == "summary" { return "页面摘要" }
         if rule == "schema" { return "网页结构化数据" }
         if rule == "article" { return "网页通用正文区" }

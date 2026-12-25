@@ -228,6 +228,27 @@ extension PageAdapter {
                 return answer
             }
         }
+        if definition?.id == "telegram", let url, let id = contentID(url), url.path.hasPrefix("/s/") {
+            // Channel pages contain several adjacent posts. Never take the
+            // nearest post if the permalink was deleted or hidden.
+            let posts = try doc.select(".tgme_widget_message[data-post]").array().filter {
+                $0.field("data-post")?.lowercased() == id.lowercased()
+            }
+            guard posts.count == 1, let post = posts.first else { return nil }
+            let texts = try post.select(".tgme_widget_message_text")
+            guard texts.size() == 1 else { return nil }
+            matched = "site:telegram-post"
+            return texts.first()
+        }
+        if definition?.id == "hupu", try !doc.select(".post-reply-list-content").isEmpty() {
+            try doc.select(".post-reply-list-content").remove()
+        }
+        if definition?.id == "caixin", let url, url.host?.hasSuffix(".blog.caixin.com") == true {
+            let articles = try doc.select(".blog-content .textbox #the_content")
+            guard contentID(url) != nil, articles.size() == 1 else { return nil }
+            matched = "site:caixin-blog"
+            return articles.first()
+        }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
         if definition?.id == "tieba", let post = try doc.select(".l_post").first() {
@@ -665,7 +686,7 @@ extension PageAdapter {
             selector = ".mhy-user-card__link .mhy-account-title__name"
         case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
-        case "caixin": selector = "#author_baidu"
+        case "caixin": selector = "#author_baidu, .blog-content .author_detail p.name"
         case "ithome": selector = "#author_baidu strong, #author_baidu"
         case "xiachufang": selector = ".recipe-show .author .name"
         case "bandcamp": selector = "#name-section [itemprop=byArtist] a"
