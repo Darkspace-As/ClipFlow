@@ -38,8 +38,8 @@ private final class Probe: WebClient {
 }
 
 @main struct Breadth {
-    static func require(_ condition:Bool) throws {
-        if !condition { throw Problem("校验失败") }
+    static func require(_ condition:Bool, line:Int = #line) throws {
+        if !condition { throw Problem("校验失败，Breadth.swift 第 \(line) 行") }
     }
     static func main() async throws {
         let args = CommandLine.arguments
@@ -67,8 +67,21 @@ private final class Probe: WebClient {
         let selection = env["CLIPFLOW_EXCERPT_FILE"]
         let share = env["CLIPFLOW_SHARE_FILE"]
         let files = env["CLIPFLOW_ATTACHMENT"].map { [URL(fileURLWithPath:$0)] } ?? []
+        let lib = Library(inbox:inbox,web:probe)
+        let loaded = env["CLIPFLOW_PAGE_FILE"]
         let id: UUID
-        if let share {
+        if let loaded {
+            try require(fileInput == nil && selection == nil && share == nil && files.isEmpty &&
+                        env["CLIPFLOW_HTML_FILE"] == nil && env["CLIPFLOW_LIVE"] == nil && env["CLIPFLOW_IMAGES"] == nil)
+            probe.transport = "rendered"
+            let html = try String(contentsOfFile:loaded,encoding:.utf8)
+            var clip = Clip()
+            clip.platform = platform.name
+            clip.original = args[2]
+            clip.sourceID = PageAdapter.forURL(url).contentID(url)
+            let page = try RenderedPage.checked(["url":args[2],"html":html],before:url,after:url,clip:clip)
+            id = try await lib.enqueuePage(page,for:clip)
+        } else if let share {
             try require(fileInput == nil && selection == nil && files.isEmpty && env["CLIPFLOW_HTML_FILE"] == nil &&
                         env["CLIPFLOW_READABLE_FILE"] == nil && env["CLIPFLOW_LIVE"] != "1" && env["CLIPFLOW_IMAGES"] != "1")
             probe.localOnly = true
@@ -132,8 +145,11 @@ private final class Probe: WebClient {
         options.pictures = env["CLIPFLOW_IMAGES"] == "1"
         options.mode = .first
         options.commentPageBudget = 1
-        let lib = Library(inbox:inbox,web:probe)
         let c = try await lib.prepare(incoming,options:options)
+        if loaded != nil {
+            try require(incoming.forceVersion == true && incoming.renderedURL == args[2])
+            try require(c.provenance == "用户确认的已加载网页" && c.sourceID == incoming.resolvedPostID)
+        }
         try require(!probe.attemptedAccess)
         let preview = try await lib.preview(id)
         try require(preview?.markdown == c.markdown && c.platformID == platform.id)
@@ -178,6 +194,12 @@ private final class Probe: WebClient {
         if probe.transport == "rendered", c.platformID == "miyoushe" {
             if c.sourceID == "ys/article/4957262" { try require(checked.handle == "81866909") }
             if c.sourceID == "ys/article/60287844" { try require(checked.handle == "75276550") }
+            if c.sourceID == "ys/article/79329515" {
+                try require(checked.handle == "75276550" && checked.author == "原神米游姬")
+                try require(checked.publishedText == "11-04" && checked.published == nil)
+                try require(checked.markdown.contains("护身符") && checked.markdown.contains("联系客服"))
+                try require(checked.pictures.filter { $0.role != .icon }.count == 2)
+            }
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
@@ -244,7 +266,11 @@ private final class Probe: WebClient {
                 try require(checked.canonical == "https://codepen.io/purnama_A/pen/wrPKgL")
                 try require(checked.pictures.filter { $0.role != .icon }.map(\.role) == [.thumbnail] && checked.markdown.contains("drag and drop"))
             case ("dribbble", "18895539"):
-                try require(checked.sourceDetails == "分享预览图 1600 × 1200 · 配套视频上传时间 2022-07-26 10:51:36 -0400")
+                // The share preprocessor removes all scripts, including the
+                // companion video's JSON-LD. Never infer the missing timestamp.
+                let detail = probe.transport == "rendered" ? "分享预览图 1600 × 1200" :
+                    "分享预览图 1600 × 1200 · 配套视频上传时间 2022-07-26 10:51:36 -0400"
+                try require(checked.sourceDetails == detail)
                 try require(checked.publishedText == nil && checked.uploadedText == nil)
                 try require(checked.author == "Phenomenon Studio" && checked.handle == "phenomenonstudio")
                 try require(checked.profile == "https://dribbble.com/phenomenonstudio" && checked.pictures.filter { [.image,.cover,.thumbnail].contains($0.role) }.count == 7)
@@ -411,6 +437,10 @@ private final class Probe: WebClient {
             "images":art.count,"saved":art.filter { $0.path != nil }.count,"attempted":options.pictures,
             "video":c.assets.contains { $0.role == .video },"comments":c.comments.count,"zip":true
         ]
+        if loaded != nil {
+            report["network"] = false
+            report["entry"] = "enqueuePage"
+        }
         if let fileInput {
             let documents = checked.assets.filter { $0.role == .document }
             guard checked.provenance == (routeFile ? "用户导入 " + routeType.uppercased() : "用户导入 HTML"), documents.count == 1,

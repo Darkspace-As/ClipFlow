@@ -82,6 +82,18 @@ public struct RenderedPage {
         return true
     }
 
+    // Some legacy item pages still declare an http canonical. Compare it
+    // to the exact, already validated HTTPS page. Never navigate to it.
+    static func matchesDeclaration(_ declared:URL, page:URL, clip:Clip) -> Bool {
+        if matches(declared,clip:clip) { return true }
+        guard declared.scheme == "http", declared.host == "www.ebay.com",
+              declared.web, declared.port == nil, declared.path.hasPrefix("/itm/"),
+              declared.query == nil, declared.fragment == nil,
+              var parts = URLComponents(url:declared,resolvingAgainstBaseURL:false) else { return false }
+        parts.scheme = "https"
+        return parts.url == page && matches(page,clip:clip)
+    }
+
     public static func canOpen(_ clip: Clip) -> Bool {
         if manual(clip) {
             guard let url = entryURL(clip) else { return false }
@@ -121,7 +133,7 @@ extension Library {
         let site = PageAdapter.forURL(page.url)
         let preview = try await site.parse(html:page.html,url:page.url,original:clip.original,mode:.none,limit:0)
         if RenderedPage.manual(clip), let declared = try PageAdapter.importedPostURL(page.html),
-           !RenderedPage.matches(declared,clip:clip) { throw PostFailure.wrongPost }
+           !RenderedPage.matchesDeclaration(declared,page:page.url,clip:clip) { throw PostFailure.wrongPost }
         guard !preview.markdown.isEmpty, preview.bodyResult != .failed else {
             throw Problem("尚未识别到正文，请等页面加载、展开原文后再试。也可以用 Safari 分享选区。")
         }

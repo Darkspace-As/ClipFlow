@@ -40,8 +40,8 @@ struct PageAdapter: SourceAdapter {
         case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Wikipedia": return "breadth/1.1"
         case "腾讯新闻", "Reddit", "Trakt": return "breadth/1.2"
         case "Yelp", "eBay", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
-        case "Dribbble", "CodePen", "米游社": return "breadth/1.4"
-        case "百度知道": return "breadth/1.5"
+        case "Dribbble", "CodePen": return "breadth/1.4"
+        case "百度知道", "米游社": return "breadth/1.5"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
@@ -576,6 +576,10 @@ struct PageAdapter: SourceAdapter {
                     let value = try stamp.text()
                     if let match = value.wholeMatch(of:#/文章发表：([0-9]{4}-[0-9]{2}-[0-9]{2})/#) {
                         c.publishedText = String(match.1)
+                    } else if c.publishedText == nil,
+                              let short = value.wholeMatch(of:#/文章发表：((?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))/#) {
+                        // A month and day are not enough to assign a year.
+                        c.publishedText = String(short.1)
                     } else if value.hasPrefix("最后编辑：") { c.modifiedText = value }
                 }
             case "ximalaya": c.publishedText = c.publishedText ?? get(".sound-detail .category .time")

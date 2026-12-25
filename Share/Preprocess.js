@@ -33,6 +33,7 @@ var ExtensionPreprocessingJS = {
       // drop CSS-hidden replies, templates and suggestions from the shared markup.
       const source = live.querySelectorAll("*")
       const cloned = root.querySelectorAll("*")
+      const publicFacts = new WeakSet()
       for (let i = 0; i < source.length; i++) {
         const element = source[i]
         if (!document.body.contains(element) || !root.contains(cloned[i])) continue
@@ -41,6 +42,14 @@ var ExtensionPreprocessingJS = {
           continue
         }
         const style = window.getComputedStyle(element)
+        // A Yelp score is an inert numeric meta inside the visible rating.
+        // Its enclosing header and all ancestors still undergo visibility checks.
+        if (/^(www\.)?yelp\.com$/.test(location.hostname) && location.pathname.startsWith("/biz/") &&
+            element.matches(".biz-page-header [itemprop=aggregateRating] meta[itemprop=ratingValue]") &&
+            /^[0-5](?:\.[0-9]{1,2})?$/.test(element.content)) {
+          publicFacts.add(cloned[i])
+          continue
+        }
         if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
           cloned[i].remove()
         } else if (element.matches(".link-section-user .link-data__time") &&
@@ -77,6 +86,61 @@ var ExtensionPreprocessingJS = {
           node.replaceWith(fragment)
         }
       })
+      // The old listing places three public offer fields inside a purchase
+      // form. Copy only their scalar values. Discard all controls, form state,
+      // links and free text, even for an otherwise matching product.
+      if (/^(www\.)?ebay\.com$/.test(location.hostname) && location.pathname.startsWith("/itm/")) {
+        for (const form of root.querySelectorAll("#mainContent form")) {
+          const facts = document.createElement("div")
+          const prices = document.createElement("div")
+          prices.id = "vi-mskumap-none"
+          for (const [selector, rule] of [
+            ["#vi-itm-cond[itemprop=itemCondition]", /^[\p{L}0-9 ()-]{1,50}$/u],
+            ["#vi-mskumap-none #prcIsum[itemprop=price]", /^[0-9]{1,14}(?:\.[0-9]{1,6})?$/],
+            ["#vi-mskumap-none [itemprop=priceCurrency]", /^[A-Z]{3}$/]
+          ]) {
+            const matches = form.querySelectorAll(selector)
+            const field = matches[0]
+            if (matches.length !== 1 || field.children.length || field.closest("[hidden],[aria-hidden=true],.hidden,.recommendations,[contenteditable]")) continue
+            const prop = field.getAttribute("itemprop")
+            const condition = prop === "itemCondition"
+            const value = condition ? field.textContent.trim() : field.getAttribute("content")
+            if (!value || !rule.test(value)) continue
+            const scalar = document.createElement("span")
+            scalar.setAttribute("itemprop",prop)
+            if (condition) {
+              scalar.id = "vi-itm-cond"
+              scalar.textContent = value
+              facts.appendChild(scalar)
+            } else {
+              if (prop === "price") scalar.id = "prcIsum"
+              scalar.setAttribute("content",value)
+              publicFacts.add(scalar)
+              prices.appendChild(scalar)
+            }
+          }
+          if (prices.children.length) facts.appendChild(prices)
+          if (facts.children.length && !form.matches("[hidden],[aria-hidden=true],.hidden,.recommendations,[contenteditable]")) form.before(facts)
+        }
+      }
+      root.querySelectorAll("head meta[name]").forEach(n => {
+        if (/csrf|xsrf|token|nonce|session|authorization/i.test(n.name)) n.remove()
+      })
+      // Allow one kind of inert permalink hint, never request the endpoint.
+      const pen = location.hostname === "codepen.io" && location.pathname.match(/^\/([\w-]+)\/(?:details|pen|full)\/([A-Za-z0-9]+)\/?$/)
+      if (location.hostname === "codepen.io") {
+        for (const hint of root.querySelectorAll("head link[rel=alternate][type='application/json+oembed']")) {
+          try {
+            const url = new URL(hint.getAttribute("href"))
+            if (pen && url.origin === "https://codepen.io" && !url.username && !url.password && !url.hash &&
+                url.pathname === "/api/oembed" && Array.from(url.searchParams).length === 2 &&
+                url.searchParams.get("format") === "json" &&
+                url.searchParams.get("url") === "https://codepen.io/" + pen[1] + "/pen/" + pen[2]) continue
+          } catch (_) {}
+          hint.remove()
+        }
+      }
+      const update = location.hostname === "roadmap.trakt.tv" && /^\/changelog\/[a-z0-9-]+\/?$/.test(location.pathname)
       root.querySelectorAll("script,style,iframe,noscript,object,embed,input,textarea,select,form,template,[hidden],[aria-hidden=true],[contenteditable]").forEach(n => n.remove())
       const keep = new Set(["name","property","content","rel","href","src","alt","poster","id","class","role","datetime","itemprop",
         "data-id","data-comment-id","data-parent-id","data-comment-body","data-author-id","data-comment-count",
@@ -105,6 +169,10 @@ var ExtensionPreprocessingJS = {
           if (a.name === "data-timestamp" && n.matches(".project-published .js-format-timestamp") && /^\d{10}$/.test(a.value)) continue
           if (a.name === "data-locationid" && n.matches(".savesHover") && /^\d{1,20}$/.test(a.value)) continue
           if (a.name === "data-shot-id" && /^\d+$/.test(a.value) && n.matches(".shot-media-container")) continue
+          if (pen && a.name === "type" && n.matches("head link[rel=alternate][type='application/json+oembed']")) continue
+          if (update && (a.name === "data-pt-id" || a.name === "data-pt-entry-page") &&
+              n.matches("article.pt-entry-page") && /^[a-f0-9]{24}$/.test(a.value) &&
+              n.getAttribute("data-pt-id") === n.getAttribute("data-pt-entry-page")) continue
           if ((a.name === "data-automation" && ["aboutTheProperty","attraction-description"].includes(a.value)) ||
               (a.name === "data-test" && a.value === "post-description") ||
               (a.name === "data-test-id" && a.value === "post-content")) continue
@@ -112,7 +180,7 @@ var ExtensionPreprocessingJS = {
             n.setAttribute(a.name, "")
             continue
           }
-          if (!keep.has(a.name) || (a.name === "content" && !n.matches("[itemprop=datePublished],[itemprop=url]") &&
+          if (!keep.has(a.name) || (a.name === "content" && !publicFacts.has(n) && !n.matches("[itemprop=datePublished],[itemprop=url]") &&
               !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
             n.removeAttribute(a.name)
           }

@@ -94,6 +94,15 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(original.sourceDetails,"页面标价 24.50 EUR")
         XCTAssertTrue(original.matches("24.50"))
         XCTAssertFalse(original.matches("888"))
+        let current = try XCTUnwrap(URL(string:"https://" + product))
+        let old = try XCTUnwrap(URL(string:"http://" + product))
+        XCTAssertFalse(RenderedPage.matches(old,clip:original))
+        XCTAssertTrue(RenderedPage.matchesDeclaration(old,page:current,clip:original))
+        for value in ["http://www.ebay.com/itm/54321","http://www.ebay.com/itm/12345?other=1",
+                      "http://www.ebay.com:80/itm/12345","http://www.ebay.com/itm/other/12345"] {
+            let declared = try XCTUnwrap(URL(string:value))
+            XCTAssertFalse(RenderedPage.matchesDeclaration(declared,page:current,clip:original))
+        }
         let switched = try await parse("www.ebay.com/itm/56789",html)
         XCTAssertEqual(switched.bodyResult,.failed)
         let other = try await parse(product,html.replacingOccurrences(of:">12345<",with:">56789<"))
@@ -789,6 +798,10 @@ final class RotationTests: XCTestCase {
         """
         let match = try await parse("www.miyoushe.com/ys/article/51181478",post)
         XCTAssertEqual(match.handle,"123")
+        let short = try await parse("www.miyoushe.com/ys/article/51181478",post +
+            "<div class=mhy-article-page-updatetime><span>文章发表：11-04</span></div>")
+        XCTAssertEqual(short.publishedText,"11-04")
+        XCTAssertNil(short.published)
         XCTAssertEqual(match.profile,"https://www.miyoushe.com/ys/accountCenter/postList?id=123")
         let mismatch = try await parse("www.miyoushe.com/ys/article/51181478",
                                         "<link rel=canonical href='/sr/article/51181478'>" + post)
