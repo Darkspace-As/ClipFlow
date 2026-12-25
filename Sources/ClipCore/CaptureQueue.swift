@@ -12,8 +12,8 @@ public struct CaptureQueue {
 extension Library {
     private func interruption(_ id:UUID) -> URL { inbox.folder(id).at("interrupted.json") }
 
-    public func captureQueue() throws -> CaptureQueue {
-        let scan = try inbox.scan()
+    public func captureQueue(excluding known:Set<UUID> = []) throws -> CaptureQueue {
+        let scan = try inbox.scan(excluding:known)
         var previews = [UUID:Clip](), failures = [UUID:String]()
         for input in scan.inputs {
             let id = input.id

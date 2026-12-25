@@ -91,8 +91,7 @@ struct Shelf:View {
         return group == .images ? .grid : layout.wrappedValue
     }
     @MainActor private func refreshLibrary() async {
-        do { try await store.refresh() }
-        catch { if !Task.isCancelled { store.alert = error.localizedDescription } }
+        await store.reloadInbox()
     }
     private func matchingRows(_ query:String) -> [Clip] {
         if var view = definition {

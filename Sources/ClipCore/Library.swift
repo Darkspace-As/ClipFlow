@@ -435,7 +435,16 @@ public actor Library {
                 options.sourceOnly = true
                 c.warnings.append("此来源仅接收你主动提供的内容。可附上已打开的页面、文字或截图。")
             }
-            if html == nil, let link, !options.sourceOnly, pin == nil {
+            // For an explicit image address use the bounded picture pipeline,
+            // including its retry state. Never reinterpret a platform post as a file.
+            let pictureLink = link.flatMap { url -> URL? in
+                guard !options.sourceOnly, html == nil, pin == nil, input.files.isEmpty,
+                      PlatformRegistry.match(url) == nil, PublicWeb.allowed(url),
+                      ["jpg","jpeg","png","gif","webp","avif","heic","svg"].contains(url.pathExtension.lowercased())
+                else { return nil }
+                return url
+            }
+            if html == nil, let link, !options.sourceOnly, pin == nil, pictureLink == nil {
                 let fetch = try await web.get(PageAdapter.pageRequest(link),image:false)
                 let site = PageAdapter.forURL(link)
                 if site.definition != nil {
@@ -471,6 +480,12 @@ public actor Library {
                 }
                 trail.apply(to:&c)
                 c.sharedText = input.text.blankNil
+            } else if let pictureLink {
+                c.title = String(pictureLink.lastPathComponent.prefix(160))
+                c.provenance = "图片直链"
+                c.sourceKind = "图片"
+                c.bodyResult = .skipped
+                c.assets = [Asset(role:.image,order:0,source:pictureLink.absoluteString)]
             } else if let document, let link {
                 try PublicFiling.capture(document,requested:link,to:temp,clip:&c)
             } else if let html, !options.sourceOnly {
@@ -656,16 +671,7 @@ public actor Library {
         return c
     }
     static func isPicture(_ data:Data, _ ext:String) -> Bool {
-        switch ext {
-        case "jpg": return data.starts(with:[0xff,0xd8,0xff])
-        case "png": return data.starts(with:[137,80,78,71,13,10,26,10])
-        case "svg": return PassiveSVG.accepts(data)
-        case "gif": return data.starts(with:"GIF8".utf8)
-        case "webp": return data.starts(with:"RIFF".utf8) && data.dropFirst(8).starts(with:"WEBP".utf8)
-        case "avif": return data.dropFirst(4).starts(with:"ftypavif".utf8)
-        case "heic": return data.dropFirst(4).starts(with:"ftyphei".utf8)
-        default: return false
-        }
+        ext == "svg" ? PassiveSVG.accepts(data) : Receipt.rasterSuffix(data) == ext
     }
     @discardableResult public func save(_ edited:Clip, duplicates:DuplicatePolicy = .version,
                                         applyRules:Bool = false, platformTag:Bool = false, at now:Date = Date()) throws -> Clip {

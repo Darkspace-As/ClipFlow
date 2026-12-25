@@ -212,12 +212,14 @@ public struct Inbox {
         return incomplete
     }
 
-    public func scan() throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
+    /// A foreground observer can look for newly published directories without
+    /// decoding every queued Safari page a second time.
+    public func scan(excluding known:Set<UUID> = []) throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
         let fm = FileManager.default
         let pendingDelivery = (try? deliverBatches()) ?? true
         var inputs = [Input](), unreadable = [UUID]()
         for dir in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) {
-            guard let id = UUID(uuidString:dir.lastPathComponent) else { continue }
+            guard let id = UUID(uuidString:dir.lastPathComponent), !known.contains(id) else { continue }
             do {
                 let input = try JSONDecoder().decode(Input.self, from:Data(contentsOf:dir.appendingPathComponent("input.json")))
                 guard input.id == id, input.files.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && !$0.contains("\\") })
@@ -242,6 +244,17 @@ public final class Receipt {
     private var total = 0
     private var committed = false
     public static let allowed = Set("png jpg jpeg heic heif gif webp avif tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt gpx kml".split(separator: " ").map(String.init))
+    /// Generic image providers often return an extensionless lease. Read a
+    /// bounded header, never the whole image or any URL embedded in the file.
+    public static func rasterSuffix(_ data:Data) -> String? {
+        if data.starts(with:[0xff,0xd8,0xff]) { return "jpg" }
+        if data.starts(with:[137,80,78,71,13,10,26,10]) { return "png" }
+        if data.starts(with:"GIF8".utf8) { return "gif" }
+        if data.starts(with:"RIFF".utf8), data.dropFirst(8).starts(with:"WEBP".utf8) { return "webp" }
+        if data.dropFirst(4).starts(with:"ftypavif".utf8) { return "avif" }
+        if data.dropFirst(4).starts(with:"ftyphei".utf8) { return "heic" }
+        return nil
+    }
     init(inbox: Inbox) throws {
         self.inbox = inbox
         staging = inbox.pending.appendingPathComponent("." + input.id.uuidString)
@@ -256,7 +269,8 @@ public final class Receipt {
         fileprivate let remaining: Int
         public func copy(_ source: URL, fallback: String? = nil) throws -> Attachment {
             let suffix = source.pathExtension.lowercased()
-            let ext = (["","tmp","temp"].contains(suffix) ? fallback ?? "" : suffix).lowercased()
+            let temporary = ["","tmp","temp"].contains(suffix)
+            var ext = temporary ? (fallback ?? "").lowercased() : suffix
             let fm = FileManager.default
             func size(_ url: URL) throws -> Int {
                 let facts = try fm.attributesOfItem(atPath:url.path)
@@ -265,9 +279,17 @@ public final class Receipt {
                 else { throw Problem("文件无效或超出限制，请分批导入。") }
                 return n
             }
-            guard source.isFileURL, Receipt.allowed.contains(ext) || ext == "zip" else { throw Problem("不支持此附件类型。") }
-            if ext == "zip", index > 0 { throw Problem("请每次单独分享一份摘存 ZIP。") }
+            guard source.isFileURL else { throw Problem("请从文件 App 重新分享。") }
             let expected = try size(source)
+            if temporary, ["","jpg","jpeg","png","gif","webp","avif","heic"].contains(ext) {
+                let handle = try FileHandle(forReadingFrom:source)
+                defer { try? handle.close() }
+                if let header = try handle.read(upToCount:32), let actual = Receipt.rasterSuffix(header) {
+                    ext = actual
+                }
+            }
+            guard Receipt.allowed.contains(ext) || ext == "zip" else { throw Problem("不支持此附件类型。") }
+            if ext == "zip", index > 0 { throw Problem("请每次单独分享一份摘存 ZIP。") }
             let destination = folder.appendingPathComponent("\(index)." + ext)
             try fm.copyItem(at:source,to:destination)
             do {

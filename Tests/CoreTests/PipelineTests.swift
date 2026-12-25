@@ -44,6 +44,22 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testActiveInboxOnlySeesNewPublishedReceipts() async throws {
+        let first = try inbox.enqueue("第一条")
+        let delivery = try inbox.start()
+        delivery.input.link = "https://example.org/one"
+        delivery.input.extensionBuild = "2"
+        let store = Library(inbox:inbox)
+        let staging = try await store.captureQueue(excluding:[first])
+        XCTAssertTrue(staging.inputs.isEmpty)
+        try delivery.commit(additionalLinks:["https://example.org/two"])
+        let delta = try await store.captureQueue(excluding:[first])
+        XCTAssertEqual(delta.inputs.map(\.extensionBuild),["2","2"])
+        let next = try await store.captureQueue(excluding:Set(delta.inputs.map(\.id) + [first]))
+        XCTAssertTrue(next.inputs.isEmpty)
+        XCTAssertEqual(try inbox.list().count,3)
+    }
+
     func testBatchPublicationAndRecovery() async throws {
         let receipt = try inbox.start()
         receipt.input.link = "https://example.org/first"

@@ -64,6 +64,29 @@ final class RecoveryTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
     }
 
+    func testDirectImageUsesResponseTypeAndRespectsDownloadChoice() async throws {
+        let web = RecoveryWeb()
+        let store = Library(inbox:inbox,web:web)
+        let address = "https://images.example.org/not-a-page.JPG?size=800"
+        try inbox.enqueue(address)
+        let input = try XCTUnwrap(inbox.list().first)
+        var options = Options()
+        options.pictures = false
+        let link = try await store.processReceipt(input,options:options)
+        XCTAssertEqual(link.assets.first?.result,.skipped)
+        let before = await web.visited
+        XCTAssertTrue(before.isEmpty)
+        let preview = try await store.processReceipt(input,options:Options(),explicit:true)
+        let saved = try await store.save(preview)
+        XCTAssertEqual(saved.assets.first?.path,"assets/0.png")
+        XCTAssertEqual(saved.original,address)
+        let output = try await store.export(saved,zipped:false)
+        defer { try? fm.removeItem(at:output.deletingLastPathComponent()) }
+        XCTAssertTrue(try String(contentsOf:output.at("article.md"),encoding:.utf8).contains("](assets/0.png)"))
+        let requests = await web.visited
+        XCTAssertEqual(requests,["/not-a-page.JPG"])
+    }
+
     func testPassiveVectorRejectsActiveContentAtDownloadAndRestore() throws {
         let start = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'>"
         let shape = "<path d='M0 1 L5 4 Z' style='fill:#005599'/>"

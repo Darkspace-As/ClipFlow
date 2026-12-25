@@ -137,6 +137,7 @@ struct CaptureList:View {
                 }
             }
         }
+        .refreshable { await store.reloadInbox() }
         .disabled(copyingEvidence)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of:store.pendingDrop,initial:true) { _,raw in

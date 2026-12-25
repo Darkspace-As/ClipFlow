@@ -117,13 +117,7 @@ struct SaveToInboxIntent: AppIntent {
         } catch { organizationError = error.localizedDescription }
         let snapshot = try await library.captureQueue()
         queue = snapshot.inputs
-        // Report only a receipt actually seen by this app session. Do not
-        // retain its text, URL, file names or a permanent activity history.
-        for input in snapshot.inputs {
-            if let build = input.extensionBuild, input.received > (lastShareDelivery?.received ?? .distantPast) {
-                lastShareDelivery = (input.received,build)
-            }
-        }
+        noteShare(snapshot.inputs)
         previews = snapshot.previews
         failed = snapshot.failures.filter { $0.key != current }
         var issues = [String]()
@@ -136,6 +130,46 @@ struct SaveToInboxIntent: AppIntent {
             index.sync(clips)
         }
         if selection == nil { selected = nil }
+    }
+    private func noteShare(_ inputs:[Input]) {
+        for input in inputs {
+            if let build = input.extensionBuild, input.received > (lastShareDelivery?.received ?? .distantPast) {
+                lastShareDelivery = (input.received,build)
+            }
+        }
+    }
+
+    // A split-screen share can arrive without any scene phase transition.
+    // Merge only unseen receipts. Never reset the current editor, reader or queue.
+    func receivePublished() async {
+        guard !loadingLibrary, !Task.isCancelled else { return }
+        do {
+            let delta = try await library.captureQueue(excluding:Set(queue.map(\.id)))
+            guard !Task.isCancelled else { return }
+            let known = Set(queue.map(\.id))
+            if recoveryNotice == nil, delta.pendingDelivery || !delta.unreadable.isEmpty {
+                recoveryNotice = "有新收件尚未送达或无法读取，原件已保留。请解锁后重试。"
+            }
+            let incoming = delta.inputs.filter { !known.contains($0.id) }
+            guard !incoming.isEmpty else { return }
+            noteShare(incoming)
+            for input in incoming {
+                previews[input.id] = delta.previews[input.id]
+                failed[input.id] = delta.failures[input.id]
+            }
+            queue = (queue + incoming).sorted { $0.received > $1.received }
+            if area != .inbox && incoming.contains(where:{ $0.extensionBuild != nil }) {
+                notice = "已收到分享，可在「收录」查看"
+            }
+            process()
+        } catch {
+            if !Task.isCancelled { recoveryNotice = "无法读取新分享，请解锁设备后重新读取。" }
+        }
+    }
+
+    func reloadInbox() async {
+        do { try await refresh(); process() }
+        catch { if !Task.isCancelled { alert = "读取收件箱失败，请确认设备已解锁或检查本机存储。" } }
     }
     func resume() {
         guard !resuming else { rescanRequested = true; return }

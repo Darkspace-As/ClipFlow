@@ -3,6 +3,32 @@ import Combine
 import ClipCore
 import Intake
 import CoreSpotlight
+import Darwin
+
+/// The directory is a wakeup signal only. Receipt.commit publishes by rename.
+/// No polling, and no file descriptor while locked or in the background.
+private enum DeliveryChanges {
+    @MainActor static func observe(_ store:Store) async {
+        let directory = store.library.inbox.pending
+        let fd = directory.withUnsafeFileSystemRepresentation { path in
+            path.map { Darwin.open($0,O_EVTONLY) } ?? -1
+        }
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor:fd,eventMask:.write,
+                                                               queue:.global(qos:.utility))
+        let (updates,stream) = AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingNewest(1))
+        source.setEventHandler { _ = stream.yield(()) }
+        source.setCancelHandler { _ = Darwin.close(fd) }
+        source.activate()
+        defer { source.cancel(); stream.finish() }
+        // Close the race between the initial scan and enabling notifications.
+        stream.yield(())
+        for await _ in updates {
+            do { try await Task.sleep(for:.milliseconds(180)) } catch { return }
+            await store.receivePublished()
+        }
+    }
+}
 
 enum Area:String,CaseIterable,Identifiable {
     case favorites = "收藏", categories = "分类", search = "搜索", inbox = "收录", tasks = "任务", starred = "星标"
@@ -78,6 +104,10 @@ struct Home:View {
                 if !locked, let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
                    let id = UUID(uuidString:value) { store.openIndexed(id) }
             }
+            .task(id:canObserveInbox) {
+                guard canObserveInbox else { return }
+                await DeliveryChanges.observe(store)
+            }
             .task(id:coverSource) { await updateCover() }
             .environment(\.paper,effectiveTheme.paper(hue:hue,cover:cover))
             .preferredColorScheme(effectiveTheme.scheme)
@@ -116,6 +146,10 @@ struct Home:View {
             .modifier(AutomaticLibraryBackup())
             .modifier(ICloudLibrarySync())
             .onChange(of:phase,initial:true) { _,p in if p == .active { activate() } }
+    }
+
+    private var canObserveInbox:Bool {
+        phase == .active && !locked && !store.localOnly && !store.loadingLibrary
     }
 
     private var coverSource:URL? {

@@ -16,23 +16,38 @@ extension URL {
     func startAccessingSecurityScopedResource() -> Bool { true }
     func stopAccessingSecurityScopedResource() {}
 }
-struct UTType {
+struct UTType:Equatable {
     var identifier = "public.plain-text"
-    let preferredFilenameExtension: String? = "txt"
+    init(identifier:String = "public.plain-text") { self.identifier = identifier }
+    init?(_ id:String) { self.identifier = id }
+    var preferredFilenameExtension:String? { self == .plainText ? "txt" : nil }
     static let url = Self(identifier:"public.url")
     static let fileURL = Self(identifier:"public.file-url")
     static let propertyList = Self(identifier:"com.apple.property-list")
+    static let plainText = Self()
+    static let image = Self(identifier:"public.image")
+    static let movie = Self(identifier:"public.movie")
+    static let pdf = Self(identifier:"com.adobe.pdf")
+    static let html = Self(identifier:"public.html")
+    static let zip = Self(identifier:"public.zip-archive")
+    func conforms(to type:Self) -> Bool {
+        self == type || (self == .fileURL && type == .url) || (identifier == "public.jpeg" && type == .image)
+    }
 }
 struct NSItemProvider {
     let source: URL?
     var neverReturns = false
     var registeredTypeIdentifiers = ["public.url"]
+    var expiredURL = false
+    func hasItemConformingToTypeIdentifier(_ name:String) -> Bool { registeredTypeIdentifiers.contains(name) }
     let finished = DispatchGroup()
     func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
                   completionHandler:@escaping @Sendable (NSSecureCoding?,Error?) -> Void) {
         if neverReturns { return }
         DispatchQueue.global().async(group:finished) { [source] in
-            if type == UTType.propertyList.identifier {
+            if expiredURL && type == UTType.fileURL.identifier {
+                completionHandler(nil,CocoaError(.fileReadNoSuchFile))
+            } else if type == UTType.propertyList.identifier {
                 let result = ["url":"https://example.org/post","html":"<p>原文</p>","selection":"选区"]
                 completionHandler([NSExtensionJavaScriptPreprocessingResultsKey:result] as NSDictionary,nil)
             } else if type == UTType.url.identifier, let source {
@@ -58,7 +73,7 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
 @main @MainActor struct Transfer {
 SWIFT
 # Keep the exact callback body under test, including its capture list and isolation.
-sed -n '/^    private func value<T:/,/^    @objc private func cancel()/ { /@objc private func cancel()/!p; }' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
+sed -n '/^    private func receive(/,/^    @objc private func cancel()/ { /@objc private func cancel()/!p; }' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
 cat >> "$scratch/Transfer.swift" <<'SWIFT'
     static func main() async throws {
         let transfer = Transfer()
@@ -79,6 +94,17 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let inbox = Inbox(root:root)
+        do {
+            let staged = try inbox.start()
+            _ = try await transfer.receive(preview,into:staged)
+            precondition(staged.input.link == "https://example.org/work" && staged.input.files.isEmpty)
+            let file = root.appendingPathComponent("lease.tmp")
+            try Data([137,80,78,71,13,10,26,10]).write(to:file)
+            let alternate = NSItemProvider(source:file,registeredTypeIdentifiers:["public.file-url","public.image"],expiredURL:true)
+            _ = try await transfer.receive(alternate,into:staged)
+            alternate.finished.wait()
+            precondition(staged.input.files == ["0.png"] && !FileManager.default.fileExists(atPath:file.path))
+        }
         let receipt = try inbox.start()
         do {
             try await transfer.copy(NSItemProvider(source:nil),UTType(),receipt)
@@ -130,7 +156,7 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
         do { try await task.value; fatalError("cancelled receipt committed") } catch is CancellationError {}
         let final = try inbox.list()
         precondition(final.count == 1)
-        print("PASS · Swift 6 Sendable callback · 80 ordered files incl ephemeral URL · limit enforced · Safari fields · missing input · cancellation")
+        print("PASS · Swift 6 Sendable callback · expired URL fallback · 80 ordered files incl ephemeral URL · limit enforced · Safari fields · missing input · cancellation")
     }
 }
 SWIFT

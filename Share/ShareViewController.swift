@@ -108,32 +108,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                     if let text = item.attributedContentText?.string { receipt.input.text += text + "\n" }
                     for provider in item.attachments ?? [] {
                         try Task.checkCancellation()
-                        if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
-                           let page = try await webPage(provider) {
-                            if let prior = receipt.input.link, prior != page.link { extra.append(prior) }
-                            receipt.input.link = page.link ?? receipt.input.link
-                            receipt.input.html = page.html
-                            receipt.input.selection = page.selection
-                        } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
-                                  let copied = try await copyFileURL(provider, plan:receipt.nextCopy(),fallback:extensionHint(provider)) {
-                            try receipt.accept(copied)
-                        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                                  let url = try await webLink(provider) {
-                            // A link provider may advertise a preview bitmap as a
-                            // second representation. Keep the work URL in that case.
-                            if receipt.input.link == nil { receipt.input.link = url.absoluteString }
-                            else if url.absoluteString != receipt.input.link { extra.append(url.absoluteString) }
-                        } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first(where: {
-                            $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) || $0.conforms(to:.html) || $0.conforms(to:.zip)
-                        }) {
-                            try await copy(provider,type,receipt)
-                        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                                  let text = try await value(provider, .plainText, decode: Self.sharedString) {
-                            receipt.input.text += text + "\n"
-                        } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) })
-                            .first(where:{ !$0.conforms(to:.url) && $0 != .propertyList }) {
-                            try await copy(provider,type,receipt)
-                        } else { throw Problem("无法接收此附件，请从文件 App 导入。") }
+                        if let other = try await receive(provider,into:receipt) { extra.append(other) }
                     }
                 }
                 // Safari selections may contain quoted URLs, not additional requests.
@@ -152,22 +127,66 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
         }
     }
 
-    private func extensionHint(_ provider:NSItemProvider) -> String? {
-        provider.registeredTypeIdentifiers.compactMap { UTType($0)?.preferredFilenameExtension }
+    /// Each provider contributes one representation. A file URL is a lease,
+    /// not content. If its lease is unavailable ask for the actual file once.
+    private func receive(_ provider:NSItemProvider, into receipt:Receipt) async throws -> String? {
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        let available = types.filter { !$0.conforms(to:.url) && $0 != .propertyList }
+        let media = available.first {
+            $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) ||
+            $0.conforms(to:.html) || $0.conforms(to:.zip)
+        }
+        let hint = available.compactMap(\.preferredFilenameExtension)
             .first(where:{ Receipt.allowed.contains($0) || $0 == "zip" })
+        if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
+           let page = try await webPage(provider) {
+            let prior = receipt.input.link
+            receipt.input.link = page.link ?? prior
+            receipt.input.html = page.html
+            receipt.input.selection = page.selection
+            return prior != page.link ? prior : nil
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            let alternative = media ?? available.first(where:{ $0.preferredFilenameExtension == hint && hint != nil })
+            if let copied = try await copyFileURL(provider, plan:receipt.nextCopy(),fallback:hint,
+                                              allowAlternative:alternative != nil) {
+                try receipt.accept(copied)
+            } else if let alternative {
+                try await copy(provider,alternative,receipt)
+            } else { throw Problem("分享的文件已失效，请重新分享或从文件 App 导入。") }
+            return nil
+        }
+        // A work URL outranks a preview bitmap from the same provider.
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = try await webLink(provider) {
+            if receipt.input.link == nil { receipt.input.link = url.absoluteString }
+            else if url.absoluteString != receipt.input.link { return url.absoluteString }
+        } else if let media {
+            try await copy(provider,media,receipt)
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                  let text = try await value(provider, .plainText, decode: Self.sharedString) {
+            receipt.input.text += text + "\n"
+        } else if let type = available.first {
+            try await copy(provider,type,receipt)
+        } else { throw Problem("无法接收此附件，请从文件 App 导入。") }
+        return nil
     }
 
     // The callback can run on any queue. Project each NSSecureCoding result
     // there and carry only a Sendable value back to the UI and mutable receipt.
     private func value<T: Sendable>(_ provider: NSItemProvider, _ type: UTType,
-                                    decode: @escaping @Sendable (Any) throws -> T?) async throws -> T? {
+                                    allowAlternative:Bool = false, decode: @escaping @Sendable (Any) throws -> T?) async throws -> T? {
         let request = ProviderRequest<T?>()
         let result: T? = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard request.install(continuation) else { return }
                 provider.loadItem(forTypeIdentifier:type.identifier,options:nil) { item,error in
                     request.complete {
-                        if let error { throw error }
+                        if let error {
+                            if allowAlternative, !(error is CancellationError),
+                               (error as NSError).code != NSUserCancelledError { return nil }
+                            throw error
+                        }
                         return try item.flatMap(decode)
                     }
                 }
@@ -211,12 +230,17 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
         }
     }
 
-    private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan, fallback:String? = nil) async throws -> Receipt.Attachment? {
-        try await value(provider, .fileURL) { item in
+    private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan, fallback:String? = nil,
+                             allowAlternative:Bool = false) async throws -> Receipt.Attachment? {
+        try await value(provider, .fileURL, allowAlternative:allowAlternative) { item in
             guard let url = Self.sharedURL(item), url.isFileURL else { return nil }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return try plan.copy(url,fallback:fallback)
+            do { return try plan.copy(url,fallback:fallback) }
+            catch let failure as CocoaError where allowAlternative &&
+                [.fileNoSuchFile,.fileReadNoSuchFile,.fileReadNoPermission].contains(failure.code) {
+                return nil
+            }
         }
     }
 
