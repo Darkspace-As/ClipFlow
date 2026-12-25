@@ -72,13 +72,32 @@ public struct PublicWeb: WebClient {
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
-        if !image, let target = EmbedCard.request(for:url) {
-            do {
-                let data = try await fetch(target,image:false,page:nil,metadata:true)
-                if let result = EmbedCard.decode(data.data,source:url) { return result }
-            } catch { try Task.checkCancellation() }
+        guard !image, let target = EmbedCard.request(for:url) else {
+            return try await fetch(url,image:image,page:nil)
         }
-        return try await fetch(url,image:image,page:nil)
+        var fallback:Fetch?
+        if target.host == "www.reddit.com", url.pathComponents.count > 5 {
+            // A short /comments/<id> permalink goes straight to oEmbed.
+            // For full slugs, prefer the actual thread. A successful empty app shell can use the
+            // public card. Do not follow access failures with another request.
+            let page = try await fetch(url,image:false,page:nil)
+            guard page.finalURL == url, EmbedCard.emptyDiscussion(page.data) else { return page }
+            fallback = page
+        }
+        let limited = target.host == "api.stackexchange.com"
+        if limited, !(await QuestionBudget.shared.begin(target.path)) {
+            return try await fetch(url,image:false,page:nil)
+        }
+        do {
+            let data = try await fetch(target,image:false,page:nil,metadata:true)
+            if limited { await QuestionBudget.shared.finish(data.data) }
+            if let result = EmbedCard.decode(data.data,source:url) { return result }
+        } catch {
+            if limited { await QuestionBudget.shared.finish(nil) }
+            try Task.checkCancellation()
+        }
+        if let fallback { return fallback }
+        return try await fetch(url,image:false,page:nil)
     }
     public func picture(_ url: URL, page: URL?) async throws -> Fetch {
         try await fetch(url,image:true,page:page)
@@ -333,7 +352,9 @@ public actor Library {
                 final = fetch.finalURL
                 guard let decoded = WebAccess.decode(fetch.data) else { throw Problem("无法识别网页编码。") }
                 html = decoded
-                origin = fetch.type == "application/json" ? "官方 oEmbed 公开元数据" : "公开链接"
+                if fetch.type == "application/json" {
+                    origin = site.definition?.id == "stackoverflow" ? "Stack Exchange API 公开问题" : "官方 oEmbed 公开资料"
+                } else { origin = "公开链接" }
             }
             if let html, !options.sourceOnly {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {

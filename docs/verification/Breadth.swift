@@ -8,7 +8,10 @@ private final class Probe: WebClient {
     func get(_ url:URL, image:Bool) async throws -> Fetch {
         do {
             let reply = try await PublicWeb().get(url,image:image)
-            if !image { transport = reply.type == "application/json" ? "oembed" : "html" }
+            if !image {
+                let method = reply.finalURL.host == "stackoverflow.com" ? "api" : "oembed"
+                transport = reply.type == "application/json" ? method : "html"
+            }
             return reply
         } catch {
             if !image {
@@ -44,7 +47,7 @@ private final class Probe: WebClient {
             if path.hasSuffix(".json") {
                 guard let card = EmbedCard.decode(data,source:url) else { exit(4) }
                 receipt.input.html = String(decoding:card.data,as:UTF8.self)
-                probe.transport = "offline-oembed"
+                probe.transport = number == 103 ? "offline-api" : "offline-oembed"
             } else {
                 guard let html = WebAccess.decode(data) else { exit(4) }
                 receipt.input.html = html

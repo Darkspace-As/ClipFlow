@@ -1,5 +1,6 @@
 import Foundation
 import Intake
+import SwiftSoup
 
 /// Opt in only for ordinary public work URLs. Never forward a query, hash,
 /// unlisted video key, browser state, or the provider's embed HTML to a reader.
@@ -12,34 +13,160 @@ enum EmbedCard {
         } else if ["www.tiktok.com","tiktok.com"].contains(url.host),
                   url.path.wholeMatch(of:#//@[a-zA-Z0-9_.]+/video/[0-9]+/?/#) != nil {
             endpoint = "https://www.tiktok.com/oembed"
+        } else if ["x.com","twitter.com","www.x.com","www.twitter.com"].contains(url.host),
+                  url.path.wholeMatch(of:#//[a-zA-Z0-9_]{1,15}/status/[0-9]{1,20}/?/#) != nil {
+            endpoint = "https://publish.x.com/oembed"
+        } else if ["www.reddit.com","reddit.com"].contains(url.host),
+                  url.path.wholeMatch(of:#//r/[A-Za-z0-9_]+/comments/[a-z0-9]+(?:/[a-z0-9_-]+)?/?/#) != nil {
+            endpoint = "https://www.reddit.com/oembed"
+        } else if url.host == "stackoverflow.com",
+                  let match = url.path.wholeMatch(of:#//(?:questions|q)/([1-9][0-9]{0,12})(?:/[a-zA-Z0-9_-]+)?/?/#) {
+            return URL(string:"https://api.stackexchange.com/2.3/questions/\(match.1)?site=stackoverflow&filter=withbody")
         } else { return nil }
         var parts = URLComponents(string:endpoint)
         let value = url.absoluteString.addingPercentEncoding(withAllowedCharacters:.alphanumerics.union(CharacterSet(charactersIn:"-._~")))
         guard let value else { return nil }
-        parts?.percentEncodedQuery = "url=" + value
+        parts?.percentEncodedQuery = "url=" + value + (endpoint == "https://publish.x.com/oembed" ? "&omit_script=true&dnt=true" : "")
         return parts?.url
+    }
+
+    static func emptyDiscussion(_ data:Data) -> Bool {
+        guard let html = WebAccess.decode(data), let doc = try? SwiftSoup.parse(html),
+              (try? doc.title().lowercased()) == "reddit",
+              (try? doc.select("script,style,noscript").remove()) != nil,
+              (try? doc.select("shreddit-post,article,form,iframe,meta[property='og:description'],#challenge-stage").isEmpty()) == true
+        else { return false }
+        return (try? doc.body()?.text()) == ""
     }
 
     static func decode(_ data:Data,source:URL) -> Fetch? {
         let site = PageAdapter.forURL(source)
         guard request(for:source) != nil, let id = site.contentID(source),
-              let row = try? JSONSerialization.jsonObject(with:data) as? JSON,
-              row.str("type") == "video", row.str("provider_name").lowercased() == site.name.lowercased(),
+              data.count <= 256 << 10, let row = try? JSONSerialization.jsonObject(with:data) as? JSON else { return nil }
+        switch site.definition?.id {
+        case "x": return try? tweet(row,source:source,id:id)
+        case "reddit": return try? discussion(row,source:source,id:id)
+        case "stackoverflow": return try? question(row,source:source,id:id)
+        default: break
+        }
+        guard row.str("type") == "video", row.str("provider_name").lowercased() == site.name.lowercased(),
               let title = row.str("title").blankNil else { return nil }
         let field = site.name == "TikTok" ? "embed_product_id" : "video_id"
         guard row.str(field) == id else { return nil }
-        func tag(_ key:String,_ value:String) -> String {
-            guard !value.isEmpty else { return "" }
-            let text = value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
-                .replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;")
-            return "<meta property=\"\(key)\" content=\"\(text)\">"
-        }
         var head = tag("og:title",title) + tag("author",row.str("author_name"))
         head += tag("og:description",row.str("description").blankNil ?? title)
         if let photo = URL(string:row.str("thumbnail_url")), PublicWeb.allowed(photo) {
             head += tag("og:image",photo.absoluteString)
         }
-        return Fetch(data:Data(("<html><head>"+head+"</head><body></body></html>").utf8),
-                     finalURL:source,type:"application/json")
+        return page(source,head:head)
+    }
+}
+
+private extension EmbedCard {
+    static func escaped(_ value:String) -> String {
+        value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
+            .replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;")
+    }
+
+    static func tag(_ key:String,_ value:String) -> String {
+        value.isEmpty ? "" : "<meta property=\"\(key)\" content=\"\(escaped(value))\">"
+    }
+
+    static func page(_ source:URL,head:String,body:String = "") -> Fetch {
+        let html = "<html><head>" + head + "</head><body>" + body + "</body></html>"
+        return Fetch(data:Data(html.utf8),finalURL:source,type:"application/json")
+    }
+
+    /// The provider returns an embed. Only copy the words and byline of the bound post.
+    static func tweet(_ row:JSON,source:URL,id:String) throws -> Fetch? {
+        let author = source.pathComponents[1].lowercased()
+        func matches(_ link:String) -> Bool {
+            guard let url = URL(string:link), PublicWeb.allowed(url), ["x.com","twitter.com"].contains(url.host) else { return false }
+            return url.path.lowercased() == "/\(author)/status/\(id)"
+        }
+        guard ["X","Twitter"].contains(row.str("provider_name")), row.str("type") == "rich",
+              matches(row.str("url")), let name = row.str("author_name").blankNil,
+              let profile = URL(string:row.str("author_url")), PublicWeb.allowed(profile),
+              ["x.com","twitter.com"].contains(profile.host), profile.path.lowercased() == "/" + author else { return nil }
+        let quote = try SwiftSoup.parseBodyFragment(row.str("html")).select("blockquote.twitter-tweet")
+        guard quote.size() == 1 else { return nil }
+        try quote.select("script,style,iframe,blockquote blockquote").remove()
+        let posts = try quote.select("blockquote.twitter-tweet > p")
+        let dates = try quote.select("blockquote.twitter-tweet > a[href]").filter { matches($0.field("href") ?? "") }
+        guard posts.size() == 1, let text = try posts.first()?.text().blankNil, dates.count == 1 else { return nil }
+        var head = tag("author",name) + tag("og:title",String(text.prefix(100)))
+        head += tag("article:published_time",try dates[0].text())
+        return page(source,head:head,body:"<article data-testid=\"tweet\"><p>\(escaped(text))</p></article>")
+    }
+
+    /// A Reddit embed often contains no post body. Keep a partial source card only.
+    static func discussion(_ row:JSON,source:URL,id:String) throws -> Fetch? {
+        let community = source.pathComponents[2]
+        guard row.str("provider_name").lowercased() == "reddit", row.str("type") == "rich",
+              let title = row.str("title").blankNil, let author = row.str("author_name").blankNil else { return nil }
+        let doc = try SwiftSoup.parseBodyFragment(row.str("html"))
+        let quotes = try doc.select("blockquote.reddit-embed-bq")
+        guard quotes.size() == 1, let link = try quotes.select("a[href]").first(),
+              let url = link.field("href").flatMap(URL.init(string:)), PublicWeb.allowed(url),
+              ["www.reddit.com","reddit.com"].contains(url.host),
+              url.pathComponents.count == 5 || url.pathComponents.count == 6,
+              url.pathComponents.prefix(5).map({ $0.lowercased() }) == ["/","r",community.lowercased(),"comments",id],
+              try link.text().blankNil == title else { return nil }
+        return page(source,head:tag("og:title",title) + tag("author",author) + tag("og:description","r/" + community))
+    }
+
+    static func question(_ row:JSON,source:URL,id:String) throws -> Fetch? {
+        guard row["error_id"] == nil, let items = row["items"] as? [JSON], items.count == 1,
+              let question = items.first, question.str("question_id") == id,
+              let url = URL(string:question.str("link")), url.host == "stackoverflow.com", PublicWeb.allowed(url),
+              PageAdapter.forURL(url).contentID(url) == id,
+              let title = question.str("title").blankNil, let raw = question.str("body").blankNil,
+              let owner = question["owner"] as? JSON, let author = owner.str("display_name").blankNil,
+              let licence = question.str("content_license").wholeMatch(of:#/CC BY-SA (2\.5|3\.0|4\.0)/#),
+              let body = try SwiftSoup.clean(raw,url.absoluteString,Whitelist.relaxed())?.blankNil else { return nil }
+        let name = try Entities.unescape(author)
+        var head = tag("og:title",try Entities.unescape(title)) + tag("author",name)
+        for (key,field) in [("creation_date","article:published_time"),("last_edit_date","article:modified_time")] {
+            if let seconds = question.int(key), seconds > 0 {
+                head += tag(field,ISO8601DateFormatter().string(from:Date(timeIntervalSince1970:Double(seconds))))
+            }
+        }
+        var by = escaped(name)
+        if let profile = URL(string:owner.str("link")), profile.host == "stackoverflow.com",
+           PublicWeb.allowed(profile), profile.path.hasPrefix("/users/") {
+            by = "<a rel=\"author\" href=\"\(escaped(profile.absoluteString))\">\(by)</a>"
+        }
+        let credit = """
+        <p>问题来自 <a href="\(escaped(url.absoluteString))">Stack Overflow</a> · \(by) ·
+        <a href="https://creativecommons.org/licenses/by-sa/\(licence.1)/">\(licence.0)</a> · 已转换为 Markdown</p>
+        """
+        return page(source,head:head,body:"<div id=\"question\"><div class=\"s-prose\">\(body)\(credit)</div></div>")
+    }
+}
+
+/// The API can impose method-wide backoff. Concurrent and repeated requests
+/// fall back to the normal page instead of retrying the API.
+actor QuestionBudget {
+    static let shared = QuestionBudget()
+    private var pending = false
+    private var next = Date.distantPast
+    private var recent = [String:Date]()
+
+    func begin(_ path:String,now:Date = Date()) -> Bool {
+        recent = recent.filter { $0.value > now }
+        guard !pending, next <= now, recent[path] == nil else { return false }
+        pending = true
+        recent[path] = now.addingTimeInterval(60)
+        return true
+    }
+
+    func finish(_ data:Data?,now:Date = Date()) {
+        pending = false
+        guard let data, let row = try? JSONSerialization.jsonObject(with:data) as? JSON else {
+            next = now.addingTimeInterval(60)
+            return
+        }
+        let seconds = max(row.int("backoff") ?? 0,row.int("quota_remaining") == 0 ? 86400 : 0)
+        next = now.addingTimeInterval(Double(seconds))
     }
 }

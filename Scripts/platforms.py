@@ -41,7 +41,7 @@ def read():
             assert record["date"] and record["note"]
             assert samples[n] == (record.get("sample", "-"), record.get("expected", "-"))
             if record.get("review"):
-                assert record["transport"] in {"html", "offline", "offline-oembed", "oembed"}
+                assert record["transport"] in {"html", "offline", "offline-oembed", "oembed", "api", "offline-api"}
                 assert record["zip"] and (record["title"] or record["body"])
                 assert record["length"] > 0 and record["result"] in {"部分取得", "已保存"}
             checks[n] = path.stem, record
@@ -72,11 +72,12 @@ def render():
             status = "部分可用" if row["title"] or row["body"] else "受限阻塞"
         assert status in STATES
         stats[status] += 1
-        stats["直接"] += int(ok and method in {"html", "oembed"})
+        stats["直接"] += int(ok and method in {"html", "oembed", "api"})
         stats["图片"] += int(row.get("saved", 0) > 0)
         stats["已恢复图片"] += row.get("saved", 0)
         groups.setdefault(batch, []).append((name, ok))
         transport = {"html":"Swift 联网", "offline":"公开 HTML 回放", "offline-oembed":"官方 JSON 回放",
+                     "api":"Swift API 联网", "offline-api":"官方 API JSON 回放",
                      "oembed":"Swift oEmbed 联网", "unavailable":"Swift 请求未取得 HTML",
                      "synthetic":"模拟主动分享", "":"未测"}.get(method, "网络失败")
         if row.get("replay"):

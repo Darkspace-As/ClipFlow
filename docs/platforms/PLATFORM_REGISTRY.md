@@ -2,20 +2,20 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 86 项，其中 Swift 直接联网 69 项，真实输入回放 17 项。部分可用 0 项，受限阻塞 30 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 88 项，其中 Swift 直接联网 71 项，真实输入回放 17 项。部分可用 1 项，受限阻塞 27 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 ## 批次
 
 |批次|平台|通过数|
 |---|---|---|
-|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|7/12|
+|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|8/12|
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|8/12|
 |03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|10/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|9/12|
 |05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|9/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|11/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|8/12|
-|08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|10/12|
+|08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|11/12|
 |09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|9/12|
 |10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|5/12|
 
@@ -87,11 +87,11 @@
 |60|荔枝FM |lizhi|lizhi.fm|—|播客|基础适配已验证|`^/((?:voice\|[0-9]+)/[0-9]+)(?=/\|$)`|
 |61|YouTube |youtube|youtube.com youtube-nocookie.com|youtu.be|视频|基础适配已验证|`^/(?:shorts/\|embed/\|live/)?([A-Za-z0-9_-]{11})(?=/\|$)`|
 |62|TikTok |tiktok|tiktok.com|vm.tiktok.com vt.tiktok.com|视频|基础适配已验证|`^/@[^/]+/(?:video\|photo)/([0-9]+)(?=/\|$)`|
-|63|X |x|x.com twitter.com|—|帖子|受限阻塞|`/status/([0-9]+)(?=/\|$)`|
+|63|X |x|x.com twitter.com|—|帖子|基础适配已验证|`/status/([0-9]+)(?=/\|$)`|
 |64|Threads |threads|threads.net threads.com|—|帖子|基础适配已验证|`/(?:post\|t)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |65|Instagram |instagram|instagram.com|instagr.am|图文|基础适配已验证|`/(?:p\|reel\|reels\|tv)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |66|Facebook |facebook|facebook.com|fb.watch fb.me|帖子|基础适配已验证|`/(?:posts\|videos\|reel)/([0-9]+)(?=/\|$)`|
-|67|Reddit |reddit|reddit.com|redd.it|讨论|受限阻塞|`/comments/([A-Za-z0-9]+)(?=/\|$)`|
+|67|Reddit |reddit|reddit.com|redd.it|讨论|部分可用|`/comments/([A-Za-z0-9]+)(?=/\|$)`|
 |68|Pinterest |pinterest|pinterest.com pinterest.co.uk pinterest.ca pinterest.jp|pin.it|图片|基础适配已验证|`/pin/(?:[^/]*--)?([0-9]+)(?=/\|$)`|
 |69|Tumblr |tumblr|tumblr.com|tmblr.co|图文|基础适配已验证|`^/(?:post\|[^/]+)/([0-9]+)(?=/\|$)`|
 |70|Snapchat |snapchat|snapchat.com|t.snapchat.com|视频|基础适配已验证|`^/(?:@[A-Za-z0-9_.-]+/)?spotlight/([A-Za-z0-9_-]+)(?=/\|$)`|
@@ -127,7 +127,7 @@
 |100|Trakt |trakt|trakt.tv|—|影视|受限阻塞|`^/(movies/[^/]+)(?=/\|$)`|
 |101|GitHub |github|github.com|git.io|代码|基础适配已验证|`^/([^/]+/[^/]+(?:/(?:issues\|pull\|discussions)/[0-9]+\|/commit/[a-f0-9]+)?)$`|
 |102|GitLab |gitlab|gitlab.com|—|代码|基础适配已验证|`^/([^/]+/[^/]+/-/(?:issues\|merge_requests)/[0-9]+)(?=/\|$)`|
-|103|Stack Overflow |stackoverflow|stackoverflow.com|—|问答|受限阻塞|`^/(?:questions\|q)/([0-9]+)(?=/\|$)`|
+|103|Stack Overflow |stackoverflow|stackoverflow.com|—|问答|基础适配已验证|`^/(?:questions\|q)/([0-9]+)(?=/\|$)`|
 |104|Hacker News |hackernews|news.ycombinator.com|—|讨论|基础适配已验证|`查询参数或保留网址`|
 |105|Product Hunt |producthunt|producthunt.com|—|产品|受限阻塞|`^/((?:products\|posts)/[^/]+)(?=/\|$)`|
 |106|DEV Community |devto|dev.to|—|文章|基础适配已验证|`^/([^/]+/[^/]+)(?=/\|$)`|

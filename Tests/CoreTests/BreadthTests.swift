@@ -206,6 +206,57 @@ final class BreadthTests:XCTestCase {
         }
     }
 
+    func testOfficialPostCardsRequireMatchingSourceAndDropEmbedScripts() async throws {
+        func parse(_ data:Data, _ source:URL) async throws -> Clip {
+            let result = try XCTUnwrap(EmbedCard.decode(data,source:source))
+            let html = String(decoding:result.data,as:UTF8.self)
+            XCTAssertFalse(html.contains("<script") || html.contains("anything()"))
+            return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
+        }
+        let tweet = URL(string:"https://x.com/Test/status/123")!
+        let x = Data(#"{"provider_name":"X","type":"rich","url":"https://x.com/Test/status/123","author_name":"Example","author_url":"https://x.com/Test","html":"<blockquote class=twitter-tweet><p>Stars &amp; lights</p><a href='https://x.com/Test/status/123'>May 5, 2014</a></blockquote><script>anything()</script>"}"#.utf8)
+        let post = try await parse(x,tweet)
+        XCTAssertEqual(post.publishedText,"May 5, 2014")
+        XCTAssertEqual(post.markdown,"Stars & lights")
+        XCTAssertNil(EmbedCard.decode(x,source:URL(string:"https://x.com/Other/status/123")!))
+        let reddit = URL(string:"https://www.reddit.com/r/test/comments/ab12")!
+        let r = Data(#"{"provider_name":"reddit","type":"rich","title":"Scope","author_name":"Maker","html":"<blockquote class=reddit-embed-bq><a href='https://www.reddit.com/r/test/comments/ab12/scope/'>Scope</a></blockquote>"}"#.utf8)
+        let card = try await parse(r,reddit)
+        XCTAssertEqual(card.bodyResult,.partial)
+        XCTAssertEqual(card.markdown,"r/test")
+        XCTAssertNil(EmbedCard.decode(r,source:URL(string:"https://www.reddit.com/r/other/comments/ab12")!))
+        XCTAssertTrue(EmbedCard.emptyDiscussion(Data("<title>Reddit</title><body><script>boot()</script></body>".utf8)))
+        for html in ["<form hidden></form>","<article>content</article>","<p>Login</p>"] {
+            XCTAssertFalse(EmbedCard.emptyDiscussion(Data(("<title>Reddit</title>" + html).utf8)))
+        }
+        for address in ["x.com/user/status/123?t=private","x.com/user/status/123/photo/1",
+                        "www.reddit.com/r/test/comments/ab12/name/abc","stackoverflow.com/questions/7/title#8"] {
+            XCTAssertNil(EmbedCard.request(for:URL(string:"https://" + address)!))
+        }
+    }
+
+    func testQuestionAttributionAndBudget() async throws {
+        let source = URL(string:"https://stackoverflow.com/questions/345/what")!
+        let data = Data(#"{"items":[{"question_id":345,"title":"A &amp; B","link":"https://stackoverflow.com/questions/345/what","owner":{"display_name":"Coder","link":"https://stackoverflow.com/users/12/test"},"body":"<pre><code>print(1)</code></pre><script>bad()</script>","content_license":"CC BY-SA 4.0","creation_date":1700000000}],"backoff":120}"#.utf8)
+        let result = try XCTUnwrap(EmbedCard.decode(data,source:source))
+        let html = String(decoding:result.data,as:UTF8.self)
+        XCTAssertFalse(html.contains("bad()"))
+        let clip = try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
+        XCTAssertEqual(clip.title,"A & B")
+        XCTAssertEqual(clip.author,"Coder")
+        XCTAssertTrue(clip.markdown.contains("print(1)") && clip.markdown.contains("CC BY-SA 4.0"))
+        XCTAssertNil(EmbedCard.decode(data,source:URL(string:"https://stackoverflow.com/q/346")!))
+        let budget = QuestionBudget(), now = Date()
+        let allowed = await budget.begin("345",now:now)
+        let concurrent = await budget.begin("346",now:now)
+        await budget.finish(data,now:now)
+        let backoff = await budget.begin("346",now:now.addingTimeInterval(119))
+        let resumed = await budget.begin("346",now:now.addingTimeInterval(121))
+        await budget.finish(Data("{}".utf8),now:now.addingTimeInterval(121))
+        let repeatRequest = await budget.begin("346",now:now.addingTimeInterval(150))
+        XCTAssertEqual([allowed,concurrent,backoff,resumed,repeatRequest],[true,false,false,true,false])
+    }
+
     func testSuppliedHTMLIsScopedAndDoesNotRequestPrivateImages() async throws {
         struct NoWeb:WebClient {
             func get(_ url:URL,image:Bool) async throws -> Fetch {
