@@ -36,6 +36,9 @@ public struct Input: Codable, Identifiable {
     public var forceVersion: Bool?
     public var duplicatePolicy: String?
     public var sourceOnly: Bool?
+    /// A single shared ZIP stays pending until a person requests a restore.
+    /// It is never an ordinary asset or a page to be fetched.
+    public var isSharedArchive: Bool { files == ["0.zip"] }
     public init() {}
 }
 
@@ -108,6 +111,16 @@ public struct Inbox {
         receipt.input.text = text
         receipt.input.link = link ?? Self.links(text).first
         return try receipt.commit()
+    }
+
+    /// Both shortcut entry points publish all links or none, like the share extension.
+    @discardableResult public func enqueueShareText(_ text:String) throws -> UUID {
+        let links = Self.links(text)
+        guard let link = links.first else { return try enqueue(text) }
+        let receipt = try start()
+        receipt.input.text = links.count == 1 ? text : link
+        receipt.input.link = link
+        return try receipt.commit(additionalLinks:Array(links.dropFirst()))
     }
 
     @discardableResult public func enqueueProvided(_ source: ProvidedSource, title: String = "", text: String,
@@ -240,7 +253,8 @@ public final class Receipt {
         fileprivate let index: Int
         fileprivate let remaining: Int
         public func copy(_ source: URL, fallback: String? = nil) throws -> Attachment {
-            let ext = (source.pathExtension.isEmpty ? fallback ?? "" : source.pathExtension).lowercased()
+            let suffix = source.pathExtension.lowercased()
+            let ext = (["","tmp","temp"].contains(suffix) ? fallback ?? "" : suffix).lowercased()
             let fm = FileManager.default
             func size(_ url: URL) throws -> Int {
                 let facts = try fm.attributesOfItem(atPath:url.path)
@@ -249,7 +263,8 @@ public final class Receipt {
                 else { throw Problem("文件无效或超出限制，请分批导入。") }
                 return n
             }
-            guard source.isFileURL, Receipt.allowed.contains(ext) else { throw Problem("不支持此附件类型。") }
+            guard source.isFileURL, Receipt.allowed.contains(ext) || ext == "zip" else { throw Problem("不支持此附件类型。") }
+            if ext == "zip", index > 0 { throw Problem("请每次单独分享一份摘存 ZIP。") }
             let expected = try size(source)
             let destination = folder.appendingPathComponent("\(index)." + ext)
             try fm.copyItem(at:source,to:destination)
@@ -270,6 +285,7 @@ public final class Receipt {
     }
 
     public func nextCopy() throws -> CopyPlan {
+        guard !input.isSharedArchive else { throw Problem("请每次单独分享一份摘存 ZIP。") }
         guard !committed, input.files.count < 80 else { throw Problem("接收已结束或附件过多，请分批分享。") }
         return CopyPlan(folder:staging,index:input.files.count,remaining:(768 << 20) - total)
     }
@@ -290,6 +306,11 @@ public final class Receipt {
               (input.selection?.utf8.count ?? 0) <= 2 << 20, input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
               input.link.map({ URL(string: $0)?.web == true }) ?? true
         else { throw Problem("未收到可用内容或网页过大，请分享链接或选中文字。") }
+        if input.isSharedArchive {
+            guard input.link == nil, input.html == nil, input.repair == nil, input.providedSource == nil,
+                  input.localExcerpt != true, additionalLinks.isEmpty, freeze == nil
+            else { throw Problem("请将 ZIP 和其他分享内容分开发送。") }
+        }
         let files = try FileManager.default.contentsOfDirectory(atPath:staging.path).filter { $0 != "input.json" }
         guard files.count == input.files.count, Set(files) == Set(input.files) else {
             throw Problem("仍有附件未登记，请重新分享。")

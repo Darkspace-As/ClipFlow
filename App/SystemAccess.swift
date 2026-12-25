@@ -16,9 +16,7 @@ struct OpenInboxIntent:AppIntent {
     @Parameter(title:"链接或文字") var text:String
     @MainActor func perform() async throws -> some IntentResult {
         let inbox = try Inbox.shared()
-        let links = Inbox.links(text)
-        if links.isEmpty { try inbox.enqueue(text) }
-        else { for link in links { try inbox.enqueue(links.count == 1 ? text : link,link:link) } }
+        try inbox.enqueueShareText(text)
         NotificationCenter.default.post(name:.inboxUpdated,object:nil)
         return .result()
     }

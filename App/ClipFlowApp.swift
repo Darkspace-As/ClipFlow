@@ -12,14 +12,7 @@ struct SaveToInboxIntent: AppIntent {
     @Parameter(title:"链接或文字") var text:String
     func perform() async throws -> some IntentResult {
         let inbox = try Inbox.shared()
-        let links = Inbox.links(text)
-        if links.isEmpty { try inbox.enqueue(text) }
-        else {
-            let receipt = try inbox.start()
-            receipt.input.text = links.count == 1 ? text : links[0]
-            receipt.input.link = links[0]
-            try receipt.commit(additionalLinks:Array(links.dropFirst()))
-        }
+        try inbox.enqueueShareText(text)
         return .result()
     }
 }
@@ -168,7 +161,7 @@ struct SaveToInboxIntent: AppIntent {
                 processor = nil
                 if Task.isCancelled && !paused { process() }
             }
-            while !Task.isCancelled, !paused, let input = queue.last(where:{ previews[$0.id] == nil && failed[$0.id] == nil }) {
+            while !Task.isCancelled, !paused, let input = queue.last(where:{ !$0.isSharedArchive && previews[$0.id] == nil && failed[$0.id] == nil }) {
                 do { try await prepare(input,options:options,explicit:false) }
                 catch { if !Task.isCancelled { failed[input.id] = error.localizedDescription } }
             }
@@ -278,6 +271,17 @@ struct SaveToInboxIntent: AppIntent {
             try await self.refresh()
         }
     }
+    @Published private(set) var restoringID:UUID?
+    func restorePending(_ id:UUID) {
+        guard !busy else { return }
+        busy = true
+        restoredSummary = nil
+        restoringID = id
+        monitorImport(Task { [library] in
+            let report = try await library.restoreSharedArchive(id)
+            return ImportSummary(added:report.added,existing:report.existing)
+        })
+    }
     func receive(_ urls:[URL], screenshots: Bool, destination:String? = nil, links:Bool = false) {
         guard !urls.isEmpty else { return }
         guard !busy else { alert = "正在导入，请稍后再试。"; return }
@@ -321,9 +325,17 @@ struct SaveToInboxIntent: AppIntent {
             }
             return summary
         }
+        monitorImport(work)
+    }
+    private func monitorImport(_ work:Task<ImportSummary,Error>) {
         importWork = work
         perform {
-            defer { self.importWork = nil; self.busy = false; self.resume() }
+            defer {
+                self.restoringID = nil
+                self.importWork = nil
+                self.busy = false
+                self.resume()
+            }
             do {
                 let summary = try await work.value
                 if summary.added + summary.existing > 0, self.area == .inbox {

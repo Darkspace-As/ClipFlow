@@ -102,7 +102,7 @@ struct CaptureList:View {
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
             if store.busy {
                 HStack {
-                    ProgressView(restoring ? "正在校验并恢复…" : "正在复制或校验…")
+                    ProgressView(restoring || store.restoringID != nil ? "正在校验并恢复…" : "正在复制或校验…")
                     Spacer()
                     Button("取消") { store.cancelImport() }
                 }
@@ -123,7 +123,7 @@ struct CaptureList:View {
                 ForEach(store.queue) { input in
                     entry(input)
                         .swipeActions {
-                            if store.current != input.id {
+                            if store.current != input.id && store.restoringID != input.id {
                                 Button("丢弃",role:.destructive) { discard = input }
                             }
                         }
@@ -235,7 +235,9 @@ struct CaptureList:View {
         importing = true
     }
     @ViewBuilder func entry(_ input:Input) -> some View {
-        if let clip = store.previews[input.id] {
+        if input.isSharedArchive {
+            PendingArchive(input:input)
+        } else if let clip = store.previews[input.id] {
             NavigationLink { Preview(input:input,initial:clip) } label: { ClipRow(clip:clip) }
                 .accessibilityIdentifier("capture.preview")
         } else {
@@ -250,6 +252,31 @@ struct CaptureList:View {
                 } else { Text(input.link == nil ? "已暂存，待处理" : "已存链接，待解析").foregroundStyle(.secondary) }
             }
         }
+    }
+}
+
+private struct PendingArchive:View {
+    let input:Input
+    @EnvironmentObject private var store:Store
+    @State private var confirm = false
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label("待恢复的 ZIP",systemImage:"doc.zipper").font(.headline)
+            Text(input.received.formatted()).font(.caption).foregroundStyle(.secondary)
+            if store.restoringID == input.id {
+                Button("取消恢复") { store.cancelImport() }.buttonStyle(.borderless)
+            } else {
+                Button("校验并恢复到本机") { confirm = true }
+                    .buttonStyle(.bordered).disabled(store.busy)
+                    .accessibilityIdentifier("capture.restoreZIP")
+                    .confirmationDialog("恢复这份摘存归档？",isPresented:$confirm,titleVisibility:.visible) {
+                        Button("恢复收藏") { store.restorePending(input.id) }
+                    } message: {
+                        Text("仅支持摘存导出的单篇或批量 ZIP。已有快照会校验去重，本机笔记会保留。恢复成功后移除暂存包。")
+                    }
+            }
+        }.padding(.vertical,4)
     }
 }
 
@@ -291,7 +318,9 @@ struct Jobs:View {
             CloudTasks()
             Section("接收") {
                 ForEach(store.queue) { input in
-                    if let clip = store.previews[input.id] {
+                    if input.isSharedArchive {
+                        PendingArchive(input:input)
+                    } else if let clip = store.previews[input.id] {
                         NavigationLink { Preview(input:input,initial:clip) } label: {
                             VStack(alignment:.leading,spacing:5) {
                                 Text(clip.displayTitle).lineLimit(2)

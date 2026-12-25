@@ -111,7 +111,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                             receipt.input.html = page.html
                             receipt.input.selection = page.selection
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
-                                  let copied = try await copyFileURL(provider, plan: receipt.nextCopy()) {
+                                  let copied = try await copyFileURL(provider, plan:receipt.nextCopy(),fallback:extensionHint(provider)) {
                             try receipt.accept(copied)
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                                   let url = try await webLink(provider) {
@@ -120,7 +120,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                             if receipt.input.link == nil { receipt.input.link = url.absoluteString }
                             else if url.absoluteString != receipt.input.link { extra.append(url.absoluteString) }
                         } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first(where: {
-                            $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) || $0.conforms(to:.html)
+                            $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) || $0.conforms(to:.html) || $0.conforms(to:.zip)
                         }) {
                             try await copy(provider,type,receipt)
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
@@ -138,7 +138,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 try Task.checkCancellation()
                 try receipt.commit(additionalLinks:urls + extra)
                 watchdog?.cancel()
-                label.text = "已接收，打开摘存预览"
+                label.text = receipt.input.isSharedArchive ? "ZIP 已暂存，打开摘存确认恢复" : "已接收，打开摘存预览"
                 close.isHidden = true
                 try await Task.sleep(for:.milliseconds(450))
                 context.completeRequest(returningItems:nil)
@@ -146,6 +146,11 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 if !Task.isCancelled { label.text = "分享方已取消，请重新分享。" }
             } catch { label.text = "接收未完成\n" + error.localizedDescription }
         }
+    }
+
+    private func extensionHint(_ provider:NSItemProvider) -> String? {
+        provider.registeredTypeIdentifiers.compactMap { UTType($0)?.preferredFilenameExtension }
+            .first(where:{ Receipt.allowed.contains($0) || $0 == "zip" })
     }
 
     // The callback can run on any queue. Project each NSSecureCoding result
@@ -202,12 +207,12 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
         }
     }
 
-    private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan) async throws -> Receipt.Attachment? {
+    private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan, fallback:String? = nil) async throws -> Receipt.Attachment? {
         try await value(provider, .fileURL) { item in
             guard let url = Self.sharedURL(item), url.isFileURL else { return nil }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return try plan.copy(url)
+            return try plan.copy(url,fallback:fallback)
         }
     }
 

@@ -87,6 +87,14 @@ final class PipelineTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath:bad.path))
     }
 
+    func testShortcutBatchDoesNotPublishAValidPrefix() throws {
+        let links = (1...501).map { "https://example.org/\($0)" }
+        XCTAssertThrowsError(try inbox.enqueueShareText(links.joined(separator:"\n")))
+        XCTAssertTrue(try inbox.list().isEmpty)
+        try inbox.enqueueShareText([links[0],links[1],links[0]].joined(separator:" "))
+        XCTAssertEqual(try inbox.list().compactMap(\.link),Array(links.prefix(2)))
+    }
+
     func testFileProviderTransfer() async throws {
         let receipt = try inbox.start()
         let plan = try receipt.nextCopy()

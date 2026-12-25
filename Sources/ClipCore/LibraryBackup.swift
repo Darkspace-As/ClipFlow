@@ -356,6 +356,19 @@ extension Library {
         return BackupReport(added:added,existing:snapshotIDs.count-added,keptPersonal:preserved,disabledRules:disabled)
     }
 
+    /// Retain the staged ZIP on failure, cancellation or process death. If the
+    /// app exits after publication, retrying checks snapshot identity again.
+    public func restoreSharedArchive(_ id:UUID) throws -> BackupReport {
+        let folder = inbox.folder(id)
+        let input = try folder.at("input.json").read(Input.self)
+        guard input.id == id, input.isSharedArchive else { throw BundleIO.invalid }
+        try Task.checkCancellation()
+        let report = try restoreExport(folder.at("0.zip"))
+        do { try discard(id) }
+        catch { throw Problem("归档已恢复，暂存 ZIP 未能移除。可重新校验或丢弃这条收件。") }
+        return report
+    }
+
     /// Accept the original single export, the numbered batch layout and
     /// Archives/<source>/<year>/<month>/<UUID>. A backup has its own importer.
     public func restoreExport(_ source:URL) throws -> BackupReport {

@@ -206,10 +206,25 @@ final class LibraryBackupTests: XCTestCase {
             let asset = try XCTUnwrap(archive.first { $0.path.hasSuffix("/assets/0.png") })
             try archive.remove(asset)
         }
-        do { _ = try await target.restoreExport(broken); XCTFail("partial publication") } catch {}
+        let bad = try target.inbox.start()
+        try bad.copy(broken)
+        let badID = try bad.commit()
+        try fm.removeItem(at:broken)
+        do { _ = try await target.restoreSharedArchive(badID); XCTFail("partial publication") } catch {}
         let empty = try await target.entries()
         XCTAssertTrue(empty.isEmpty)
-        let report = try await target.restoreExport(zip)
+        let receipt = try target.inbox.start()
+        let temporary = base.at("provided.tmp")
+        try fm.copyItem(at:zip,to:temporary)
+        try receipt.copy(temporary,fallback:"zip")
+        XCTAssertThrowsError(try receipt.nextCopy())
+        let shared = try receipt.commit()
+        try fm.removeItem(at:temporary)
+        let restart = library("fresh")
+        let pending = try await restart.captureQueue()
+        XCTAssertEqual(Set(pending.inputs.filter(\.isSharedArchive).map(\.id)),[badID,shared])
+        let report = try await restart.restoreSharedArchive(shared)
+        XCTAssertEqual(try target.inbox.list().map(\.id),[badID])
         XCTAssertEqual(report.added,2)
         try await target.updatePersonal(latest.item) { $0.notes = "本机新笔记" }
         let again = try await library("fresh").restoreExport(zip)

@@ -356,6 +356,7 @@ public actor Library {
 
     public func prepare(_ input: Input, options: Options = Options(), explicit:Bool = false,
                         recognize: (@Sendable (URL) throws -> String)? = nil) async throws -> Clip {
+        guard !input.isSharedArchive else { throw Problem("请在收录中确认恢复 ZIP。") }
         guard working.insert(input.id).inserted else { throw Problem("正在处理，请稍后再试。") }
         defer { working.remove(input.id) }
         let temp = inbox.folder(input.id).at("." + UUID().uuidString)
