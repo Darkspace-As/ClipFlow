@@ -10,7 +10,9 @@
 
 按平台统计，96 个来源至少有一种内容经过 Swift 直连、保存、重开与 ZIP 恢复，20 个仅有回放。[上一轮复核](docs/platforms/DETAIL_CHECKS.jsonl)取得 Wikipedia 英文词条正文，36 张图片只核对了引用。Trakt 单篇更新文章直连恢复 6/6 张图片。小黑盒论坛帖、百度知道问答、Dribbble 设计稿、Trakt 影视详情、CodePen 作品、Yelp 商户及 eBay 商品仍需验证直连。七种[补充内容](docs/platforms/FORMAT_INPUTS.tsv)与主类型分别统计。
 
-[最新 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对上述七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
+[上一轮 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对上述七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
+
+[本轮公开链接与图片复核](docs/platforms/MEDIA_CHECKS.jsonl)记录 23 次 Swift 页面请求，未增加正文直连通过数。米游社滚动前缺 3 张图，应用现在会显示未加载位置数，保留已取得的正文。用可访问的公开图片链接实际下载，在 5 个回放来源完成 23 个文件的 ZIP 导出、独立恢复和逐字节核对。详见[矩阵](docs/platforms/COVERAGE_MATRIX.csv)末三列。
 
 快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。当前三个地址均未取到作品，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
 

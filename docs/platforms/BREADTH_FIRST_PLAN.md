@@ -244,3 +244,12 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - [visible.py](../verification/visible.py) 用离线 Chromium 和本地路由运行分享预处理器。CSP 禁止原页脚本、子框架、外部资源与提交。原始页面没有加载外部样式，结果只用于检查静态投影。米游社另用隔离桌面浏览器加载公开文章，再对预处理产物做断网回放。
 - 对 7 类作品各核对一份原始输入，其中 6 份 HTML 另走文件导入。用预处理后的输出再走 `RenderedPage.checked → Library.enqueuePage`，核对 URL、稳定 ID、已加载网页来源、正文、Markdown 与独立资料区恢复。Trakt 更新文章另计。旧 eBay HTML 声明 HTTP 地址，仅作离线身份比较，投影使用相同路径的 HTTPS 地址。
 - 下次优先有新条件的公开文章、帖子和详情页，保留本轮的失败证据。只在 Swift 直接取得同类正文且完成重开与恢复后提升直连级别。本人材料、页面投影和手动文字继续单列。
+
+## 2026-12-25 · 新公开样本与附件下载
+
+基线 `db91423`。先用[本轮记录](MEDIA_CHECKS.jsonl)核对 27 个来源的条件。23 个页面地址中有 22 个未出现在以前的平台样本或请求记录，CodePen 的渐变背景详情页是旧地址复测。结果保留本轮初次请求时的编号情况，观察者网的路径识别由后续提交补齐。通过外站报道发现的链接仅用于定位。
+
+- 同一米游社帖子取得两份桌面浏览器 DOM。滚动前后分别核对正文图地址、可见文字、作者、发表日和最后编辑日期。小黑盒、百度知道、Dribbble、Trakt、CodePen、Yelp、eBay 复用七份已知来源的历史材料。涉及旧版页面的核对不能证明当前线上模板相同。
+- `python3 Scripts/platforms.py --check` 无需私人文件。持有原始验证目录时追加 `--check-media <目录>`，核对记录、字节、哈希、已恢复文件角色及数量。用 `python3 docs/verification/direct.py <目录> <Linux探针> --media` 重跑网络隔离的 30 例检查。离线重跑不下载附件，也不声称重新验证了外站。
+- 新的图片验证须选有权使用的网页材料。明确指定 `CLIPFLOW_HTML_FILE`、`CLIPFLOW_IMAGES=1`、`CLIPFLOW_MEDIA_AUDIT=1` 和 `CLIPFLOW_REQUIRE_BODY=1`，用新报告文件运行 Breadth 探针。实页 DOM 另设 `CLIPFLOW_RENDERED=1`。仅正文图、封面和缩略图进入本轮附件统计，按恢复后文件字节核对。导航图标或头像缺失时，应用显示的全部图片状态仍可能是部分取得。
+- 接续时按“平台直连范围”筛选 20 个仅回放来源与 7 个仅补充类型直连来源。以新作品、公开页面结构或访问条件变化为前提轮换。出现验证、权限错误、主机安全检查失败即停。4 个主动提供入口仍然不发起网络请求。

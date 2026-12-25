@@ -2,6 +2,16 @@
 
 截至 2026-12-25，固定样本有 **116/120** 个基础闭环，含 52 个简介、摘要或资料卡等部分结果。固定主样本 Swift 直连 89 个，含 83 个网页、X 与 Vimeo 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 5 份原页 HTML、19 份历史原站 HTML、3 份桌面浏览器 DOM。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
 
+## 2026-12-25 · 新地址与回放图片
+
+[本轮记录](MEDIA_CHECKS.jsonl)保留 19 个来源的 23 个页面请求。8 份无正文 HTML 做了拒收对照，另外 15 次未取得有效页面。没有新增直连来源。下列结论仅限本次网络条件和样本。
+
+- YouTube、Facebook、Reddit、Behance、Google Maps 在初始公共地址检查中停止。Quora、Fandom、Yelp 商户路径沿用公开访问限制。Etsy 初检可用，实际取页时停止。微信视频号、微信朋友圈、QQ 空间和 Discord 仍仅由本人主动提供。
+- 小黑盒分享与论坛入口分别为维护提示和空壳。公众号、Dribbble 遇到验证。Chiphell 帖子和评测均未取得正文。米游社初始 HTML 只有加载页。QQ 音乐只返回站名，未访问音乐、歌词或曲目。快手短链、知道问答跳转未能确认身份。
+- 贴吧、NGA、雪球、IMDb、Trakt、CodePen、TripAdvisor、eBay 请求受限。腾讯新闻和观察者网各两个地址请求失败。CodePen 独立测试[官方 oEmbed 文档](https://blog.codepen.io/docs/api/oembed/)的另一公开示例收到 403，没有执行作品或嵌入代码。Trakt 历史引用使用外部编号，未确认其重定向，常规作品与分集按[官方地址格式](https://developer.trakt.tv/docs/website-media-links)识别。
+- 小黑盒、米游社、百度知道、Dribbble 与 Yelp 的图片来自历史页面或新取 DOM 的公开资源地址。另两份历史样本的 Trakt 封面和 CodePen 预览图本轮未保存。eBay 旧页声明 HTTP 图片，未请求。外站图片链接的可访问性与原文直连分别计数。
+- 结构化采纳回答、CreativeWork 与 SoftwareSourceCode 归属、其他作品干扰、Trakt 分集及 Yelp 细分商户类型属于构造测试。电影演员、整周营业时间、商品品牌和零件号另经原始历史 HTML 校验。未核实这些字段在新版站点的普遍可用性。
+
 ## 2026-12-25 · 27 个主类型复查
 
 [请求和回放记录](PAGE_CHECKS.jsonl)保留 21 份 Swift 联网结果，未新增目标正文直连。失败项仍可保存来源，网站恢复后再试。如本人可打开原文，可主动分享已加载页面或选文。
