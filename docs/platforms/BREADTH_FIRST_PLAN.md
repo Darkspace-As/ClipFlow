@@ -201,4 +201,13 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 1. 只有仓库时执行 `python3 Scripts/platforms.py --check`，检查登记表、证据、矩阵和样本一致性。对新快手直连使用 `CLIPFLOW_REPORT_FILE="$dir/3-new.json" CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 3`。不可用时保留失败，不能改用旧 HTML 记通过。
 2. 准备同次输入时，3、49、50、67 的原页按编号保存为 `.html`，对照记录中 archive 或 refresh 的 SHA256。离线浏览器派生的 3-rendered.html 需要同一次预处理输出。用 `python3 docs/verification/direct.py "$archive" "$probe" --caption` 在 Linux 隔离网络重跑 9 次比较。4 个原页各执行一次给定来源的回放、一次只给文件的自动识别。百度知道文件会声明 .html 后缀。派生 DOM 只按旧页额外复核一次，不能算最新实页。
 3. 另有原始收据时执行 `python3 Scripts/platforms.py --check-caption "$archive"`，比较 3a、3b、3c、27a、50a、50b 的 -live.json，4 组 -raw.json 与 -doc.json，以及 3-rendered.json。50a、50b 为同一地址修复前后，后者取得身份但未取得回答。
-4. 下轮还有 4 个待本人提供的来源、29 个回放来源。按新条件轮换，不重复请求已知限制页。本人提供材料用本地设备验证，测试名称、账号、邀请、正文和附件不进入公开记录。
+4. 仅本人提供的材料用本地设备验证，测试名称、账号、邀请、正文和附件不进入公开记录。
+
+## 按内容类型轮换 · 2026-12-25
+
+基线 `7be41af`，原 29 个回放主样本均保留。[本轮记录](FORMAT_CHECKS.jsonl)新增 3 个不同来源的其他内容类型。平台直连范围按主样本直连、仅补充类型直连、仅回放、需本人提供四组互斥统计。继续验证主类型时仍用原样本清单，不能把 3 个补充样本累计为新平台。
+
+- `python3 Scripts/platforms.py --check` 校验登记表、原样本、[补充样本](FORMAT_INPUTS.tsv)和矩阵。联网复测使用 Linux SwiftPM 和新的报告路径，编号可选 50、89、108。请求均使用应用的 PublicWeb。网络条件变化时另存结果。
+- `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/50-new.json" bash docs/verification/breadth.sh 50` 会核对标题、正文、日期、附件角色以及归档恢复。报告的 title 和 body 布尔值表示关键词命中，补充样本的标题另由 Breadth.swift 逐项检查。
+- 有同次公开输入时执行 `python3 docs/verification/direct.py "$archive" "$probe" --formats`。在隔离网络下分别回放 50、89、108 的原页 HTML，另各进行一次只给文件的导入。27-supplement.html 为旧实页 DOM，67-supplement.json 为旧官方卡片，一共 8 次比较。原页文件含站点参数，留在仓库外。
+- `python3 Scripts/platforms.py --check-formats "$archive"` 额外校验探针原始收据、回放输入长度和 SHA256。首测与修复后直连各自保存，不用回放填充联网结果。下一批优先有新条件的 26 个仅回放来源，再轮换补充类型下的主作品。

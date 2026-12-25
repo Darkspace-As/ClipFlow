@@ -1,6 +1,22 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **116/120** 个基础闭环，含 52 个简介、摘要或资料卡等部分结果。Swift 直连 87 个，含 82 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、19 份历史原站 HTML、3 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **116/120** 个基础闭环，含 52 个简介、摘要或资料卡等部分结果。固定主样本 Swift 直连 87 个，含 82 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、19 份历史原站 HTML、3 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 7be41af 接续的 29 个回放来源
+
+[本轮记录](FORMAT_CHECKS.jsonl)单列其他内容类型。原有 29 个主样本没有升级，平台中至少一种内容有直连证据的增至 90 个，26 个仍仅回放。补充样本另有 13 个随 ZIP 恢复的图片附件，不改写原样本的图片数。
+
+|平台|本轮通过的范围|未通过或未测|
+|---|---|---|
+|百度知道|[知道日报文章](https://zhidao.baidu.com/daily/view?id=4076)核对公开文章编号、可见标题、署名、原始日期、封面与 7 张正文图。原始日期未补造时分秒。|[问答页](https://zhidao.baidu.com/question/2265730766473514828.html?qbl=relate_question_6)跳转未能确认。独立回答的 .html 地址只在确认问题和回答编号后与无后缀形式等价。|
+|Dribbble|[Stories 文章](https://dribbble.com/stories/2024/06/10/work-in-progress-part-1)核对作者署名、显示日期、正文、封面与 4 张配图。|[Shot](https://dribbble.com/shots/26489961-TheTrail-Travel-App-Hiking-Web-Dashboard)返回验证或不可用页面。|
+|CodePen|[Radio 第 353 期](https://blog.codepen.io/2022/02/02/353-with-louis-hoebregts/)保留简介、作品链接、发布时间，按部分取得处理。没有把嘉宾当作者。|[Pen](https://codepen.io/Mamboleoo/pen/ynzCu)限制访问。未获取源码、运行示例、音频、广告或转录。|
+|米游社|两个页面均只取得站点外壳。移动分享片段按相同社区和帖子编号生成公开请求地址，保留原分享 URL。历史 DOM 复核作者资料。|浏览器地址检查未过，无新实页 DOM。|
+|快手|[公开报道](https://www.tjfsu.edu.cn/2025/0918/c23a10145/page.htm)仅用于发现作品短链。|跳转后确认作品编号，页面提示作品未找到。未采用报道选文。|
+|观察者网|新增每日外贸观察内容编号与同页补采入口。|栏目请求失败，另一篇新闻服务错误。|
+|Reddit|历史官方 oEmbed JSON 核对公开署名及其主页。|地址检查中止。返回的社区标记不计作原帖正文。|
+
+其余 7 个在地址检查中止的来源为 YouTube、Facebook、Vimeo、Behance、Google Maps、Wikipedia 和 Fandom。15 个来源沿用此前限制，未重复发起目标请求。Windows 的浏览器探针与 WSL 中应用的 Swift 请求分别报告。微信视频号、朋友圈、QQ 空间和 Discord 未请求任何内容。
 
 ## 从 9e16124 接续的 5 个缺口与 28 个回放来源
 

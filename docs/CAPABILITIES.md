@@ -1,6 +1,10 @@
 # 采集能力与样本
 
-当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。[作品与署名复核](platforms/CAPTION_CHECKS.jsonl)后累计 116 项样本闭环，87 项 Swift 直连、29 项仅回放。本轮没有新增直连。快手 breadth/1.6 新增历史移动页说明与独立文件恢复，另单测该旧页经过分享预处理的结果。观察者网 breadth/1.2 补署名和时间，百度知道、Reddit breadth/1.1 分别补指定回答与旧首帖的资料。本人提供 TXT、MD、图片和视频的合成测试不计平台实测。
+当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。
+
+[29 项轮换](platforms/FORMAT_CHECKS.jsonl)后，116 个来源保留原样本归档证据，主样本直连 87 个。另有 3 种独立的公开内容直连，按至少一种类型统计共 90 个平台。百度知道和 Reddit 为 breadth/1.2，Dribbble 与 CodePen 为 breadth/1.1，米游社为 breadth/1.4，观察者网为 breadth/1.3。新入口的实测链接、图片与原有受限入口见[限制说明](platforms/LIMITATIONS.md)。四个仅限本人提供的来源仍无真实授权样本。
+
+此前[作品与署名复核](platforms/CAPTION_CHECKS.jsonl)后累计 116 项样本闭环，87 项 Swift 直连、29 项仅回放。该轮没有新增直连。快手 breadth/1.6 新增历史移动页说明与独立文件恢复，另单测该旧页经过分享预处理的结果。观察者网 breadth/1.2 补署名和时间，百度知道、Reddit breadth/1.1 分别补指定回答与旧首帖的资料。本人提供 TXT、MD、图片和视频的合成测试不计平台实测。
 
 此前[嵌入页与作品分享](platforms/EMBED_CHECKS.jsonl)新增 AllTrails 公开路线简介与腾讯视频移动作品资料直连，当时累计 115 项核心闭环，87 项 Swift 直连，28 项仅回放。快手与 AllTrails 为 breadth/1.5，腾讯新闻为 breadth/1.2，腾讯视频与 QQ 音乐为 breadth/1.1。两条快手短链仅得到作品 ID，QQ 音乐仅补充分享链接识别。
 
