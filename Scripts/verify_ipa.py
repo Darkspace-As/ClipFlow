@@ -6,6 +6,7 @@ import plistlib
 import re
 import stat
 import struct
+import uuid
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
@@ -36,10 +37,14 @@ def device_binary(binary, minimum, signed=False):
     offset, end = 32, 32 + size
     check(end <= len(binary) and 0 < count <= size // 8, "invalid load command region")
     builds = []
+    build_uuid = None
     signatures = 0
     for _ in range(count):
         cmd, length = struct.unpack_from("<II", binary, offset)
         check(length >= 8 and offset + length <= end, "invalid Mach-O command")
+        if cmd == 0x1b:  # LC_UUID identifies the matching crash symbols.
+            check(length == 24 and build_uuid is None, "invalid LC_UUID")
+            build_uuid = str(uuid.UUID(bytes=binary[offset + 8:offset + 24])).upper()
         if cmd == 0x1d:
             signatures += 1
         if cmd == 0x32:  # LC_BUILD_VERSION
@@ -53,7 +58,7 @@ def device_binary(binary, minimum, signed=False):
     check(offset == end and len(builds) == 1, "missing or ambiguous LC_BUILD_VERSION")
     check(b"XCTest.framework/" not in binary, "linked test framework")
     return {"arch": "arm64", "LC_BUILD_VERSION": "iOS (2)", "sdk": builds[0],
-            "bytes": len(binary), "sha256": digest(binary)}
+            "uuid": build_uuid, "bytes": len(binary), "sha256": digest(binary)}
 
 
 def check_app_permissions(info):

@@ -40,6 +40,11 @@ require(len(ids) == len(objects), "duplicate Xcode object")
 scheme = ElementTree.parse(project / "xcshareddata/xcschemes/ClipFlow.xcscheme")
 for ref in scheme.findall(".//BuildableReference"):
     require(field(ref.get("BlueprintIdentifier"), "name") == ref.get("BlueprintName"), "invalid scheme reference")
+for action, config in (("TestAction","Debug"), ("LaunchAction","Debug"), ("ArchiveAction","Release")):
+    require(scheme.find(action).get("buildConfiguration") == config, "wrong " + action + " configuration")
+archived = [entry.find("BuildableReference").get("BlueprintName")
+            for entry in scheme.findall(".//BuildActionEntry") if entry.get("buildForArchiving") == "YES"]
+require(archived == ["ClipFlow"], "archive scheme must select only the app and its target dependencies")
 source_settings()
 cloud = plistlib.loads((ROOT / "Config/ClipFlow-iCloud.entitlements").read_bytes())
 require(cloud.get("com.apple.security.application-groups") == ["$(CLIP_GROUP)"], "iCloud App Group")
@@ -61,6 +66,12 @@ for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
             require(info.get("ClipFlowICloudContainer") == "$(CLIPFLOW_ICLOUD_CONTAINER)", "app iCloud key")
         require(info["GroupIdentifier"] == "$(CLIP_GROUP)", target + " app group mismatch")
     native = next(key for key, line in ids if "isa = PBXNativeTarget;" in line and field(key, "name") == target)
+    if directory == "App":
+        dependencies = {field(field(ref, "target"), "name") for ref in references(native, "dependencies")}
+        require({"ClipFlowShare","ClipFlowWidget"} <= dependencies, "missing extension build dependency")
+        copies = [phase for phase in references(native, "buildPhases")
+                  if field(phase, "isa") == "PBXCopyFilesBuildPhase"]
+        require(len(copies) == 1 and field(copies[0], "dstSubfolderSpec") == "13", "expected PlugIns destination")
     if directory != "UITests":
         products = set(references(native, "packageProductDependencies"))
         linked = {field(item, "productRef") for phase in references(native, "buildPhases")

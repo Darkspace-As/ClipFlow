@@ -2,6 +2,7 @@
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,28 @@ def inspect(ipa, directory, team):
     return len(common)
 
 
+def save_symbols(archive, stage, executables):
+    """Keep verified dSYMs local to the private development kit, outside Payload."""
+    for name, details in executables.items():
+        bundle = "ClipFlow.app" if name == "ClipFlow" else name + ".appex"
+        source = archive / "dSYMs" / (bundle + ".dSYM")
+        binary = Path("Contents/Resources/DWARF") / name
+        try:
+            check(details["uuid"] and (source / binary).is_file(), "missing symbols or UUID")
+            output = read("xcrun", "dwarfdump", "--uuid", source / binary).decode()
+            found = re.findall(r"UUID:\s*([0-9a-fA-F-]+)\s+\(arm64\)", output)
+            check([item.upper() for item in found] == [details["uuid"]], "dSYM UUID mismatch")
+        except (ValueError, OSError, subprocess.SubprocessError):
+            # A device export remains usable for testing. Never hand off incorrect symbols.
+            details["symbols"] = None
+            print(f"Warning: no matching local arm64 dSYM for {name}", file=sys.stderr)
+            continue
+        destination = stage / "Symbols" / source.name
+        shutil.copytree(source, destination)
+        details["symbols"] = {"path": destination.relative_to(stage).as_posix(),
+                              "dwarfSHA256": digest((destination / binary).read_bytes())}
+
+
 def main():
     check(sys.platform == "darwin" and shutil.which("xcodebuild"), "Requires macOS and full Xcode")
     revision = preflight(signed=True)
@@ -89,6 +112,8 @@ def main():
         report.pop("installable")  # Eligibility does not establish actual installation.
         with publish(out, revision, signed=True) as stage:
             shutil.copyfile(ipa, stage / ipa.name)
+            save_symbols(archive, stage, report["executables"])
+            report["iosSDK"] = read("xcrun", "--sdk", "iphoneos", "--show-sdk-version").decode().strip()
             (stage / "BUILD-INFO").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
             (stage / "INSTALL.txt").write_text("仅供描述文件覆盖的测试设备。使用 Xcode 的 Devices and Simulators 安装。"
                                              "请实测 Safari 分享、离线阅读和导出。请勿公开分发含设备授权信息的文件。\n", encoding="utf8")

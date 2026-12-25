@@ -15,9 +15,10 @@ for opt in "$@"; do
         *) echo "Usage: $0 [--ipa] [--ui]" >&2; exit 2 ;;
     esac
 done
-out=$(mktemp -d "${TMPDIR:-/tmp}/ClipFlow-check.XXXXXXXX")
+mkdir -p "$PWD/DerivedData"
+out=$(mktemp -d "$PWD/DerivedData/Validation.XXXXXXXX")
 echo "Local reports: $out"
-xcodebuild -version
+xcodebuild -version | tee "$out/toolchain.txt"
 python3 -B Scripts/check_project.py
 revision=$(git rev-parse HEAD)
 if (( ipa )); then
@@ -89,10 +90,7 @@ PY
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$out/ui" \
             -parallel-testing-enabled NO -resultBundlePath "$out/$family.xcresult" \
             CLIPFLOW_REVISION="$revision" test | tee "$out/$family.log"
-        grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' "$out/$family.log" || {
-            echo "Check executed UI cases in $out/$family.xcresult" >&2
-            exit 1
-        }
+        python3 -B Scripts/check_ui_results.py "$out/$family.xcresult" "$revision"
     done
     echo "PASS · iPhone and iPad Simulator UI. Screenshots attached to local xcresult bundles."
 else
