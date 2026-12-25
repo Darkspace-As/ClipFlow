@@ -28,7 +28,7 @@ def version(value):
     return (value >> 16, (value >> 8) & 255, value & 255)
 
 
-def device_binary(binary, minimum):
+def device_binary(binary, minimum, signed=False):
     # Thin arm64 only, as selected by the candidate builder. Mach-O constants
     # from Apple's mach-o/loader.h. An arm64 simulator has platform 7, not 2.
     magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", binary)
@@ -36,10 +36,12 @@ def device_binary(binary, minimum):
     offset, end = 32, 32 + size
     check(end <= len(binary) and 0 < count <= size // 8, "invalid load command region")
     builds = []
+    signatures = 0
     for _ in range(count):
         cmd, length = struct.unpack_from("<II", binary, offset)
         check(length >= 8 and offset + length <= end, "invalid Mach-O command")
-        check(cmd != 0x1d, "unexpected LC_CODE_SIGNATURE on unsigned candidate")
+        if cmd == 0x1d:
+            signatures += 1
         if cmd == 0x32:  # LC_BUILD_VERSION
             check(length >= 24, "invalid LC_BUILD_VERSION")
             platform, minos, sdk = struct.unpack_from("<III", binary, offset + 8)
@@ -47,6 +49,7 @@ def device_binary(binary, minimum):
             check(version(minos) == minimum, "Mach-O minimum OS mismatch")
             builds.append(".".join(map(str, version(sdk))))
         offset += length
+    check(signatures == int(signed), "unexpected LC_CODE_SIGNATURE count")
     check(offset == end and len(builds) == 1, "missing or ambiguous LC_BUILD_VERSION")
     check(b"XCTest.framework/" not in binary, "linked test framework")
     return {"arch": "arm64", "LC_BUILD_VERSION": "iOS (2)", "sdk": builds[0],
@@ -74,8 +77,11 @@ def source_settings():
     return settings
 
 
-def verify(path, revision, number):
+def verify(path, revision, number, *, development=None):
     config = source_settings()
+    signed = development is not None
+    if signed:
+        config.update(development)
     identifier = config["BASE_BUNDLE_ID"]
     group = config["CLIP_GROUP"].replace("$(BASE_BUNDLE_ID)", identifier)
     minimum = config["IPHONEOS_DEPLOYMENT_TARGET"]
@@ -87,15 +93,20 @@ def verify(path, revision, number):
                 "version": marketing, "build": number, "minimumOS": minimum,
                 "appGroupRequested": group, "appGroupGrant": "not signed or verified",
                 "drive115": "unconfigured", "executables": {}}
+    if signed:
+        metadata.update(signing="development (pending codesign verification)", drive115="unconfigured")
     script = (ROOT / "Share/Preprocess.js").read_bytes().replace(b"\r\n", b"\n")
     with ZipFile(path) as archive:
         entries = archive.namelist()
         check(len(entries) == len(set(n.casefold() for n in entries)), "duplicate entries")
         for entry in entries:
-            check(entry.startswith(APP) and "\\" not in entry and ".." not in PurePosixPath(entry).parts, entry)
+            included = entry.startswith(APP) or (signed and (entry in ("Payload/", APP + "PlugIns/") or entry.startswith("SwiftSupport/")))
+            check(included and "\\" not in entry and ".." not in PurePosixPath(entry).parts, entry)
             check(not stat.S_ISLNK(archive.getinfo(entry).external_attr >> 16), "symbolic link")
-            check(not re.search(r"(?i)(\.xctest|uitests|xctest|simulator|\.debug\.dylib|__preview|_codesignature|\.mobileprovision|\.p12)", entry), entry)
-            if "PlugIns/" in entry:
+            check(not re.search(r"(?i)(\.xctest|uitests|xctest|simulator|\.debug\.dylib|__preview|\.p12)", entry), entry)
+            if not signed:
+                check(not re.search(r"(?i)(_codesignature|\.mobileprovision)", entry), entry)
+            if "PlugIns/" in entry and not (signed and entry == APP + "PlugIns/"):
                 check(entry.count("PlugIns/") == 1 and entry.startswith((SHARE, WIDGET)), "unexpected plugin")
         check(archive.testzip() is None, "IPA CRC")
         for base, name, suffix, kind in [(APP, "ClipFlow", "", "APPL"), (SHARE, "ClipFlowShare", ".Share", "XPC!"),
@@ -114,7 +125,7 @@ def verify(path, revision, number):
                 check(archive.read(base + "Preprocess.js").replace(b"\r\n", b"\n") == script and script, "Preprocess.js")
             executable = archive.getinfo(base + name)
             check(executable.external_attr >> 16 & 0o111, "missing executable permission")
-            details = device_binary(archive.read(executable), tuple(map(int, (minimum + ".0").split(".")[:3])))
+            details = device_binary(archive.read(executable), tuple(map(int, (minimum + ".0").split(".")[:3])), signed)
             metadata["executables"][name] = dict(details, bundleID=identifier + suffix,
                                                 path=base + name, families=["iPhone", "iPad"])
             if base == SHARE:
@@ -131,7 +142,11 @@ def verify(path, revision, number):
                 check("NSExtensionPrincipalClass" not in ext, "unexpected widget principal class")
                 metadata["widgetDataProtectionRequested"] = "NSFileProtectionComplete"
             else:
-                check(not info.get("DriveAppID"), "unexpected 115 configuration")
+                if signed:
+                    if info.get("DriveAppID"):
+                        metadata["drive115"] = "configured, authorization not verified"
+                else:
+                    check(not info.get("DriveAppID"), "unexpected 115 configuration")
                 check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")
                 icons = []
                 for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
