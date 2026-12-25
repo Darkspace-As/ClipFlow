@@ -67,6 +67,42 @@ final class RotationTests: XCTestCase {
         XCTAssertNil(mismatched.author)
     }
 
+    func testPublicWorkMetadataRejectsSiblingPostsAndActiveCode() async throws {
+        func markup(_ record:String) -> String {
+            "<title>Details</title><script type='application/ld+json'>" + record + "</script>"
+        }
+        for (address,other,kind) in [
+            ("www.kuaishou.com/short-video/ab","/short-video/cd","VideoObject"),
+            ("xueqiu.com/123/456","/123/457","SocialMediaPosting"),
+            ("www.chiphell.com/thread-42-1-1.html","/thread-43-1-1.html","DiscussionForumPosting")
+        ] {
+            let page = markup("""
+            [{"@type":"\(kind)","url":"\(other)","description":"Wrong work"},
+             {"@type":"\(kind)","url":"https://\(address)","description":"Right work"}]
+            """)
+            let clip = try await parse(address,page)
+            XCTAssertEqual(clip.markdown,"Right work")
+        }
+        let pen = try await parse("codepen.io/artist/pen/xyz",markup("""
+            {"@type":"SoftwareSourceCode","programmingLanguage":{"name":"CSS"},"description":"Motion study",
+            "text":"editor payload","codeSampleType":"example"}
+            """) + "<article>Rendered demo</article>")
+        XCTAssertTrue(pen.markdown.contains("Motion study"))
+        XCTAssertTrue(pen.markdown.contains("CSS"))
+        XCTAssertFalse(pen.markdown.contains("payload"))
+        XCTAssertFalse(pen.markdown.contains("demo"))
+        let album = try await parse("y.qq.com/n/ryqq/albumDetail/a1",markup("""
+            {"@type":"MusicAlbum","byArtist":{"name":"Group"},"text":"Unrelated text"}
+            """) + "<div class=mod_songlist>List</div>")
+        XCTAssertEqual(album.author,"Group")
+        XCTAssertEqual(album.markdown,"艺人 · Group")
+        let itinerary = try await parse("www.alltrails.com/trail/us/state/day-hike",markup("""
+            [{"@type":"Review","reviewBody":"Wrong review"},
+            {"@type":"TouristTrip","itinerary":{"@type":"Place","name":"The Gorge"}}]
+            """))
+        XCTAssertEqual(itinerary.markdown,"路线地点 · The Gorge")
+    }
+
     func testPodcastSummaryCannotComeFromAnotherEpisode() async throws {
         let html = """
         <meta property="og:title" content="The Moon"><meta property="og:description" content="Star Talk · Episode">

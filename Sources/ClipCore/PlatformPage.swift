@@ -49,8 +49,19 @@ extension PageAdapter {
         if definition?.id == "fandom" {
             try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,table.toccolours,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
         }
+        if definition?.id == "codepen" {
+            // A saved editor page may contain rendered demos with their own
+            // <article> or <main>. Read only the pen's explanatory metadata.
+            try doc.select("pre,code,.editor,.preview").remove()
+            for selector in [".pen-description",".pen-details"] {
+                let descriptions = try doc.select(selector)
+                if !descriptions.isEmpty() { return descriptions.size() == 1 ? descriptions.first() : nil }
+            }
+            return nil
+        }
         if definition?.id == "qqmusic" {
             try doc.select(".lyric,.lyric__cont,#lrc_content,.songlist,.mod_songlist").remove()
+            return try doc.select(body).first()
         }
         if definition?.id == "reddit", let url, let id = contentID(url),
            let entry = try doc.select(".Post[id^=t3_]").first(where:{ $0.id() == "t3_" + id }) {

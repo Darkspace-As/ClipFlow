@@ -272,6 +272,10 @@ struct PageAdapter: SourceAdapter {
                 c.author = nil
                 c.profile = nil
                 c.handle = nil
+            case "qqmusic":
+                if let artist = schema.data["byArtist"] as? JSON {
+                    c.author = artist.str("name").blankNil ?? c.author
+                }
             case "threads":
                 if let title = meta("og:title"), let url,
                    let credit = title.wholeMatch(of:#/(.{1,100}) \(@([A-Za-z0-9._]+)\) on Threads/#),
@@ -295,7 +299,7 @@ struct PageAdapter: SourceAdapter {
             if definition?.id == "tencent-video", c.author == "Tencent VFE Team" { c.author = nil }
             // These works often have many hReview / schema.org Review
             // sections. Their first byline and date belong to a reviewer.
-            if let id = definition?.id, ["ebay","etsy","yelp","imdb","tripadvisor","trakt"].contains(id) {
+            if let id = definition?.id, ["ebay","etsy","yelp","imdb","tripadvisor","trakt","alltrails"].contains(id) {
                 c.author = meta("author") ?? schema.author.str("name").blankNil
                 c.handle = nil
                 c.profile = nil
@@ -452,7 +456,7 @@ struct PageAdapter: SourceAdapter {
             }
         }
         if let root, !domestic, c.publishedText == nil,
-           !["yelp","ebay","etsy","tripadvisor"].contains(definition?.id ?? "") {
+           !["yelp","ebay","etsy","tripadvisor","alltrails"].contains(definition?.id ?? "") {
             c.publishedText = get("time[datetime]","datetime",root) ?? get(".publish-time",nil,root)
         }
         if name == "Instagram", let title = meta("og:title"),

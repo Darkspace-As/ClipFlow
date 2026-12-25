@@ -70,6 +70,26 @@ extension PageAdapter {
                 $0.count >= 45 && !$0.hasPrefix("Press enter") && !$0.hasPrefix("Image:")
             })
         case "behance":
+            // A published project may present the title, author and follow
+            // control twice. Require a matching title after the signup panel.
+            if let panel = lines.firstIndex(of:"Join Behance"), panel > 3,
+               let follow = lines[..<panel].lastIndex(of:"Follow Following Unfollow"),
+               follow >= 2, follow + 1 < panel, panel - follow <= 15,
+               lines[follow-1].hasSuffix("•"), lines[follow+1].count >= 70,
+               lines.dropFirst(panel+1).prefix(16).contains(lines[follow-2]),
+               !lines[follow+1].contains("://"), !lines[follow+1].contains("@") {
+                title = lines[follow-2]
+                author = String(lines[follow-1].dropLast()).blankNil
+                if let owner = index("Owner"), owner > panel, owner+1 < lines.count,
+                   lines[owner+1] == author, lines[owner-1].hasPrefix("Published: ") {
+                    let published = String(lines[owner-1].dropFirst(11))
+                    if published.wholeMatch(of:#/[A-Za-z]+ [0-9]{1,2}(?:st|nd|rd|th)? [0-9]{4}/#) != nil {
+                        date = published
+                    }
+                }
+                parts = [lines[follow+1]]
+                break
+            }
             guard let i = lines.firstIndex(where:{ $0.hasPrefix("Project:") }),
                   i+2 < lines.count, lines[i+1].hasPrefix("Client:"), lines[i+2].hasPrefix("Role:"),
                   lines.filter({ $0.hasPrefix("Project:") }).count == 1 else { return }
