@@ -1,6 +1,25 @@
 # 第一轮限制与降级
 
-截至 2026-12-25 的固定样本有 **106/120** 个基础闭环。Swift 直连 72 个，含 69 个网页、X 官方 oEmbed、Stack Exchange API 和 Product Hunt Atom。其余 34 个来自 16 份既有公开 HTML、13 份历史原站 HTML、Vimeo 官方 JSON 和 4 份桌面浏览器可见 DOM。42 个通过样本只取得说明、卡片或部分资料。28 个来源合计 74 个已恢复图片附件。本轮未下载配图，图片引用不计实存。统计跨批次，受作品、地区、网络和客户端影响。
+截至 2026-12-25，固定样本有 **108/120** 个基础闭环，含 44 个简介、摘要或资料卡等部分结果。Swift 直连 81 个，含 77 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 8 份原页 HTML、13 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。29 个来源合计 98 个图片附件经过 ZIP 恢复核对。各项取自不同批次，只代表具体样本。
+
+## 从 933cd38 接续的 14 个缺口与 34 个回放来源
+
+[48 项记录](DIRECT_CHECKS.jsonl)和[矩阵](COVERAGE_MATRIX.csv)分别列出当前证据、前次结果与未命中样本。9 项新增直连中，8 项已有回放记录，LOFTER 从受限转为公开专题通过。贴吧从部分可用转为历史原页通过。本轮未增加浏览器 DOM 或真机证据。小黑盒旧样本实际来自已渲染页面，更正为 DOM 回放。
+
+|本轮路径|样本和结果|边界|
+|---|---|---|
+|Swift 直连 · LOFTER|[公开专题](https://www.lofter.com/selection?id=1550101&type=2&urschecked=true)的导语、分节、创作者与作品链接。实存配图 24/24，ZIP 恢复逐件核对|仅专题可见部分。无可靠编辑署名，未将首位作者填作专题作者。个人作品另测转登录。带图探针耗时约 9 分钟，未测 iOS 耗时|
+|Swift 直连 · 好游快爆、Threads、Snapchat、Pixiv|问答页题名、署名、时间与首帖图片 1/1。Threads 作者与账号、171 字符说明。Spotlight 说明、作者、时间和 1/2 配图。Pixiv 作品署名和 1 张预览|问答未取得独立文字回答。Threads 这次配图 0/1，旧报告另存。未下载视频，预览图未当作原图|
+|Swift 直连 · Medium、Spotify、Apple Podcasts、Strava|Medium 作者订阅中精确匹配单篇，17,042 字符、作者和时间。Spotify 单集说明 891 字符和日期，Apple Podcasts 频道简介与创作者，两个播客各实存封面 1/1。Strava 公开路段名、活动类型、起点与图片 1/1|Medium 这次正常通过公开地址检查，图片 0/9，未确认全文。未请求音频或用户轨迹|
+|历史原站 HTML · 百度贴吧|[测试库固定版本](https://github.com/wiky2/mytestproject/blob/e7b79df6304476d76e87f9e8a262f304b30ca312/testforothers/tieba3.html)对应[帖子 3899060428](https://tieba.baidu.com/p/3899060428)。首楼 1,187 字符、署名、原始时间和 6 条图片引用。独立文件导入还原原件|未取得新帖直连。另一个仅话题的旧文件仍保留原结论。测试库未标明许可证，库内只记录出处与摘要校验值，未再分发原页|
+|可见文本回放 · Behance|[设计项目](https://www.behance.net/gallery/227761577/studio104-Brand-Identity-Creative-Direction)第二份公开文本，核对标题、作者、日期和 295 字符说明|由外部工具读取可见文字。无实页 DOM、自动获取或图片通过记录|
+|仍受限 · 3 项|Chiphell 新帖仅脚本页，QQ 音乐专辑仅站名，TripAdvisor 景点没有可用响应|未运行页面脚本，未取歌词或音频。可在有权限时分享可见内容或保存的原页|
+|仍部分可用 · 5 项|快手、雪球、Behance、CodePen、AllTrails 均未直接取得核对目标|快手附文、雪球公告 PDF、Behance 文本与其余选文另计。模拟验证元数据不升级来源|
+|仅本人提供 · 4 项|微信视频号、微信朋友圈、QQ 空间、Discord|无真实本人分享样本。未访问私人页面或账号|
+
+本轮还核对了 [SoftwareSourceCode](https://schema.org/SoftwareSourceCode)、[TouristTrip](https://schema.org/TouristTrip)、[VideoObject](https://schema.org/VideoObject) 和 [MusicAlbum](https://schema.org/MusicAlbum) 的字段。模拟输入只检验代码在存在相应标记时如何处理，不推断平台必定提供这些标记。对于受限或未取得的公开页面，保留原始网址与已提供的内容，不将推荐项、用户点评或错误页替代作品。
+
+以下为各轮当时的结果。现状以本节和矩阵中的主证据为准。
 
 ## 从 54b8140 接续的 28 项
 

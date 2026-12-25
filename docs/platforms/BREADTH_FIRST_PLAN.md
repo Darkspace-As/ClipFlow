@@ -76,8 +76,24 @@ CLIPFLOW_DOCUMENT_FILE=/path/to/11.html bash docs/verification/breadth.sh 11
 python3 Scripts/platforms.py --check-rotation /path/to/rotation
 ```
 
+## 48 项直连复核与断网比对
+
+[逐来源报告](DIRECT_CHECKS.jsonl)覆盖 `933cd38` 时未通过的 14 项和仅回放的 34 项。每条记录包含上轮状态、本轮路径及限制。发生主样本变更时，previous 保留上轮证据。controls 保存未命中内容的对照，含不同单篇、页面壳和本机地址检查中止。仅复核旧限制的项目没有新增联网证据。不要把这 48 项都当成本轮发出的请求。
+
+```sh
+# 单个公开专题会联网，带图验证会下载较大的图片
+CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 bash docs/verification/breadth.sh 30
+# 使用上一条命令构建的 Linux 探针和另行保留的输入
+python3 docs/verification/direct.py /path/to/round6 .build/Breadth
+python3 Scripts/platforms.py --check-direct /path/to/round6
+```
+
+- `direct.py` 先核对字节数和 SHA-256，再通过 Linux 的 `unshare --net` 启动清空环境变量的独立进程。需要创建网络命名空间的权限，不可用时退出。Windows 可用 `python docs/verification/direct.py C:\path\to\round6 /absolute/linux/path/Breadth --wsl DISTRO`。脚本不会代为下载材料。
+- 本次输入是 7、26、30、64、70、86、92、94、119 的编号加 `.html`，另有 `77.xml` 和 `88.txt`。共 12 次比对，包括 9 份直连样本的断网对照、贴吧历史原页及独立文件导入、Behance 可见文本。回放文件的校验值只证明本地输入一致，动态网页或订阅再次下载的原始字节可能变化。
+- `--check-direct` 另校验本地 JSON 报告。按编号使用 `-pic.json`（开启配图的直连）、`-raw.json`（原页回放）、`-xml.json`（RSS 回放）。另有 `7-html.json`、`7-doc.json` 和 `88-text.json`。失败对照使用 controls 中的 key 加 `-live.json`。同编号的前轮 TSV 保留旧地址，本轮按 DIRECT_CHECKS 的 sample 与 expected 取值。仅执行 `python3 Scripts/platforms.py --check` 不需要原始材料，也不代表重新解析过网页。
+
 ## 轮换顺序
 
-1. 先看矩阵末尾的“本次轮换结果与限制”。4 个受限来源为 LOFTER、Chiphell、QQ 音乐和 TripAdvisor。有合法新单篇再测，避免重试同一挑战页。
-2. 轮换快手、百度贴吧、雪球、Behance、CodePen、AllTrails 六个部分可用来源。并行检查历史 HTML 与 DOM 回放组的当前公开直连条件，尤其是 Medium 作者订阅的地址解析和 Product Hunt 轮换后的回退。四项私人来源需本人主动提供。
+1. 先看矩阵末尾的“本轮直连与限制”。Chiphell、QQ 音乐专辑资料、TripAdvisor 仍受限，等待新公开单篇、可见页面或可核对出处的原页文件。音乐只处理资料页。
+2. 轮换快手、雪球、Behance、CodePen、AllTrails 五个部分可用来源。同步筛查 27 个回放来源的新直连条件。优先有新公开页面或正式元数据的来源，避免重复请求同一受限页面。四项私人来源只接收本人主动提供。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。
