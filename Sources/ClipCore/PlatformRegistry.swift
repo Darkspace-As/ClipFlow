@@ -36,6 +36,7 @@ public struct PlatformDefinition {
         switch id {
         case "kuaishou" where path.hasPrefix("/help/feedback/"): return "文章"
         case "xueqiu" where url?.host == "stockn.xueqiu.com" && path.hasSuffix(".pdf"): return "文档"
+        case "weibo" where path == "/ttarticle/p/show": return "文章"
         case "trakt" where url?.host == "forums.trakt.tv" && path.hasPrefix("/t/"): return "讨论"
         case "bilibili" where path.hasPrefix("/read/"), "acfun" where path.hasPrefix("/a/"): return "文章"
         case "bilibili" where path.hasPrefix("/opus/") || url?.host == "t.bilibili.com",

@@ -53,6 +53,43 @@ final class RotationTests: XCTestCase {
         }
     }
 
+    func testWeiboArticleRequiresPublicScopeAndStableIdentity() async throws {
+        let address = "weibo.com/ttarticle/p/show?id=230940001"
+        let flags = ["isPay","isSinglePayNew","isMask","isVClub","isLogin"]
+            .map { "$CONFIG['\($0)'] = '0';" }.joined(separator:"\n")
+        let visible = """
+        <div class="WB_artical"><div class=main_editor>
+        <div class=title node-type=articleTitle>Sky survey</div>
+        <div class=authorinfo><span class=author1><a href="/u/123">Observatory</a></span>
+        <span class=time bjtimestamp=1748692800>2025-05-31</span></div>
+        <div node-type=contentBody><p>The telescope</p><div style="display:none">Ad</div></div>
+        </div><article>Suggested work</article></div>
+        """
+        let raw = "<head><script>\(flags)</script></head>" +
+            visible.replacingOccurrences(of:"node-type=contentBody",with:"node-type=contentBody style='visibility: hidden'") +
+            "<a action-type=maskFollow action-data='refer_flag=2309400003_230940001'>Follow</a>"
+        for input in [visible,raw] {
+            let result = try await parse(address,input)
+            XCTAssertEqual(result.markdown,"The telescope")
+            XCTAssertEqual(result.sourceID,"article/230940001")
+            XCTAssertEqual(result.author,"Observatory")
+            XCTAssertEqual(result.publishedText,"2025-05-31")
+            XCTAssertEqual(result.sourceKind,"文章")
+            XCTAssertEqual(result.bodyResult,.partial)
+        }
+        for input in [raw.replacingOccurrences(of:"isMask'] = '0",with:"isMask'] = '1"),
+                      raw.replacingOccurrences(of:"isPay'] = '0",with:"isPay'] = '1"),
+                      raw.replacingOccurrences(of:"230940001",with:"230940002"),
+                      raw.replacingOccurrences(of:flags,with:""),visible + visible] {
+            let locked = try await parse(address,input)
+            XCTAssertTrue(locked.markdown.isEmpty && locked.assets.isEmpty)
+            XCTAssertEqual(locked.bodyResult,.failed)
+        }
+        let ambiguous = try await parse(address + "&id=6",raw)
+        XCTAssertNil(ambiguous.sourceID)
+        XCTAssertTrue(ambiguous.markdown.isEmpty)
+    }
+
     func testTiebaFloorScope() async throws {
         func floor(_ n:Int) -> String {
             """

@@ -87,6 +87,64 @@ extension PageAdapter {
         return nil
     }
 
+    struct WeiboArticle {
+        var title:String
+        var body:Element
+        var author, profile, date, cover:String?
+        var published:Date?
+    }
+
+    /// On the desktop page the editor starts hidden while the page initializes.
+    /// Accept this template only with explicit public, unmasked, unpaid flags and
+    /// the same article ID. Safari snapshots already omit non-visible nodes.
+    func weiboArticle(_ doc:Document,id:String) throws -> WeiboArticle? {
+        let editors = try doc.select(".WB_artical > .main_editor")
+        guard editors.size() == 1, let editor = editors.first(),
+              try editor.select(".title[node-type=articleTitle]").size() == 1,
+              let title = try editor.select(".title[node-type=articleTitle]").first()?.text().blankNil,
+              try editor.select("[node-type=contentBody]").size() == 1,
+              let body = try editor.select("[node-type=contentBody]").first(),
+              try editor.select("[hidden][node-type=contentBody], [aria-hidden=true][node-type=contentBody]").isEmpty()
+        else { return nil }
+        let refs = try doc.select("a[action-type=maskFollow][action-data]")
+        if !refs.isEmpty() {
+            guard refs.size() == 1, let raw = refs.first()?.field("action-data"),
+                  let items = URLComponents(string:"?" + raw)?.queryItems,
+                  items.filter({ $0.name == "refer_flag" }).map(\.value) == ["2309400003_" + id] else { return nil }
+        }
+        let style = (body.field("style") ?? "").lowercased().filter { !$0.isWhitespace }
+        let configs = try doc.select("head script:not([src])").array().map { try $0.html() }
+            .filter { $0.contains("$CONFIG[") }
+        if !configs.isEmpty || !style.isEmpty || !refs.isEmpty() {
+            guard configs.count == 1, refs.size() == 1,
+                  ["","visibility:hidden","visibility:hidden;"].contains(style) else { return nil }
+            let lines = configs[0].split(separator:"\n").map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+            for key in ["isPay","isSinglePayNew","isMask","isVClub","isLogin"] {
+                let flag = "$CONFIG['\(key)']"
+                guard lines.filter({ $0.hasPrefix(flag) }) == ["\(flag) = '0';"] else { return nil }
+            }
+        } else if try !editor.select("[node-type=maskContent]").isEmpty() { return nil }
+        try body.select("script,style,iframe,object,embed,form,noscript,template,[hidden],[aria-hidden=true],.recommendations,.advertisement").remove()
+        for child in try body.select("[style]") {
+            let css = (child.field("style") ?? "").lowercased().filter { !$0.isWhitespace }
+            if css.contains("display:none") || css.contains("visibility:hidden") { try child.remove() }
+        }
+        var article = WeiboArticle(title:title,body:body)
+        let names = try editor.select(".authorinfo .author1 a[href]")
+        if names.size() == 1, let name = names.first(), let path = name.field("href"),
+           path.wholeMatch(of:#//u/[0-9]+/#) != nil {
+            article.author = try name.text().blankNil
+            article.profile = path
+        }
+        if let time = try editor.select(".authorinfo .time").first() {
+            article.date = try time.text().blankNil
+            if let raw = time.field("bjtimestamp"), raw.wholeMatch(of:#/[0-9]{10}/#) != nil,
+               let seconds = Double(raw) { article.published = Date(timeIntervalSince1970:seconds) }
+        }
+        article.cover = try doc.select(".WB_artical > .main_toppic img").first()?.pictureSource
+        return article
+    }
+
     func firstTiebaFloor(_ post:Element) throws -> Bool {
         let labels = try post.select("span.tail-info").array().map { try $0.text() }
         if let floor = labels.first(where:{ $0.wholeMatch(of:#/[0-9]+楼/#) != nil }) { return floor == "1楼" }

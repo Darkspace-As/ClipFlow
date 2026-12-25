@@ -87,6 +87,8 @@ struct PageAdapter: SourceAdapter {
                   place.wholeMatch(of:#/[A-Za-z0-9_-]{5,256}/#) != nil,
                   url.path == "/maps/search" else { return nil }
             return "place/" + place
+        case "weibo" where ["weibo.com","www.weibo.com"].contains(host) && url.path == "/ttarticle/p/show":
+            return digits("id").map { "article/" + $0 }
         case "weibo" where host == "m.weibo.cn" && url.path == "/status": return digits("id")
         case "hackernews" where url.path == "/item": return digits("id")
         case "steam" where url.path.hasPrefix("/sharedfiles/filedetails"): return digits("id")
@@ -170,6 +172,26 @@ struct PageAdapter: SourceAdapter {
                 failure.bodyResult = .failed
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
+            }
+            if definition?.id == "weibo", url?.path == "/ttarticle/p/show" {
+                // Keep the article separate from the normal post, its sidebar and follower prompts.
+                guard !restricted, let url, let key = contentID(url),
+                      let article = try weiboArticle(doc,id:String(key.dropFirst("article/".count))) else {
+                    c.bodyResult = .failed
+                    c.warnings = ["无法确认可公开阅读的微博文章。请分享已打开的可见页面或选文。"]
+                    return c
+                }
+                c.title = article.title
+                c.author = article.author
+                c.profile = md.resolve(article.profile)
+                c.publishedText = article.date
+                c.published = article.published
+                c.markdown = try md.render(article.body).trimmingCharacters(in:.whitespacesAndNewlines)
+                _ = md.add(article.cover,.cover,nil)
+                c.assets = md.assets
+                c.bodyResult = c.markdown.isEmpty ? .failed : .partial
+                c.warnings = [c.markdown.isEmpty ? "未取得文章正文，请补充可见内容。" : "已取得微博文章的公开内容，未确认全文和评论。"]
+                return c
             }
             if restricted {
                 // A non-free video can still advertise a public preview card.

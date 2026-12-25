@@ -93,6 +93,10 @@ var ExtensionPreprocessingJS = {
         for (const a of Array.from(n.attributes)) {
           // Keep only visible post fields used for disambiguating the native
           // parser's target. Do not copy the component's arbitrary state.
+          if (/^(www\.)?weibo\.com$/i.test(location.hostname) && location.pathname === "/ttarticle/p/show") {
+            if (a.name === "node-type" && ["articleTitle","contentBody","maskContent"].includes(a.value)) continue
+            if (a.name === "bjtimestamp" && n.matches(".authorinfo .time") && /^\d{10}$/.test(a.value)) continue
+          }
           if (n.matches("shreddit-post") && ["author","created-timestamp","post-title"].includes(a.name)) continue
           if (a.name === "slot" && a.value === "text-body" && n.closest("shreddit-post")) continue
           if (n.matches(".card-wrap") && ["mid","data-mid"].includes(a.name) && /^\d{1,30}$/.test(a.value)) continue
