@@ -16,11 +16,25 @@
 |Stack Overflow|问题正文、代码、署名、时间和许可链接|未取回答|
 |米游社、喜马拉雅|Chrome 中公开可见页面经分享脚本预处理，再用 Swift 保存和恢复。前者有两项实图，后者有声音简介和时间|两站初始 HTML 均不足，未验证 iOS Safari。喜马拉雅三张图未实存，未下载音频|
 
-## 仍有 30 个来源未通过
+## 从 eed9590 接续的 30 项复查
 
-- **部分可用 2**。Reddit 官方嵌入响应只含标题、作者与社区，Swift 联网没有取得帖子。Google Maps 只保留分享网址里的地点名或搜索词，未取得地点详情。两者均未计入通过。
-- **需本人提供 4**。微信视频号、微信朋友圈、QQ 空间、Discord 仅回归了模拟主动分享，无本人授权的真实样本。可在粘贴文字开头加“【微信朋友圈】”“【微信视频号】”“【QQ空间】”“【Discord】”等明确标签。正文中的网址将保留为文字，不自动另行抓取。无来源的截图或文件按本机资料保存。
-- **受限阻塞 24**。快手、微博、百度贴吧、微信公众号、腾讯视频、NGA、LOFTER、Chiphell、雪球、QQ 音乐、Quora、Medium、Behance、Dribbble、IMDb、Trakt、Product Hunt、CodePen、TripAdvisor、Yelp、eBay、Etsy、Fandom、AllTrails。微博为访客系统，公众号跳到验证页，贴吧和 NGA 返回 403。部分来源只复查了公开检索限制。不能据此推断停服或必须登录。受限来源的模拟或规则测试未改为真样本通过。
+[复查记录](SHARE_CHECKS.jsonl)与[矩阵](COVERAGE_MATRIX.csv)末列分开记录不同入口。表格前半保留原主样本的链接、字段和失败结果。选文为本轮测试者从确实可阅读的公开页面、截图或 PDF 中主动选取的短段落。没有使用用户私人账户。并未从这些站点普遍自动取得原帖，也未实测手机发送方的系统分享界面。
+
+|状态|来源与证据|未取得的内容|
+|---|---|---|
+|部分可用 · 有原帖链接的转载或介绍|快手、微博、百度贴吧、微信公众号、腾讯视频、Yelp、AllTrails。分别保留原链接及实际摘录出处。微博另有原始截图|未用选文代替原帖直取。截图中的图集没有拆分为原图|
+|部分可用 · 公开页选文|Reddit、Medium、Behance、Dribbble、Trakt、Product Hunt、CodePen、eBay。Trakt 使用其论坛，CodePen 代码只作文字|未核实 Reddit 全帖、Trakt 影视详情、平台级附件或评论|
+|部分可用 · 文件及位置|雪球公开 PDF 的第 5 页术语与原件。Google Maps 官方坐标与地点 ID 样本|未证明雪球普通帖子可提取，地图没有查询地点名称或详情|
+|受限阻塞 · 9 项|NGA、LOFTER、Chiphell、QQ 音乐、Quora、IMDb、TripAdvisor、Etsy、Fandom|未取得可复核的新单篇。公开检索受限、动态验证、商品下架或只有题名及泛介绍均不计通过|
+|需本人提供 · 4 项|微信视频号、微信朋友圈、QQ 空间、Discord|只做了主动输入模拟。可在文字开头加“【微信朋友圈】”“【微信视频号】”“【QQ空间】”“【Discord】”，其中的链接不会拆成新网络任务|
+
+### 重点样本
+
+- [四川外国语大学的快手作品介绍](https://news.sisu.edu.cn/cwxw/4e93d3f556fa42748c64229410fea2e3.htm)明确列出了作品链接。另外，[快手帮助页](https://www.kuaishou.com/help/feedback/2718?categoryId=hot)经 Swift 直接联网与 HTML 回放均取得 232 字符的文章。帮助中心与短视频分开，不提高主样本通过数。
+- 微博直连跳访客系统，使用[常州大学展示的截图](https://cdzs.cczu.edu.cn/2026/1218/c19488a428566/page.htm)及对应原帖网址，选文手工摘录，未声称 Vision 识别成功。
+- 贴吧公开帖返回 403。采用[明确标注原帖的 RIME 转载](https://www.cnblogs.com/meetrice/p/5556238.html)。公众号遇验证码，采用[厦门大学标注原文链接的转载](https://gifts.xmu.edu.cn/info/1039/128361.htm)。
+- [Reddit 帖子](https://www.reddit.com/r/swift/comments/roxllw/just_published_my_first_swiftui_library/)的公开页面可读到作者文字，选段在无网络环境投入收件箱。普通 HTML 请求仍未取得正文，另一条官方 oEmbed 只有标题、作者与社区。
+- [地图 URL 官方示例](https://developers.google.com/maps/documentation/urls/get-started)仅在明确的 search 参数里同时具有有效坐标、唯一地点 ID 和 api=1 时生成本地坐标卡。视口中心或搜索词不会被当作已核实地点。
 
 遇限时保留网址与分享附文，支持重试或从 Safari 分享确有权查看的文字与已加载页面，或自行提供文件、截图。短链仅能在真实落地后确认最终作品。t.cn、url.cn 等通用跳转域不会被提前当作某个作品来源。Mastodon 为列明实例，WordPress、Substack 等未登记的自定义域名继续走网页兜底。Google Maps 仅部分域名与路径，地图空壳不当作地点说明。链接样本与识别测试不保证每个子域、历史地址或短链仍然可用。
 

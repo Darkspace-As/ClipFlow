@@ -31,8 +31,21 @@ CLIPFLOW_RENDERED=1 CLIPFLOW_HTML_FILE=/path/to/visible-snapshot.html bash docs/
 
 回放时，`CLIPFLOW_RENDERED=1` 只给已经由浏览器加载并经 Share/Preprocess.js 处理的真实输入加标记，不会替你渲染页面。需要原始 HTML 或与 TSV 作品对应的官方 JSON，受限来源不要提交登录态或原始材料。将每个标记 replay 的断网进程输出保存为同一目录下的 `4.json`、`27.json` 等文件，编号不补零。可执行 `python3 Scripts/platforms.py --check-replay /path/to/reports` 比较字段、关键词、长度、附件引用数和恢复结果。此检查不负责断网，执行时仍须隔离网络。开启图片下载后，行内 URL 可能改写为较短的相对路径，replayLength 单独记录禁网不取图的长度。
 
+## 主动输入的独立复核
+
+[SHARE_CHECKS.jsonl](SHARE_CHECKS.jsonl) 单独存放 eed9590 时剩余 30 项的复查证据。脚本生成 [SHARE_INPUTS.tsv](SHARE_INPUTS.tsv)，含 17 个真实输入回放所需的编号、链接、核对词、来源形式和摘录出处。取得材料后，选文以 UTF-8 原样保存，附件使用同一份原件。为保护隐私及权利，不提交原文、截图、PDF、Cookie 或登录字段。公开网页可能随时变化，重新选取的段落长度若不同，应单独复核和留证。
+
+```sh
+CLIPFLOW_EXCERPT_FILE=/path/to/selection.txt bash docs/verification/breadth.sh 67
+CLIPFLOW_EXCERPT_FILE=/path/to/selection.txt CLIPFLOW_ATTACHMENT=/path/to/screenshot.jpg bash docs/verification/breadth.sh 5
+CLIPFLOW_LOCAL_LINK=1 bash docs/verification/breadth.sh 111
+python3 Scripts/platforms.py --check-shared /path/to/selection-reports
+```
+
+每次运行的 JSON 按编号保存成 `67.json` 等文件。脚本编译阶段可能需要依赖缓存。实际回放可先构建，再把已编译的 Breadth 放在 `unshare --net` 中执行。地址和词从 TSV 取，若有出处则设置 `CLIPFLOW_VIA`，截图另设 `CLIPFLOW_SCREENSHOT=1`。本地模式的 WebClient 拒绝网络请求。必须核对原始选区、来源、实际摘录出处、全文检索、Markdown 标注、附件字节和独立资料区恢复。此处对选文标题的命中只说明自动生成的预览标题包含关键词，未从网站提取作者或原始标题。
+
 ## 轮换顺序
 
-1. 矩阵“缺口复查”列只针对基线 af807d2 的 39 项，注明直接验证、浏览器回放、合成验证和访问限制。B 站等新增 9 项达到本轮样本门槛。下一批优先用已加载页面或合法分享样本补快手、微博、贴吧、公众号、Reddit、腾讯视频、LOFTER、Medium、Google Maps、NGA 和 CodePen。遇验证即停止该来源，不重试同一受限地址。
+1. 先看“最新限制与依据”和“主动收录验证”列。矩阵“缺口复查”列只针对基线 af807d2 的 39 项，注明直接验证、浏览器回放、合成验证和访问限制。B 站等新增 9 项达到本轮样本门槛。本轮新增 17 项主动输入通过，保留原有网页提取限制。下一批在缺少实样的 NGA、LOFTER、Chiphell、QQ 音乐、Quora、IMDb、TripAdvisor、Etsy 与 Fandom 之间轮换，并在取得合法材料时复核前五个重点来源的实际加载页。遇验证即停止该来源，不重试同一受限地址。
 2. 按矩阵转到其余阻塞、部分可用和需本人提供的来源。复查短链真实落地、标题误配、卡片替代全文及失效图片。保留旧成果与失败输入。未取得真实资料的私密平台不计为通过。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。
