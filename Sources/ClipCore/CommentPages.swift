@@ -34,6 +34,13 @@ extension PageAdapter {
         // article itself. Require an explicit comment/reply parameter there.
         guard !documentLevel || parts.queryItems?.first?.name != "page",
               let url = parts.url, accepts(url,from:base) else { return nil }
+        // A single-page budget can span multiple jobs. The in-memory set of
+        // visited URLs cannot catch a "next" link that goes back on a later run.
+        // Preserve identical URLs for the caller's explicit repeat diagnosis.
+        if url != base, let current = URLComponents(url:base,resolvingAgainstBaseURL:false)?.queryItems,
+           current.count == 1, let from = current.first, let to = parts.queryItems?.first,
+           from.name == to.name, let previous = from.value.flatMap(Int.init),
+           let following = to.value.flatMap(Int.init), following <= previous { return nil }
         return url
     }
 
@@ -65,6 +72,7 @@ extension PageAdapter {
         guard !["登录","安全验证","验证码","请先登录"].contains(try doc.title()),
               !["请用酷安手机APP扫码查看详情","当前内容仅支持在小红书 APP 内查看","请完成安全验证","登录后查看全文"].contains(where:text.contains),
               let scope = try postScope(doc,id:id) else { throw Problem("评论页面不可读或与原帖不符。") }
+        if name == "小红书" { try RedNote.scopeComments(scope,id:id) }
         let coolapk = name == "酷安" ? try CoolapkPage(doc,scope:scope,id:id,base:page.url) : nil
         if fileMode != nil, name == "酷安", try !scope.select(".hot-reply-footer").isEmpty(),
            try scope.select(".feed-hot-reply .hot-reply-item, .reply-item, [data-reply-id], [data-comment-id], .sub-reply-item").isEmpty() {
@@ -127,15 +135,30 @@ extension PageAdapter {
 }
 
 extension Library {
-    func parsePage(_ page:RenderedPage, original:String?, options:Options, network:Bool) async throws -> Clip {
+    func parsePage(_ page:RenderedPage, original:String?, options:Options, network:Bool,
+                   prior:Set<String> = []) async throws -> Clip {
         var site = PageAdapter.forURL(page.url)
         site.largeRedImages = options.preferLargeRedImages == true
-        var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:options.limit)
+        // Re-reading the original page may return the whole old thread before
+        // the first new reply. Give that page room for all known IDs, then
+        // enforce the caller's budget before binding pictures or following links.
+        let repair = site.supportsCommentPages && !prior.isEmpty && options.mode != .none && options.limit > 0
+        let readLimit = repair ? min(10_000,prior.count + min(10_000,options.limit)) : options.limit
+        var clip = try await site.parse(html:page.html,url:page.url,original:original,mode:options.mode,limit:readLimit)
+        var additions = clip.comments.count
+        if repair {
+            let selected = Comments.selecting(clip.comments,prior:prior,limit:options.limit)
+            additions = selected.additions
+            clip.comments = selected.items
+            clip.coverage.limit = options.limit
+            clip.coverage.fetched = selected.items.count
+            if selected.truncated { clip.coverage.stop = "达到条数上限" }
+        }
         guard network, site.supportsCommentPages, options.mode == .first || options.mode == .authorized,
               clip.sourceID != nil, clip.bodyResult != .failed,
               page.html.localizedCaseInsensitiveContains("href"),
               let next = try? site.commentSlice(page,source:clip.canonical,links:true).next else { return clip }
-        if clip.comments.count >= options.limit {
+        if additions >= options.limit {
             // If the first page itself was truncated, retry with a larger limit
             // rather than silently skipping the remaining rows of that page.
             if clip.coverage.stop != "达到条数上限", next != page.url {
@@ -144,7 +167,7 @@ extension Library {
             }
             return clip
         }
-        return try await followComments(from:next,base:page.url,clip:clip,options:options,prior:[])
+        return try await followComments(from:next,base:page.url,clip:clip,options:options,prior:prior)
     }
 
     func resumeComments(_ base:Clip,options:Options) async throws -> Clip {
@@ -184,16 +207,12 @@ extension Library {
                 if combined.detached { clip.warnings.append("部分回复关系异常，已解除无效关联。") }
                 // A resumed page can repeat the previous rows. They may fill in
                 // counters or parents but must not consume the new-item budget.
-                var additions = 0
-                clip.comments = combined.items.filter {
-                    if prior.contains($0.id) { return true }
-                    additions += 1
-                    return additions <= options.limit
-                }
+                let selected = Comments.selecting(combined.items,prior:prior,limit:options.limit)
+                clip.comments = selected.items
                 clip.coverage.fetched = clip.comments.count
-                if additions >= options.limit {
+                if selected.additions >= options.limit {
                     clip.coverage.stop = "达到条数上限"
-                    if additions > options.limit {
+                    if selected.truncated {
                         clip.coverage.cursor = next.absoluteString
                     } else if let following = slice.next, !seen.contains(following) {
                         clip.coverage.cursor = following.absoluteString
@@ -209,6 +228,22 @@ extension Library {
             }
         }
         return clip
+    }
+}
+
+extension Comments {
+    /// Input is already de-duplicated by ID. Keep repeated rows for updated
+    /// counts and parent links. Only new IDs consume the acquisition budget.
+    static func selecting(_ rows:[Comment],prior:Set<String>,limit:Int)
+        -> (items:[Comment],additions:Int,truncated:Bool) {
+        var additions = 0
+        let selected = rows.filter { row in
+            guard !prior.contains(row.id) else { return true }
+            guard additions < limit else { return false }
+            additions += 1
+            return true
+        }
+        return (selected,additions,selected.count < rows.count)
     }
 }
 
@@ -241,12 +276,13 @@ public struct VisibleReplies: Codable {
     private var seen = Set<URL>()
     private var lastPage:URL?
     private var proposed:URL?
+    private var additions = 0
     private enum CodingKeys:String,CodingKey {
         case identity, items, pages, imported, embeddedMode, displayed, hasMore
     }
     public func continuation(on current:URL?,options:Options) -> URL? {
         guard imported != true, options.mode == .first || options.mode == .authorized,
-              options.limit > count, options.commentPageBudget > pages,
+              options.limit > additions, options.commentPageBudget > pages,
               let current, current == lastPage, let proposed, !seen.contains(proposed),
               PageAdapter.forURL(current).accepts(proposed,from:current) else { return nil }
         return proposed
@@ -259,7 +295,7 @@ public struct VisibleReplies: Codable {
         guard clip.identity == identity, clip.sourceID != nil, options.mode != .none else {
             throw Problem("请核对原帖，并在设置中开启评论。")
         }
-        guard pages < options.commentPageBudget, count < options.limit else { throw Problem("已达到本次采集上限，请提交已选评论。") }
+        guard pages < options.commentPageBudget, additions < options.limit else { throw Problem("已达到本次采集上限，请提交已选评论。") }
         let browser = imported != true
         let follow = browser && (options.mode == .first || options.mode == .authorized)
         let slice = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:follow,
@@ -271,6 +307,7 @@ public struct VisibleReplies: Codable {
         let enriched = zip(items,combined.items).contains { old,new in
             (old.directTarget != true && new.directTarget == true) ||
                 (old.parent == nil && new.parent != nil) ||
+                (old.content.isEmpty && !new.content.isEmpty) ||
                 (old.author == nil && new.author != nil) ||
                 (old.time == nil && new.time != nil) ||
                 old.likes != new.likes || old.replies != new.replies ||
@@ -283,17 +320,18 @@ public struct VisibleReplies: Codable {
         guard combined.items.count > count || enriched || bridge else {
             throw Problem("这一页没有新增评论，请展开回复或翻页。")
         }
-        let updated = Array(combined.items.prefix(options.limit))
-        guard try JSONEncoder().encode(updated).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
+        let selected = Comments.selecting(combined.items,prior:Set(clip.comments.map(\.id)),limit:options.limit)
+        guard try JSONEncoder().encode(selected.items).count <= 5 << 20 else { throw Problem("本次评论过大，请分批补采。") }
         if browser {
             seen.insert(page.url)
             lastPage = page.url
             proposed = onward
-            hasMore = onward != nil || slice.more || combined.items.count > updated.count
-        } else if slice.more { hasMore = true }
+            hasMore = onward != nil || slice.more || selected.truncated
+        } else if slice.more || selected.truncated { hasMore = true }
         if slice.structured { embeddedMode = options.mode }
         displayed = slice.total ?? displayed
-        items = updated
+        items = selected.items
+        additions = selected.additions
         pages += 1
     }
 }

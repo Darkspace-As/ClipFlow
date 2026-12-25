@@ -5,8 +5,18 @@ extension PageAdapter {
     /// Strip comment blocks before rendering the article even when collection is off.
     /// Visit children first so that the parent's text never absorbs the reply.
     func extractComments(_ scope: Element, source: String?, enabled: Bool) throws -> [Comment] {
-        let nodes = try scope.select(comment + ", [data-comment-id]").array().filter {
-            !$0.hasClass("reply-target") && !$0.hasClass("reply-to-user") && !$0.hasClass("reply-quote")
+        func isReference(_ node:Element) -> Bool {
+            node.hasClass("reply-target") || node.hasClass("reply-to-user") ||
+                node.hasClass("reply-quote") || node.hasClass("quoted-reply")
+        }
+        let nodes = try scope.select(comment + ", [data-comment-id]").array().filter { row in
+            var current:Element? = row
+            while let node = current {
+                if isReference(node) { return false }
+                if node === scope { break }
+                current = node.parent()
+            }
+            return true
         }
         let roots = Set(nodes.map(ObjectIdentifier.init))
         var results: [Comment] = []
@@ -30,19 +40,45 @@ extension PageAdapter {
                     return clean(anchor)
                 }
             }
-            guard supportsCommentPages, let raw = source, let base = URL(string:raw),
-                  let link = try? node.select("a.reply-time[href], a.reply-link[href], a.comment-time[href], a[rel=bookmark]").first()?.attr("href"),
-                  let url = URL(string:link,relativeTo:base)?.absoluteURL, url.web,
-                  url.host == base.host, contentID(url) == contentID(base), contentID(base) != nil else { return nil }
-            if name == "小红书" {
-                if let fragment = url.fragment, fragment.wholeMatch(of:#/comment-[0-9a-fA-F]{24}/#) != nil { return clean(fragment) }
-                let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems
-                let id = query?.first(where:{ ["comment_id","commentId"].contains($0.name) })?.value
-                return id.flatMap { $0.wholeMatch(of:#/[a-fA-F0-9]{24}/#) == nil ? nil : $0 }
+            guard supportsCommentPages, let raw = source, let base = URL(string:raw), let post = contentID(base),
+                  let anchors = try? node.select("a.reply-time[href], a.reply-link[href], a.comment-time[href], a[rel=bookmark]")
+            else { return nil }
+            // A child's permalink can already be visible when its unnumbered
+            // parent is inspected. Quoted material never identifies that parent.
+            var ids = Set<String>()
+            for anchor in anchors {
+                var owner = anchor.parent()
+                while let container = owner, container !== node {
+                    if roots.contains(ObjectIdentifier(container)) || isReference(container) { break }
+                    owner = container.parent()
+                }
+                guard owner === node, !isReference(anchor), let link = anchor.field("href") else { continue }
+                if name == "酷安" {
+                    guard let key = CoolapkPage.replyID(link,on:base) else { return nil }
+                    ids.insert(key)
+                    continue
+                }
+                guard let url = URL(string:link,relativeTo:base)?.absoluteURL, url.web,
+                      url.scheme == base.scheme, url.port == nil, url.host == base.host, contentID(url) == post,
+                      let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else { return nil }
+                let query = (parts.queryItems ?? []).filter { ["comment_id","commentId"].contains($0.name) }
+                if let fragment = parts.fragment {
+                    guard query.isEmpty, fragment.wholeMatch(of:#/comment-[0-9a-fA-F]{24}/#) != nil,
+                          let key = clean(fragment) else { return nil }
+                    ids.insert(key)
+                } else {
+                    guard query.count == 1, let key = query.first?.value,
+                          key.wholeMatch(of:#/[a-fA-F0-9]{24}/#) != nil else { return nil }
+                    ids.insert(key)
+                }
             }
-            if let fragment = url.fragment, fragment.wholeMatch(of:#/reply[-_][0-9]+/#) != nil { return clean(fragment) }
-            let reply = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first { $0.name == "replyId" }?.value
-            return reply.flatMap { Int($0) == nil ? nil : clean($0) }
+            return ids.count == 1 ? ids.first : nil
+        }
+        func exactCount(_ input:String?) -> Int? {
+            guard let raw = input?.blankNil,
+                  let match = raw.wholeMatch(of:#/(?:共\s*)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\s*条回复)?/#)
+            else { return nil }
+            return Int(match.1.replacingOccurrences(of:",",with:""))
         }
         for (index,node) in nodes.enumerated().reversed() {
             defer { try? node.remove() }
@@ -50,7 +86,7 @@ extension PageAdapter {
             func text(_ css: String) -> String? { try? node.select(css).first()?.text().blankNil }
             let stated = clean(node.field("data-target-comment-id")) ?? clean(node.field("data-reply-to"))
                 ?? clean(node.field("data-target-reply-id")) ?? clean(node.field("data-parent-reply-id"))
-            let target = try node.select(".reply-to-user, .reply-target, .reply-quote").first()
+            let target = try node.select(".reply-to-user, .reply-target, .reply-quote, .quoted-reply").first()
             let referenced = target?.field("data-target-comment-id") ?? target?.field("data-target-reply-id")
                 ?? target?.field("data-comment-id") ?? target?.field("data-reply-id")
             let explicit = stated ?? clean(referenced)
@@ -97,8 +133,8 @@ extension PageAdapter {
             var item = Comment(id:id,parent:parent == id ? nil : parent,author:author,content:body,time:clock,source:source)
             if let explicit, explicit != id { item.directTarget = true }
             if !pictures.isEmpty { item.pendingPictures = pictures }
-            item.likes = (node.field("data-likes") ?? text(".like .count, .like-number, .reply-like a")).flatMap(Int.init)
-            item.replies = (node.field("data-replies") ?? text(".reply-count")).flatMap(Int.init)
+            item.likes = exactCount(node.field("data-likes") ?? text(".like .count, .like-number, .reply-like a"))
+            item.replies = exactCount(node.field("data-replies") ?? text(".reply-count"))
             results.append(item)
         }
         return results.reversed()
@@ -121,6 +157,7 @@ extension Comments {
                 }
                 rows[i].likes = item.likes ?? rows[i].likes
                 rows[i].replies = item.replies ?? rows[i].replies
+                if rows[i].content.isEmpty { rows[i].content = item.content }
                 if rows[i].author == nil { rows[i].author = item.author }
                 if rows[i].time == nil { rows[i].time = item.time }
             } else if rows.count < 10000 {

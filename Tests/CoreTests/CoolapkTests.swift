@@ -9,6 +9,32 @@ final class CoolapkTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.at(UUID().uuidString)
     private var adapter: PageAdapter { PageAdapter.forURL(page) }
 
+    func testOnlyOwnedUnambiguousPermalinksMayConnectThread() async throws {
+        let html = article("1,200") + """
+        <div class="feed-replies" data-feed-id="42">
+          <div class="reply-item">
+            <p class="reply-text">未编号外层</p>
+            <div class="sub-reply-item" data-reply-id="20"><p class="reply-message">未指定上级</p></div>
+            <div class="sub-reply-item" data-likes="-8"><a class="reply-time" href="?replyId=21">昨天</a>
+              <p class="reply-message">有编号的子层</p><span class="reply-count">共 1,200 条回复</span></div>
+          </div>
+          <article itemprop="comment" itemid="#reply-22">
+            <meta itemprop="parentItem" content="/feed/42?replyId=21">
+            <p itemprop="text"><span class="quoted-reply"><span data-comment-id="80"><span class="reply-text">引文</span></span></span>有明确目标</p></article>
+          <div class="reply-item"><a class="reply-link" href="?replyId=23&amp;replyId=24">冲突</a>
+            <p class="reply-text">不可信</p></div>
+          <div class="reply-item"><a class="reply-link" href="?replyId=-1">编号异常</a>
+            <p class="reply-text">不可信</p></div>
+        </div>
+        """
+        let result = try await adapter.parse(html:html,url:page,original:page.absoluteString,mode:.visible,limit:50)
+        XCTAssertEqual(result.comments.map(\.id),["20","21","22"])
+        XCTAssertEqual(result.comments.map(\.parent),[nil,nil,"21"])
+        XCTAssertEqual(result.comments.map(\.replies),[nil,1200,nil])
+        XCTAssertTrue(result.comments.allSatisfy { $0.likes == nil })
+        XCTAssertEqual(result.commentRows.map(\.depth),[0,0,1])
+    }
+
     override func tearDownWithError() throws {
         if fm.fileExists(atPath:root.path) { try fm.removeItem(at:root) }
     }

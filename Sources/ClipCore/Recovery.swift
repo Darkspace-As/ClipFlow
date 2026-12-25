@@ -62,7 +62,8 @@ extension Library {
             else { throw Problem("来源或帖子编号发生变化。") }
             var settings = options
             settings.mode = mode
-            let refreshed = try await parsePage(page,original:raw,options:settings,network:input.html == nil && kind != .images)
+            let refreshed = try await parsePage(page,original:raw,options:settings,network:input.html == nil && kind != .images,
+                                                prior:Set(result.comments.map(\.id)))
             guard refreshed.identity == result.identity, refreshed.bodyResult != .failed else {
                 throw Problem("未能核对当前帖子。")
             }
@@ -121,12 +122,13 @@ extension Library {
                     return result
                 }
                 var slice = Clip()
-                slice.comments = Array(batch.items.prefix(options.limit))
+                let selected = Comments.selecting(batch.items,prior:Set(result.comments.map(\.id)),limit:options.limit)
+                slice.comments = selected.items
                 let scope = batch.imported == true ? "用户导入的 \(batch.pages) 份同帖 HTML" : "用户选取的 \(batch.pages) 个已加载页面"
                 let reason = batch.hasMore == true ? "来源还有更多，仅导入所选页面" : "仅用户选取的页面"
                 slice.coverage = Coverage(mode:batch.embeddedMode ?? .visible,limit:options.limit,requests:0,
                                           fetched:slice.comments.count,total:batch.displayed,cursor:result.coverage.cursor,
-                                          scope:scope,stop:batch.count >= options.limit ? "达到条数上限" : reason)
+                                          scope:scope,stop:selected.additions >= options.limit ? "达到条数上限" : reason)
                 refreshed = slice
             } else {
                 refreshed = try await readPost(options.mode)

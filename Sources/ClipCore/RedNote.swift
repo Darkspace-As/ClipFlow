@@ -4,6 +4,22 @@ import SwiftSoup
 /// Public server-rendered mobile note. Read only the active note and its own
 /// displayed image/author fields. No script execution, route state or media streams.
 struct RedNote {
+    /// Expanded or saved HTML can place the thread alongside the post. A
+    /// nearby recommendation or a standalone reply component cannot establish
+    /// ownership by position. Keep only sections carrying this exact note ID.
+    static func scopeComments(_ scope:Element,id:String) throws {
+        if let parent = scope.parent() {
+            let lists = ["comments-container","comment-list","comment-pagination","reply-pagination"]
+            for child in parent.children().array() where child !== scope && child.field("data-note-id") == id &&
+                lists.contains(where:child.hasClass) {
+                try scope.appendChild(child)
+            }
+        }
+        for node in try scope.select("[data-note-id]").array().reversed() where node !== scope {
+            if let other = node.field("data-note-id"), other != id { try node.remove() }
+        }
+    }
+
     let title: String?
     let body: String?
     let author: String?
@@ -92,15 +108,17 @@ struct RedNote {
         total = count.flatMap { $0 >= 0 ? $0 : nil }
         var additional = block["hasMore"] as? Bool == true
         var rows: [Comment] = []
-        func read(_ row: JSON, parent: String?, depth: Int) {
-            guard depth < 12, rows.count < 1000, row.str("noteId") == id,
-                  row.int("status") == 0, let key = row.str("id").blankNil, key != "0" else { return }
+        func read(_ row: JSON, parent: String?, depth: Int) -> String? {
+            guard depth < 12, rows.count < 1000 else { additional = true; return nil }
+            guard row.str("noteId") == id, row.int("status") == 0,
+                  let key = row.str("id").blankNil, key != "0" else { return nil }
             let base = source.flatMap { URL(string:$0) }
             let pictures = (row["pictures"] as? [JSON] ?? []).compactMap {
                 PageAdapter.forURL(base).replyImage($0.str("url").blankNil,base:base)
             }
             let text = row.str("content").blankNil ?? ""
-            if !text.isEmpty || !pictures.isEmpty {
+            let accepted = !text.isEmpty || !pictures.isEmpty
+            if accepted {
                 let target = row["targetComment"] as? JSON
                 let otherNote = target?.str("noteId").blankNil
                 let to = otherNote == nil || otherNote == id ? target?.str("id").blankNil : nil
@@ -114,19 +132,24 @@ struct RedNote {
                 if !pictures.isEmpty { comment.pendingPictures = pictures }
                 comment.likes = row.int("likeCount").flatMap { $0 >= 0 ? $0 : nil }
                 comment.replies = row.int("subCommentCount").flatMap { $0 >= 0 ? $0 : nil }
-                // Thread truncation is independent of the main list's hasMore.
-                // Never turn this count into a cursor or an invented page URL.
-                if let count = comment.replies, count > ((row["subComments"] as? [JSON])?.count ?? 0) {
-                    additional = true
-                }
                 rows.append(comment)
             }
+            // A repeated or unavailable row is not an additional captured reply.
+            var children = Set<String>()
             for child in row["subComments"] as? [JSON] ?? [] {
-                read(child,parent:key,depth:depth+1)
+                if let childID = read(child,parent:key,depth:depth+1), childID != key { children.insert(childID) }
             }
+            if let count = row.int("subCommentCount"), count > children.count { additional = true }
+            return accepted ? key : nil
         }
         if includeComments {
-            for row in block["comments"] as? [JSON] ?? [] { read(row,parent:nil,depth:0) }
+            var roots = Set<String>()
+            for row in block["comments"] as? [JSON] ?? [] {
+                if let key = read(row,parent:nil,depth:0) { roots.insert(key) }
+            }
+            // The mobile page can report a separate count for first-level
+            // comments. It is neither the all-level total nor a page cursor.
+            if let reported = block.int("commentCountL1"), reported > roots.count { additional = true }
         }
         more = additional
         comments = rows

@@ -75,9 +75,9 @@ struct CoolapkPage {
             }
         }
         let roots = Set(rows.map(ObjectIdentifier.init))
-        for target in try boxes.select("a.reply-target[href], .reply-target a[href], a.reply-to-user[href], [itemprop=parentItem][href]") {
+        for target in try boxes.select("a.reply-target[href], .reply-target a[href], a.reply-to-user[href], [itemprop=parentItem][href], meta[itemprop=parentItem][content]") {
             if target.field("itemprop") == "parentItem" { try target.addClass("reply-target") }
-            guard let href = target.field("href"), let parent = Self.replyID(href,on:base) else { continue }
+            guard let href = target.field("href") ?? target.field("content"), let parent = Self.replyID(href,on:base) else { continue }
             var current = target.parent()
             while let row = current, row !== scope {
                 if roots.contains(ObjectIdentifier(row)) {
@@ -111,7 +111,7 @@ struct CoolapkPage {
         return numericID(value)
     }
 
-    private static func replyID(_ raw:String,on base:URL) -> String? {
+    static func replyID(_ raw:String,on base:URL) -> String? {
         guard let link = URL(string:raw,relativeTo:base)?.absoluteURL, link.web, link.port == nil,
               link.scheme == base.scheme, link.host == base.host, link.path == base.path,
               let parts = URLComponents(url:link,resolvingAgainstBaseURL:false) else { return nil }

@@ -3,6 +3,58 @@ import XCTest
 @testable import ClipCore
 
 final class RedNoteTests: XCTestCase {
+    func testSiblingThreadRequiresExplicitNoteIDAndDropsNestedRecommendations() async throws {
+        let html = """
+        <div class="note-container" data-note-id="\(id)">
+            <p id="detail-desc">正文</p>
+            <div class="comments-container" data-note-id="wrong">
+                <div class="total">共 900 条评论</div>
+                <div data-comment-id="x"><p class="comment-text">其他笔记的回复</p></div>
+                <a rel="next" href="?commentPage=8">下一页</a>
+            </div>
+        </div>
+        <div class="comments-container">
+            <div data-comment-id="z"><p class="comment-text">其他栏</p></div>
+        </div>
+        <div class="comments-container" data-note-id="\(id)">
+            <div class="total">共 34 条评论</div>
+            <div class="comment-item" id="comment-p"><p class="content">当前笔记</p></div>
+            <div class="comment-item" id="comment-r" data-target-comment-id="p"><p class="content">子楼</p></div>
+        </div>
+        <div class="comment-pagination" data-note-id="\(id)"><a rel="next" href="?commentPage=2">下一页</a></div>
+        """
+        let page = RenderedPage(url:url,html:html,selection:nil)
+        let result = try PageAdapter.forURL(url).commentSlice(page,source:url.absoluteString,links:true)
+        XCTAssertEqual(result.items.map(\.content),["当前笔记","子楼"])
+        XCTAssertEqual(result.items.last?.parent,"p")
+        XCTAssertEqual(result.total,34)
+        XCTAssertEqual(result.next?.query,"commentPage=2")
+        let parsed = try await parse(html,.visible)
+        XCTAssertEqual(parsed.markdown,"正文")
+        XCTAssertEqual(parsed.comments.map(\.id),["p","r"])
+        XCTAssertEqual(parsed.coverage.total,34)
+    }
+
+    func testMobileRootCounterAndRepeatedChildrenDoNotClaimCompleteness() async throws {
+        for (rootCount,childCount) in [(2,1),(1,2)] {
+            let html = """
+            <script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{
+              "noteData":{"noteId":"\(id)","desc":"正文"},
+              "commentData":{"hasMore":false,"commentCountL1":\(rootCount),"comments":[
+                {"noteId":"\(id)","id":"1","content":"评论","status":0,"subCommentCount":\(childCount),"subComments":[
+                  {"noteId":"\(id)","id":"2","content":"回复","status":0},
+                  {"noteId":"\(id)","id":"2","content":"重复","status":0}]},
+                {"noteId":"\(id)","id":"3","content":"不可用","status":4}
+              ]}}};</script>
+            """
+            let result = try await parse(html)
+            XCTAssertEqual(result.comments.map(\.content),["评论","回复"])
+            XCTAssertNil(result.coverage.total)
+            XCTAssertTrue(result.coverage.stop.contains("还有更多"))
+            XCTAssertNil(result.coverage.cursor)
+        }
+    }
+
     func testPartialThreadDoesNotExposeOpaquePagination() async throws {
         let fixture = desktop
             .replacingOccurrences(of:"\"hasMore\":true",with:"\"hasMore\":false,\"cursor\":\"private\"")

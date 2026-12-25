@@ -21,7 +21,7 @@ struct PageAdapter: SourceAdapter {
     let comment: String
     var version: String {
         switch name {
-        case "小红书", "小黑盒", "酷安": return "dom/2.6"
+        case "小红书", "小黑盒", "酷安": return "dom/2.7"
         default: return domestic ? "dom/2.3" : "dom/1.2"
         }
     }
@@ -164,6 +164,7 @@ struct PageAdapter: SourceAdapter {
             try doc.select(".recommend-list, .related-posts, .recommend-container, .related-recommend-card, .swiper-slide-duplicate, [data-e2e=related-video-list]").remove()
         }
         guard let scope = try postScope(doc,id:c.sourceID) else { return unavailable() }
+        if name == "小红书", let id = c.sourceID { try RedNote.scopeComments(scope,id:id) }
         if name == "小黑盒", let id = c.sourceID {
             for nested in try scope.select("[data-link-id]") where nested !== scope && nested.field("data-link-id") != id {
                 try nested.remove()

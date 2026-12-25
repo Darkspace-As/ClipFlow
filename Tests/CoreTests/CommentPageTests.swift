@@ -26,6 +26,94 @@ private actor PageServer: WebClient {
 }
 
 final class CommentPageTests: XCTestCase {
+    func testPublicRefetchCanReachNewReplyAfterAnEntireSavedFirstPage() async throws {
+        let firstPage = first("?page=2")
+        let server = PageServer([cool:firstPage,cool+"?page=2":second])
+        let library = Library(inbox:inbox,web:server)
+        let receipt = try inbox.start()
+        receipt.input.link = cool
+        receipt.input.html = firstPage
+        try receipt.commit()
+        let base = try await library.prepare(receipt.input,options:options)
+        let job = try await library.enqueueRepair(base,kind:.comments)
+        let input = try XCTUnwrap(inbox.list().first { $0.id == job })
+        var limited = options
+        limited.limit = 1
+        let updated = try await library.prepare(input,options:limited)
+        XCTAssertEqual(updated.comments.map(\.content),["原评论","回复","再次回复"])
+        XCTAssertEqual(updated.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(updated.coverage.limit,1)
+        XCTAssertEqual(updated.coverage.requests,2)
+        XCTAssertFalse(updated.canContinueComments)
+        let calls = await server.history
+        XCTAssertEqual(calls,[cool,cool+"?page=2"])
+    }
+
+    func testAlreadySavedThreadsDoNotSpendVisibleOrImportedReplyBudget() async throws {
+        let server = PageServer([:])
+        let library = Library(inbox:inbox,web:server)
+        let receipt = try inbox.start()
+        receipt.input.link = cool
+        receipt.input.html = first("?page=2")
+        try receipt.commit()
+        let old = try await library.prepare(receipt.input,options:options)
+        XCTAssertEqual(old.comments.map(\.id),["11","12"])
+        var limited = options
+        limited.limit = 1
+        let pinned = """
+        <div class="reply-list" data-feed-id="42">
+          <div data-comment-id="11"><p class="reply-text">原楼再次展示</p></div>
+          <a href="?page=2" rel="next">下一页</a>
+        </div>
+        """
+        let url = try XCTUnwrap(URL(string:cool))
+        let next = try XCTUnwrap(URL(string:cool + "?page=2"))
+        var selected = VisibleReplies(old)
+        try selected.append(RenderedPage(url:url,html:pinned,selection:nil),for:old,options:limited)
+        XCTAssertEqual(selected.continuation(on:url,options:limited),next)
+        try selected.append(RenderedPage(url:next,html:second,selection:nil),for:old,options:limited)
+        XCTAssertEqual(selected.items.map(\.id),["11","12","13"])
+        XCTAssertNil(selected.continuation(on:next,options:limited))
+        let file = root.at("展开后.html")
+        try Data(second.utf8).write(to:file)
+        let job = try await library.enqueueReplyFiles([file],for:old,options:limited)
+        let input = try XCTUnwrap(inbox.list().first { $0.id == job })
+        let updated = try await Library(inbox:inbox,web:server).prepare(input,options:limited)
+        XCTAssertEqual(updated.comments.map(\.content),["原评论","回复","再次回复"])
+        XCTAssertEqual(updated.comments[1].likes,4)
+        XCTAssertEqual(updated.commentRows.map(\.depth),[0,1,2])
+        XCTAssertEqual(updated.coverage.fetched,3)
+        let calls = await server.history
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testResumeDoesNotRequeueAnOlderPageAcrossSinglePageBudgets() async throws {
+        for address in [red,cool] {
+            var clip = Clip()
+            let url = try XCTUnwrap(URL(string:address))
+            clip.platform = PageAdapter.forURL(url).name
+            clip.sourceID = PageAdapter.forURL(url).contentID(url)
+            clip.original = address
+            clip.canonical = address
+            let current = address + "?commentPage=3"
+            clip.coverage.cursor = current
+            let html = """
+            <div class="comment-list">
+              <div data-comment-id="37"><p class="comment-text">本页可读</p></div>
+              <a rel="next" href="?commentPage=2">下一页</a>
+            </div>
+            """
+            let server = PageServer([current:html])
+            var limited = options
+            limited.commentPageBudget = 1
+            let batch = try await Library(inbox:inbox,web:server).resumeComments(clip,options:limited)
+            XCTAssertEqual(batch.comments.map(\.id),["37"])
+            XCTAssertNil(batch.coverage.cursor)
+            let calls = await server.history
+            XCTAssertEqual(calls,[current])
+        }
+    }
+
     func testBrowserNextLinkIsBoundToTheSelectedPageAndNeverFrozen() throws {
         for address in [red,cool] {
             let start = try XCTUnwrap(URL(string:address + "?session=test-only"))
