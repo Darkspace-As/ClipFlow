@@ -1112,6 +1112,110 @@ def page_reports(folder=None, previous=None, *, media=False, providers=False):
     return records
 
 
+def edition_reports(folder=None, previous=None):
+    """First HTTP attempt, local projection, and a verified network result are distinct."""
+    previous = previous or page_reports(providers=True)
+    path = OUTPUT / "EDITION_CHECKS.jsonl"
+    known = history(exclude=path)
+    records, counts = {}, Counter()
+    if folder:
+        hosts = dict(line.split() for line in (folder / "hosts.log").read_text().splitlines())
+
+    def receipt(stem, report):
+        assert report["zip"] and report["number"] == n and report["platform"] == row["platform"]
+        if folder:
+            assert json.loads((folder / f"{stem}.json").read_bytes()) == report, stem
+
+    def check_html(source, stem):
+        assert source["file"] == stem + ".html" and 0 < source["bytes"] <= 5 << 20
+        assert re.fullmatch("[0-9a-f]{64}", source["sha256"])
+        if folder:
+            data = (folder / source["file"]).read_bytes()
+            assert len(data) == source["bytes"] and hashlib.sha256(data).hexdigest() == source["sha256"]
+
+    for row in map(json.loads, path.read_text(encoding="utf8").splitlines()):
+        n = row["number"]
+        assert n not in records and row["date"] and row["note"]
+        assert all(row[k] == previous[n][k] for k in ("host","platform","before"))
+        assert row["hostCheck"] in {"guarded","eligible"}
+        if folder:
+            assert hosts[row["host"]] == row["hostCheck"]
+        records[n] = row
+        route = row["route"]
+        if route in {"guarded","held","feed"}:
+            assert "probes" not in row and "verified" not in row
+            assert (route == "guarded") == (row["hostCheck"] == "guarded")
+            if route == "held":
+                assert n in {27,97,113}
+            if route == "feed":
+                feed = row["feed"]
+                reserve(known,feed["sample"],"108-rss")
+                assert n == 108 and feed["status"] == 403 and feed["mime"] == "text/html"
+                if folder:
+                    assert (folder / "feed.log").read_text().split() == ["403","text/html",str(feed["bytes"])]
+            continue
+        assert row["hostCheck"] == "eligible"
+        assert route == {112:"primary",24:"direct"}.get(n,"unavailable")
+        assert row.get("verified") == {112:"112b",24:"24e"}.get(n)
+        for index, probe in enumerate(row["probes"]):
+            key, report = probe["key"], probe["report"]
+            assert key == f"{n}{chr(97 + index)}" and probe["expected"]
+            assert probe["scope"] == ("event" if n == 24 and "/misc/event/" in probe["sample"] else "work")
+            reserve(known,probe["sample"],key)
+            counts["first"] += 1
+            receipt(key+"-first", report)
+            assert report["transport"] in {"html","unavailable","network-1"}
+            assert (report["transport"] == "html") == ("control" in probe)
+            assert ("checked" in probe) == (key == "24e")
+            if key not in {"112a","112b","100a"}:
+                assert not report["length"] and report["result"] == "失败"
+            if "control" not in probe:
+                continue
+            control = probe["control"]
+            check_html(control, key+"-first")
+            replay = control["report"]
+            receipt(key+"-control", replay)
+            counts["control"] += 1
+            assert replay["transport"] == "offline" and not replay["attempted"] and not replay["saved"]
+            if key in {"112a","112b","24b","24d","24e"}:
+                assert replay["body"] and replay["id"] and replay["result"] == "部分取得"
+            else:
+                assert not replay["length"] and replay["result"] == "失败"
+            if n == 112:
+                doc = probe["document"]
+                receipt(key+"-doc", doc)
+                assert doc == dict(replay, transport="html-file", network=False, sha256=control["sha256"])
+                assert replay["images"] == 10 and not replay["comments"] and not replay["time"]
+            if key != row.get("verified"):
+                continue
+            if key == "24e":
+                source = probe["checked"]
+                check_html(source,key+"-checked")
+                receipt(key+"-checked",source["report"])
+                receipt("24f-control",source["replay"])
+                assert source["reason"] and source["sha256"] == control["sha256"]
+                assert source["replay"] == replay and source["report"] == dict(replay,transport="html")
+                report = source["report"]
+                assert report["kind"] == "活动" and not report["time"] and not report["comments"]
+            else:
+                source = control
+                files = report["files"]
+                assert key == "112b" and report["attempted"] and report["saved"] == report["images"] == 10
+                assert report["imageResult"] == "已保存" and not report["unloaded"]
+                assert [f["order"] for f in files] == list(range(10))
+                assert all(f["role"] == "image" and re.fullmatch("[0-9a-f]{64}",f["sha256"]) for f in files)
+                assert len({f["sha256"] for f in files}) == 10 and sum(f["bytes"] for f in files) == 1555245
+            assert report["transport"] == "html" and report["result"] == "部分取得"
+            assert report["title"] and report["body"] and report["id"] and report["length"] > 0
+            row.update(report=report,sample=probe["sample"],expected=probe["expected"],source=source)
+    assert set(records) == set(previous)
+    assert {n for n,r in records.items() if "report" in r} == {24,112}
+    assert counts == Counter(first=21,control=12)
+    if folder:
+        print("Edition checks OK: 21 new pages, 1 public recapture, 1 feed rejection, 10 restored images")
+    return records
+
+
 def render():
     definitions, samples, checks = read()
     result = io.StringIO()
@@ -1134,6 +1238,7 @@ def render():
     pages = page_reports(previous=details)
     media = page_reports(previous=pages,media=True)
     providers = page_reports(previous=media,providers=True)
+    editions = edition_reports(previous=providers)
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -1146,6 +1251,13 @@ def render():
         if link.get("route") == "primary":
             assert row["sample"] == link["sample"] and row["transport"] in {"offline-oembed","offline"}
             row = dict(row, **link["report"], note=link["note"], date=link["date"], followup="")
+        edition = editions.get(n,{})
+        if edition.get("route") == "primary":
+            # Keep the original file case for historical replay. The current
+            # matrix must display the newly verified URL, fields and transport.
+            assert row["transport"] == "offline" and row["replay"]
+            url, key = edition["sample"], edition["expected"]
+            row = dict(row, **edition["report"], note=edition["note"], date=edition["date"], followup="")
         method = row.get("transport", "")
         shared = followups.get(n, {})
         report = shared.get("report", {})
@@ -1304,21 +1416,22 @@ def render():
         latest = public.get(n, {})
         if latest.get("report"):
             current = latest
-        for check in (previous_link, link):
+        for check in (previous_link, link, edition):
             if check.get("route") == "direct":
                 current = check
         observed = current.get("report")
         if current:
-            assert current["before"] == (link["before"] if link.get("route") == "primary" else lane)
+            upgraded = edition if edition.get("route") == "primary" else link
+            assert current["before"] == (upgraded["before"] if upgraded.get("route") == "primary" else lane)
         if observed:
             more.append("\t".join([str(n),current["sample"],current["expected"]]))
             stats["补充附件"] += observed["saved"]
         scope = "主样本直连" if direct else "仅补充类型直连" if observed else "仅回放" if ok else "需本人提供"
         # The latest work request and the best supplemental capture need
         # not be from the same review (e.g. a merchant vs a city guide).
-        link = providers.get(n,link)
+        link = editions.get(n,link)
         tested = [p for p in link.get("probes", []) if p["scope"] == "work"]
-        status_label = {"primary":"主类型直连通过","guarded":"地址检查中止","held":"沿用限制"}.get(
+        status_label = {"primary":"主类型直连通过","guarded":"地址检查中止","held":"沿用限制","feed":"仅检查订阅入口"}.get(
             link.get("route"), "主类型未通过" if tested else "")
         line.extend([scope,link.get("date",""),status_label," ".join(p["sample"] for p in tested),
                      current.get("format",""),current.get("sample","")])
@@ -1334,10 +1447,10 @@ def render():
         line.extend([latest.get("date",""),label," ".join(p["sample"] for p in latest.get("probes",[])),
                      latest.get("source",{}).get("sha256",""),observed["comments"] if observed else "",latest.get("note","")])
         if observed:
-            assert not direct and status_label in {"未请求主类型","主类型未通过","沿用限制","地址检查中止"}
-        label = {"guarded":"地址检查中止","held":"沿用限制","primary":"主样本直连通过",
+            assert not direct and status_label in {"未请求主类型","主类型未通过","沿用限制","地址检查中止","仅检查订阅入口"}
+        label = {"guarded":"地址检查中止","held":"沿用限制","primary":"主样本直连通过","feed":"订阅受限",
                  "unavailable":"未取目标正文","direct":"补充类型直连通过"}.get(link.get("route"),"")
-        historical = media.get(n,link)
+        historical = link if link.get("verified") else media.get(n,link)
         line.extend([label,historical.get("source",{}).get("sha256",""),current.get("note","")])
         evidence = media.get(n,{}).get("pages",[])
         kinds = {"browserDOM":"新取桌面 DOM 回放","archivedDOM":"历史实页 DOM 再投影","archivedHTML":"历史 HTML 离线投影"}
@@ -1368,13 +1481,15 @@ def render():
 
 登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中主样本 Swift 直接联网 {stats['直接']} 项，主样本回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
-[29 项轮换](FORMAT_CHECKS.jsonl)、[社区及作品复查](PUBLIC_CHECKS.jsonl)、[链接复核](LINK_CHECKS.jsonl)与[原作品复核](DETAIL_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。Vimeo 和 Wikipedia 主样本改为直连，另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{stats['基础适配已验证']-stats['直接']-len(more)} 个仅有回放，4 个仍需本人提供。小黑盒游戏资料、知道日报文章、Dribbble Stories、Trakt 更新文章、CodePen Radio 简介、Yelp 社区指南及 eBay 社区讨论分别独立于论坛帖、问答、设计稿、影视详情、Pen 作品、商户及商品页。
+[29 项轮换](FORMAT_CHECKS.jsonl)、[社区及作品复查](PUBLIC_CHECKS.jsonl)、[链接复核](LINK_CHECKS.jsonl)与[原作品复核](DETAIL_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。Vimeo 和 Wikipedia 主样本改为直连，猫途鹰景点见下方新记录。另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{stats['基础适配已验证']-stats['直接']-len(more)} 个仅有回放，4 个仍需本人提供。小黑盒游戏资料、知道日报文章、Dribbble Stories、Trakt 更新文章、CodePen Radio 简介、Yelp 社区指南、eBay 社区讨论和 NGA 活动规则分别独立于论坛帖、问答、设计稿、影视详情、Pen 作品、商户、商品页及论坛帖。
 
 [公开作品与分享入队](PAGE_CHECKS.jsonl)单列 27 个来源的上一轮检查。21 次 Swift 直连均未取到目标正文。新取米游社桌面 DOM 1 份、既有实页 DOM 1 份、历史 HTML 离线投影 7 份通过已加载网页入队与恢复。没有增加直连数。
 
 [新链接与图片复核](MEDIA_CHECKS.jsonl)前轮轮换 20 个仅回放平台和 7 种主作品。23 次 Swift 页面请求均未取得目标正文。另用回放来源中的公开图片链接实测下载、导出和独立恢复，共 {sum(len(row["attachments"]["report"]["files"]) for row in media.values() if "attachments" in row)} 个正文图、封面和缩略图。最后三列单列这些附件，不计入正文直连数。米游社同帖滚动前后两份桌面 DOM 只计一个来源。
 
-[新作品与官方接口复核](PROVIDER_CHECKS.jsonl)本轮在 27 项中对 18 个平台发起 21 次新作品请求。8 个 HTML 未取得目标正文并经过断网反例复查，其他请求未取得可用页面。5 个平台地址检查中止，4 个沿用公开访问限制。主类型请求和限制列记录本轮，分享入队与回放图片列保留前轮证据。Trakt 可选接口仅实现临时查看，[配置与限制](LIMITATIONS.md)另列。没有增加作品直连计数。
+[新作品与官方接口复核](PROVIDER_CHECKS.jsonl)前轮在 27 项中对 18 个平台发起 21 次新作品请求。8 个 HTML 未取得目标正文并经过断网反例复查，其他请求未取得可用页面。5 个平台地址检查中止，4 个沿用公开访问限制。分享入队与回放图片列保留历史证据。Trakt 可选接口仅实现临时查看，[配置与限制](LIMITATIONS.md)另列。没有增加作品直连计数。
+
+[本轮跨地区与专题页检查](EDITION_CHECKS.jsonl)共 21 个新链接。中国站武侯祠景点页直连取得资料卡，正文与 10 张展示图经过独立资料区恢复。NGA 的论坛帖仍受限，同一活动规则页修复日期标签后直连复核通过，只计补充类型。上海博物馆的字段修正只经原始 HTML 断网回放。CodePen 早期官方 RSS 入口未返回可用订阅。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
@@ -1439,7 +1554,10 @@ if __name__ == "__main__":
     parser.add_argument("--check-pages", type=Path, metavar="DIR", help="verify page checks separately from direct requests")
     parser.add_argument("--check-media", type=Path, metavar="DIR", help="check separate website, DOM and attachment receipts")
     parser.add_argument("--check-providers", type=Path, metavar="DIR", help="check new public samples against history and compare receipts")
+    parser.add_argument("--check-editions", type=Path, metavar="DIR", help="verify public event and attraction responses and media hashes")
     args = parser.parse_args()
+    if args.check_editions:
+        edition_reports(args.check_editions)
     if args.check_providers:
         page_reports(args.check_providers,providers=True)
     if args.check_media:

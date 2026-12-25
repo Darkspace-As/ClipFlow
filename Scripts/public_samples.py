@@ -28,11 +28,12 @@ def work_key(url):
         (("zhidao.baidu.com",), r"/question/(\d+)", ""),
         (("chiphell.com",), r"/thread-(\d+)", "tid"),
         (("dribbble.com",), r"/shots/(\d+)", ""),
-        (("codepen.io",), r"/[^/]+/(?:pen|full|details|embed|debug)/([\w-]+)", ""),
-        (("ebay.com", "m.ebay.com"), r"/itm/(?:[^/]+/)?(\d+)$", "item"),
+        (("codepen.io",), r"/(?:editor/)?[^/]+/(?:pen|full|details|embed|debug)/([\w-]+)", ""),
+        (("ebay.com", "m.ebay.com", "ebay.co.uk", "ebay.de", "ebay.ca", "ebay.com.au"),
+         r"/itm/(?:[^/]+/)?(\d+)$", "item"),
         (("behance.net",), r"/gallery/(\d+)", ""),
-        (("tripadvisor.com",), r"/[^/]+-d(\d+)-", ""),
-        (("news.qq.com", "new.qq.com", "view.inews.qq.com"), r"/(?:rain/)?a/([\w-]+)", ""),
+        (("tripadvisor.com", "tripadvisor.co.uk", "tripadvisor.cn", "tripadvisor.jp"), r"/[^/]+-d(\d+)-", ""),
+        (("news.qq.com", "new.qq.com", "view.inews.qq.com"), r"/(?:rain/)?a/([\w-]+)$", ""),
         (("xueqiu.com",), r"/\d+/(\d+)", ""),
         (("youtube.com", "m.youtube.com", "youtu.be"), r"/(?:shorts/|live/|embed/)?([\w-]{11})$", "v"),
         (("y.qq.com", "i.y.qq.com"), r"/(?:n/ryqq/|n/yqq/)?album(?:Detail)?/(\w+)", "albummid"),
@@ -49,7 +50,7 @@ def work_key(url):
     article = re.search(r"/\d{4}_\d{2}_\d{2}_(\d+)(?:_(?:\d+|s))?\.s?html?$", path)
     if host == "guancha.cn" and article:
         return host, article[1]
-    if host == "media-og.trakt.tv":
+    if host in ("media-og.trakt.tv", "app.trakt.tv", "og.trakt.tv"):
         host = "trakt.tv"
     return host, path, tuple(sorted((k, v) for k, v in query if k in ("id", "p", "aid", "post_id", "link_id", "tid")))
 
@@ -67,6 +68,10 @@ def history(exclude=None):
             known.setdefault(work_key(value), file.name)
 
     for file in sorted(ROOT.rglob("*")):
+        # The top-level *_INPUTS tables are generated from the receipts.
+        # Do not let a report reject its own generated row on the next run.
+        if exclude is not None and file.parent == ROOT and file.name.endswith("_INPUTS.tsv"):
+            continue
         if file == exclude or file.suffix not in (".jsonl", ".tsv"):
             continue
         for line in file.read_text(encoding="utf-8-sig").splitlines():
