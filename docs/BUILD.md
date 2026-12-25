@@ -1,6 +1,6 @@
 # 本机构建与验收
 
-使用 feat/clipflow-platform-breadth-first 的干净检出。最低 iOS / iPadOS 17，需完整 Xcode、Swift 6 工具链及 iOS SDK。首次构建需要解析 Swift Package 依赖。所有命令在仓库根目录执行，仅写本地文件。
+使用 feat/clipflow-platform-breadth-first 的干净检出。最低 iOS / iPadOS 17，需完整 Xcode、Swift 6 工具链及 iOS SDK。首次构建需要解析 Swift Package 依赖。所有命令在仓库根目录执行。只有明确指定 `--install-on` 才会向指定真机安装并启动应用。
 
 ## 无签名检查
 
@@ -22,6 +22,18 @@ bash Scripts/check-apple.sh --ipa --ui
 
 按 [README 签名配置](../README.md#签名与共享) 准备未跟踪的 Config/Local.xcconfig。在 Xcode 先完成开发证书及主应用、.Share、.Widget 三份授权配置。三者需覆盖同一组测试设备和 App Group。Widget 需启用数据保护。115 和 iCloud 可留空。
 
+默认使用本机已有的自动签名配置。若要使用[手动签名](https://developer.apple.com/documentation/xcode/build-settings-reference)，在同一份 Local.xcconfig 中加入以下设置并替换三份[开发描述文件](https://developer.apple.com/help/account/provisioning-profiles/create-a-development-provisioning-profile/)的名称或 UUID。不要在项目层统一指定一个 PROVISIONING_PROFILE_SPECIFIER。使用自动签名时请省略这五行。
+
+```xcconfig
+CODE_SIGN_STYLE[sdk=iphoneos*] = Manual
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+CLIPFLOW_APP_PROFILE = 主应用开发描述文件名
+CLIPFLOW_SHARE_PROFILE = 分享扩展开发描述文件名
+CLIPFLOW_WIDGET_PROFILE = 小组件开发描述文件名
+```
+
+仅在本地构建和核验已签名开发包可运行以下命令。
+
 ```sh
 python3 -B Scripts/build_device.py
 ```
@@ -30,7 +42,19 @@ python3 -B Scripts/build_device.py
 
 签名开发包的 BUILD-INFO 记录三个可执行文件的 UUID。仅将与最终二进制匹配的 arm64 调试符号保存在同目录的 `Symbols/` 下。若缺少匹配项，脚本会警告并标为 null。将该目录与对应 IPA 私下保存，便于[定位崩溃](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)。
 
-在 Xcode 的 Devices and Simulators 选择注册设备安装，分开验收手机和平板。用 Safari 分享文章和选区，照片分享多图，检查来源、顺序、OCR 和失败重试。保存后结束 App、断网、重开、搜索、查看图片、导出 ZIP 到文件 App，并在独立测试库恢复。记录真实截图、系统版本、签名组和构建标识。签名检查无法证明扩展能运行。
+也可直接安装到已配对、解锁并开启开发者模式的设备。安装可能更新同标识的应用，先保留备份。只在本机设置目标 UDID，勿提交设备信息。以下两组命令按需分别运行。
+
+```sh
+export CLIPFLOW_IPHONE_DEVICE='替换为已注册手机的UDID'
+python3 -B Scripts/build_device.py --install-on iphone
+
+export CLIPFLOW_IPAD_DEVICE='替换为已注册平板的UDID'
+python3 -B Scripts/build_device.py --install-on ipad
+```
+
+脚本会检查所有已设置的目标 UDID，单独测试时只设所需变量。若已有同一提交的签名目录，先核对 BUILD-INFO 和 SHA256SUMS，再复核 IPA 内的二进制、签名、组与设备权限。核验失败时保留原目录。若目录不存在先构建。通过后才使用 [devicectl](https://developer.apple.com/cn/documentation/xcode/interacting-with-devices-using-the-command-line) 安装从该 IPA 解出的应用并请求启动。脚本不卸载旧应用。启动请求成功后仍要手动检查首屏与扩展。
+
+也可在 Xcode 的 Devices and Simulators 选择注册设备安装，分开验收手机和平板。用 Safari 分享文章和选区，照片分享多图，检查来源、顺序、OCR 和失败重试。保存后结束 App、断网、重开、搜索、查看图片、导出 ZIP 到文件 App，并在独立测试库恢复。记录真实截图、系统版本、签名组和构建标识。签名检查无法证明扩展能运行。
 
 在「帮助与诊断」区分包内配置和主应用实际读到的分享。记录扩展构建与收件时间，确认本次分享出现在收件箱。iPad 分屏保持阅读打开，从另一应用分享同一批次，检查阅读位置不被重置且每条只入队一次。再测锁定、解锁与下拉刷新。用「文件」分享单篇和批量 ZIP，确认暂存状态，移走测试副本后在主应用确认恢复。重复导入须保留笔记，损坏的包须留待处理。分享暂存单个文件上限 512 MiB，扩展接收超时 45 秒，大包优先走主应用导入。
 
