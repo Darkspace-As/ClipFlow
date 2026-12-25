@@ -1,5 +1,7 @@
 # 重构覆盖记录
 
+**广度优先接续** · 从 `74d4e0c` 转到 `feat/clipflow-platform-breadth-first`。当前优先 F01、F02、F03、F15，保留既有重构与全部未完成项。原分支阶段记录见下文。
+
 2026-12-25，基线 `953d224`，本轮接续 `aa42caa`，功能提交截至 `a6240a4`。可用材料为[任务正文](PRODUCT_SPEC.md)里的 18 个功能域与 14 条关键行为。独立执行文件、224 条原编号规格、逐图 CSV 和 75 张图缺失，原编号与“图示、入口、整合、既定”分类均外部阻塞。原条目已核对 **0/224**，原图已核对 **0/75**。[索引](SCREEN_TRACEABILITY.csv)仅有列名。这里的域与行为编号沿用本次消息，不换算成 224 条的完成比例。
 
 状态按最小能证明的范围填写。“已有可用”表示沿用有历史证据的路径，“需要重构”表示旧实现存在明确缺口，“缺失”表示未实现，“实现中”表示已有部分行为，“已实现待验证”表示代码已接入但未在所需平台运行，“已验证”只覆盖引用的具体检查，“外部阻塞”注明所缺条件。Swift 测试证据对应 Tests/CoreTests 下同名文件。路径默认在 App 或 Sources/ClipCore 下。详见[验证](VALIDATION.md)。
@@ -7,7 +9,7 @@
 |编号|状态与已经接入的行为|实现位置|证据和未完成项|
 |---|---|---|---|
 |F01 收录队列|已有可用的共享收件、附件冻结和预览。新增手动、粘贴、相机、批量书签、默认位置、仅链接、暂停重试、自动打开，已实现待验证|IntakePage、ClipFlowApp、Sources/Intake/Inbox、Share/ShareViewController|PipelineTests、RebuildTests、80 文件回调、即时失效文件 URL、Safari 字段和取消已模拟验证。缺实机后台唤醒、相机、照片权限、进程终止时序|
-|F02 平台解析|实现中，部分支持。dom/2.7 增加 WebKit 文档切换、取消与超时处理，等候正文稳定并隔离超限评论。酷安、小红书核对同级评论区、拒绝歧义楼层链接、跨任务防倒翻和重复楼层不占新增额度|Share/Preprocess.js、Domestic、PostCapture、CoolapkPage、RedNote、CommentPages、RenderedPage、Reader|[真实样本与离线回放](../CAPABILITIES.md)。小黑盒 5 份旧页面在两种浏览器中分别核对 99 段。新访问遇验证。小红书实取 4 主楼 8 回复，酷安仅计数。两站真实连续页尚无输入，构造测试通过。抖音与国际平台沿用既有记录|
+|F02 平台解析|实现中。[120 项逐平台状态](../platforms/COVERAGE_MATRIX.csv)记录 116 个网页提取入口与 4 个主动提供入口，81 个样本完成核心库闭环，包含 17 个真实页面或 JSON 回放，未作 iOS 端到端验收。实现见 PlatformRegistry、PlatformPage、EmbedCard、WebAccess 和 BreadthTests。dom/2.7 增加 WebKit 文档切换、取消与超时处理，等候正文稳定并隔离超限评论。酷安、小红书核对同级评论区、拒绝歧义楼层链接、跨任务防倒翻和重复楼层不占新增额度|Share/Preprocess.js、Domestic、PostCapture、CoolapkPage、RedNote、CommentPages、RenderedPage、Reader|[真实样本与离线回放](../CAPABILITIES.md)。小黑盒 5 份旧页面在两种浏览器中分别核对 99 段。新访问遇验证。小红书实取 4 主楼 8 回复，酷安仅计数。两站真实连续页尚无输入，构造测试通过。抖音与国际平台沿用既有记录|
 |F03 内容数据|已验证旧数据读取、稳定身份、时间分离、去重策略、人工正文与快照绑定。增加个人简介与本机封面编辑|Model、Library、Reading、ReadingTools、Catalog、Archive|RebuildTests、ReadingTests 已验证字段冲突、全文搜索、ZIP 还原及跨快照回退。编辑界面待设备，结构化摘录定位仍缺失|
 |F04 浏览|六种布局、筛选、多选与预览。分类、筛选、搜索各自保存布局、排序和窗口内滚动位置，封面流操作随实际布局切换|LibraryPages、Catalog、Appearance、Navigation|目录筛选已验证。独立上下文与滚动锚点已实现待验证，瀑布流跨列、横屏手势仍需设备回归|
 |F05 整理|实现中。空间、分层文件夹与标签、合集、空文件夹、标签组、智能筛选、排序、隐藏、平台标签、归档与回收。新增子树改名、范围预览、中断继续和最近一批恢复|Organization、OrganizationManager、OrganizationRename、OrganizationRenameView、OrganizationBook、Catalog|OrganizationTests 已验证过期预览、已归档和私密范围、智能筛选联动、取消后重启、人工改动保护及分类整库恢复。UI 测试未执行，自动化规则和默认收录位置不随改名迁移|

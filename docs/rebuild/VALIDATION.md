@@ -1,5 +1,18 @@
 # 验证记录 · 2026-12-25
 
+## 120 平台广度分支
+
+基线 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f`，功能提交 `4d814402f86f5668698500c01fda45fa15f7c15d`。在 Windows 上用 WSL Swift 6.1.2 x86_64 执行。没有 Xcode、模拟器或 Apple SDK。未生成新 IPA 和真机截图，未触发远端打包。未做真实 115 验收。
+
+- Debug 和 Release 的 `CLIPFLOW_LIVE=1 swift test` 分别通过 134 项，含 6 项 BreadthTests。构建仍有 ZIPFoundation 在 Linux 下的 PrivacyInfo.xcprivacy 资源提示。一次 Release 编译与测试源修改重叠，SwiftPM 拒绝构建，等源码稳定后重跑成功。
+- [逐批检查](../platforms/checks/)中有 116 个真实链接和 4 个仅主动提供的模拟入口。81 个通过[基础样本标准](../platforms/BREADTH_FIRST_PLAN.md)，其中 64 个有 Swift 联网闭环，16 个为真实 HTML 输入，1 个为官方 oEmbed 响应。通过的 81 项中有 33 项仅取得描述或结构化摘要。其余也未验证全量。25 个平台实存 69 个图片附件并比对恢复字节。
+- 各批在开发期间依次执行，未反复请求全部网站。对留在本机的 96 份公开响应或已渲染页面用 `unshare --net` 复核，校对平台、内容类别、题名和正文关键词、作者时间存在性、ID、采集结果、图片引用数、视频链接、评论数及 ZIP。校验期间发现优酷非免费条目被全量拒绝。修正为仅保留公开作品卡片，再次断网复核该样本，96 项记录与最终对应字段一致。两个成功的国内短链按实际联网落地记录。回放不重做图片请求。完整 HTML 未进仓库。
+- `python3 Scripts/platforms.py --check` 通过。核对登记表、TSV 和逐批 JSONL，包含没有内容的失败条目。用 TikTok 真实 HTML 试跑 `docs/verification/breadth.sh 62`，恢复 81 字符、作者、时间字段和封面引用。
+- `CLIPFLOW_OFFLINE=1 CLIPFLOW_LIVE=1 bash docs/verification/restart.sh` 最终七个进程 2754、2755、2766、2771、2776、2781、2786。W3C 正文 17,746 字符，图片 1/2，后四步隔离网络，搜索、ZIP、独立库恢复、重开、笔记和附件字节一致。快照 `6ABB0C04-1443-4509-B33C-3F15DF682D32`。
+- `python3 Scripts/check_project.py`、`node --check Share/Preprocess.js`、plist 与工程语法、四组 Swift iOS 目标语法、分享回调模拟均通过。80 个文件、回调后失效的 URL、取消及 Safari 字段经过模拟。Apple 构建检查按预期退出 2，未执行 iOS 编译与真机分享。下一次在 Mac 上先执行 `bash Scripts/check-apple.sh`。
+
+## 上一阶段重构记录
+
 本次实现从 `953d224d5ca02f08e979c3f89e0a5d6bf57882f3` 开始。本轮从 `aa42caa2901233b0e9d46d743a436ac31615d6ea` 续作，最后一次代码提交为 `a6240a4a880ce27a64c46aa90274db51f8c6912f`。工作站为 Windows、PowerShell 与 WSL x86_64，Linux Swift 6.1.2。部署目标沿用项目的 iOS / iPadOS 17.0。未获得本次重构的 Xcode 构建、IPA、模拟器、真机或界面截图。
 
 ## 本地执行结果

@@ -1,6 +1,10 @@
 # 下一次接手入口 · 2026-12-25
 
-在正式仓库 Darkspace-As/ClipFlow 的 `refactor/clipflow-liquid-glass` 继续。起点是 `origin/codex/clipflow-ios-foundation` 的 `953d224d5ca02f08e979c3f89e0a5d6bf57882f3`，工作区与唯一 worktree 原本干净，未发现 AGENTS.md。main 当时仅有 README。没有从 main 另起项目，没有重置分支或改动工作流。起点的旧候选 IPA 不包含新界面。
+在正式仓库 Darkspace-As/ClipFlow 的 `feat/clipflow-platform-breadth-first` 继续。最新分支从 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f` 建立。功能检查点 `4d814402f86f5668698500c01fda45fa15f7c15d`。先执行 `python3 Scripts/platforms.py --check`，查看[样本矩阵](../platforms/COVERAGE_MATRIX.csv)与[下一批来源](../platforms/BREADTH_FIRST_PLAN.md)。优先未通过的平台，暂缓已有来源的评论、清晰度和 UI 精修。保持独立分支，不改工作流，推送前重新检查触发条件。现有 Apple 验收入口为 `bash Scripts/check-apple.sh`。
+
+## 上一阶段历史
+
+此前使用 `refactor/clipflow-liquid-glass`。起点是 `origin/codex/clipflow-ios-foundation` 的 `953d224d5ca02f08e979c3f89e0a5d6bf57882f3`，工作区与唯一 worktree 原本干净，未发现 AGENTS.md。main 当时仅有 README。没有从 main 另起项目，没有重置分支或改动工作流。起点的旧候选 IPA 不包含新界面。
 
 本轮直接接续该分支的 `aa42caa2901233b0e9d46d743a436ac31615d6ea`。工作区起始无改动。代码检查点 `a6240a4a880ce27a64c46aa90274db51f8c6912f`，对照 [STATUS](STATUS.md) 与[验证记录](VALIDATION.md)继续。
 

@@ -2,7 +2,11 @@
 
 面向 iPhone 和 iPad 的原生内容剪藏工具。把分享、网页、选中文字、截图和文件整理为可搜索的本机资料与可带走的 Markdown 归档。
 
-**重构分支 `refactor/clipflow-liquid-glass`，最低 iOS / iPadOS 17。** 从 `953d224` 的已有开发工程接续。新界面使用收藏、分类、搜索和独立收录按钮，iPad 增加分栏。当前重构通过 Linux Swift 核心回归，未用 Xcode 编译，也未生成新版 IPA。参见[重构范围](docs/rebuild/PRODUCT_SPEC.md)、[状态表](docs/rebuild/STATUS.md)、[本轮验证](docs/rebuild/VALIDATION.md)与[接手说明](docs/rebuild/HANDOFF.md)。
+**平台广度开发分支 `feat/clipflow-platform-breadth-first`，最低 iOS / iPadOS 17。** 从重构分支的 `74d4e0c` 接续。新界面使用收藏、分类、搜索和独立收录按钮，iPad 增加分栏。当前重构通过 Linux Swift 核心回归，未用 Xcode 编译，也未生成新版 IPA。参见[重构范围](docs/rebuild/PRODUCT_SPEC.md)、[状态表](docs/rebuild/STATUS.md)、[本轮验证](docs/rebuild/VALIDATION.md)与[接手说明](docs/rebuild/HANDOFF.md)。
+
+## 120 个目标来源
+
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。81 项通过真实样本核心库闭环，其中 Swift 直接联网 64 项，真实页面或公开数据回放 17 项。部分样本只能取得摘要、封面或视频作品信息。尚有 2 项部分可用、33 项受限、4 项需要本人提供。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
 
 ## 改造前的基线与历史验证
 
