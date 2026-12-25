@@ -1,6 +1,19 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **112/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 84 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 7 份原页 HTML、16 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。31 个来源合计 110 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **114/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 84 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 7 份原页 HTML、18 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。31 个来源合计 110 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 bdb2cef 接续的 8 个缺口与 28 个回放来源
+
+[36 项记录](WORK_CHECKS.jsonl)包含 19 个来源的 21 份 Swift 联网模式失败报告，含被地址检查中止的请求。没有新增直连通过。Chiphell、雪球改用已核对的历史原站 HTML，两者均完成不预填 URL 的文件导入、断网搜索、ZIP 恢复及原件字节比对。未在仓库分发页面或外部项目代码。
+
+|来源|本轮取得|未通过的部分|
+|---|---|---|
+|Chiphell|[中秋帖原页](https://www.chiphell.com/thread-2904948-1-1.html)的[历史 HTML](https://github.com/zzNaLogiczz/oh-my-chh/blob/9b5877fbc352b300edd22d1817295eb570928bef/test/fixtures/excel/thread-2904948.html)核对首楼、署名、时间、1,867 字符和 8 个图片地址。另一份[论坛公告](https://github.com/zzNaLogiczz/oh-my-chh/blob/9b5877fbc352b300edd22d1817295eb570928bef/test/fixtures/excel/thread-detail.html)也通过导入和恢复，不重复计数|[另一个移动帖](https://www.chiphell.com/forum.php?mod=viewthread&tid=2454839&extra=page%3D1&mobile=2)只有 985 字节脚本页。未执行脚本，未下载上述图片|
+|雪球|[3D 打印单帖](https://xueqiu.com/9987866486/25985813)的[历史 HTML](https://github.com/fzhougithub/wholelifestocks/blob/4e63bd1d4c27a3358937b65d2804ddd72936426a/www/html/news/VJET/VJET_20140530162637.html)。核对 838 字符可见正文、作者、发布及修改时间。没有将脚本数据当正文|[另一单帖](https://xueqiu.com/4773631814/387658303)仍受限。之前的文本投影和 PDF 单列|
+|快手|[公开教程分享记录](https://github.com/TianZaiShuiZhong/PLCT/blob/bf375667ad3bdb245af0e6fd00a80f8b724e778e/report/202512/202512.md)中的[短链一](https://v.kuaishou.com/n77d8GTa)及[短链二](https://v.kuaishou.com/KLnsnWMZ)已分别确认跳转到 photo、long-video 作品路径，失败条目保留作品 ID|两页均为“作品未找到”。[另一个作品地址](https://www.kuaishou.com/short-video/3x63w32fdijfvr9)未返回合格页面。未读取音视频，不用公告替代|
+|AllTrails|用公开的 [Explore 链接](https://github.com/melitele/byways/blob/97b5cec842edbd79ff1effc97fa54f6b2f409853/contents/byway/2110.md)与[嵌入路径](https://github.com/drewbranson/drewbranson.github.io/blob/852e561ad34ecee9025532c168d2747aa3678872/Adventures/index.html)核对网址形式，模拟测试同站路线匹配及拒绝跨站和其他路线|[夏威夷路线](https://www.alltrails.com/trail/hawaii/oahu/koko-head-crater-trail)拒绝访问。之前的路线文件仍只计主动导入|
+
+回放组中，贴吧、网易新闻、IMDb、Trakt、TripAdvisor、eBay 和 Fandom 访问受限。腾讯视频、米游社移动页、百度知道、QQ 音乐及 Dribbble 未取得作品正文。腾讯新闻和观察者网返回服务错误。YouTube、Facebook、Reddit、Vimeo、Behance 和 Wikipedia 未通过地址检查。小黑盒、微信公众号、NGA、Quora、CodePen、Yelp 和 Etsy 沿用原有访问记录。Google Maps 坐标仍不外发。视频号、朋友圈、QQ 空间、Discord 仅接收主动提供的内容，本轮未提供真实材料。
 
 ## 从 77da2c0 接续的 8 个缺口与 29 个回放来源
 

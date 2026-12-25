@@ -127,7 +127,7 @@ python3 Scripts/platforms.py --check-access /path/to/round8 --check-replay /path
 
 ## 37 项轮换与不同输入的复核
 
-[本轮证据](PATH_CHECKS.jsonl)保留 `77da2c0` 的 8 个缺口与 29 个回放来源。喜马拉雅原单集 DOM 保留在 previous，新主样本为专辑频道。另取同一公开订阅的 XML 快照作离线比对。直连与断网报告分开，未假定服务端两次返回的原始字节相同。
+[37 项证据](PATH_CHECKS.jsonl)保留 `77da2c0` 的 8 个缺口与 29 个回放来源。喜马拉雅原单集 DOM 保留在 previous，新主样本为专辑频道。另取同一公开订阅的 XML 快照作离线比对。直连与断网报告分开，未假定服务端两次返回的原始字节相同。
 
 ```sh
 # 此命令会访问喜马拉雅专辑 RSS 和频道封面
@@ -146,3 +146,22 @@ python3 Scripts/platforms.py --check-paths /path/to/round9 --check-replay /path/
 1. Chiphell 仍需新公开原帖或可核对出处的原页。轮换快手短视频、雪球单帖、AllTrails 路线三个部分可用来源。四个私人来源维持本人主动提供。
 2. 按可用条件轮换 28 个回放来源。当前仅有历史页证明的景点地址、QQ 音乐专辑简介、作品说明需公开直连。没有新样本时跳过相同限制，保持公开地址检查。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。
+
+## 36 项轮换与原站单帖验证
+
+[本轮记录](WORK_CHECKS.jsonl)覆盖 `bdb2cef` 时的 8 项缺口与 28 项回放。仅 39 和 41 更换主样本，旧样本保存在 previous。公开出处、原站网址和文件校验见 archive 与[限制说明](LIMITATIONS.md)。已加载网页、正文文本投影和本人输入不与这些历史 HTML 合并统计。
+
+在 Linux 下按前文编译本次的 `Breadth` 探针。按 archive 指定的提交和文件路径取得已公开的历史样本，保留原始字节。文件在仓库外的私有工作目录中分别命名为 `39.html` 和 `41.html`。不要将原始样本或有个人信息的文件提交到版本库。
+
+```sh
+python3 Scripts/platforms.py --check
+CLIPFLOW_DOCUMENT_FILE="$dir/39.html" bash docs/verification/breadth.sh 39
+CLIPFLOW_DOCUMENT_FILE="$dir/41.html" bash docs/verification/breadth.sh 41
+# 完整离线比较还需要本轮捕获的两个错误页。关闭所有联网和图片下载选项。
+python3 docs/verification/direct.py "$dir" "$probe" --works
+python3 Scripts/platforms.py --check-works "$dir"
+```
+
+- `--works` 在隔离网络中比对两个原页、两个独立文件及 `39-negative.html`、`50-negative.html`。错误页只验证没有误收正文。未保留输入时不能用其他网页代替同一哈希。
+- `--check-works` 还会比对原始探针报告。主样本使用编号加 `-raw.json` 和 `-doc.json`，错误页使用编号加 `-negative.json`，21 份联网模式报告按 probes 中的 key 加 `-live.json`。成功找到跳转目标但正文不可用仍为失败。
+- 继续轮换 30 个回放来源和 6 个未通过来源。先找新的有效分享作品、开放路线和条件已变化的公开页面。没有合适权限时保留原记录，不重放已知挑战页。
