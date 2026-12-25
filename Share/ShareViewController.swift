@@ -10,6 +10,7 @@ private struct SharedPage: Sendable {
 
 @MainActor final class ShareViewController: UIViewController {
     private var receiving: Task<Void, Never>?
+    private var watchdog: Task<Void, Never>?
     private let label = UILabel()
     private let close = UIButton(type:.system)
     override func viewDidLoad() {
@@ -31,8 +32,14 @@ private struct SharedPage: Sendable {
             stack.centerYAnchor.constraint(equalTo:view.centerYAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo:view.layoutMarginsGuide.widthAnchor)
         ])
+        watchdog = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.seconds(45)) } catch { return }
+            guard let self, receiving != nil else { return }
+            receiving?.cancel()
+            label.text = "分享方长时间未提供附件，请关闭后分批分享。"
+        }
         receiving = Task { @MainActor in
-            defer { receiving = nil }
+            defer { watchdog?.cancel(); receiving = nil }
             do {
                 guard let context = extensionContext else { throw Problem("未收到分享内容。") }
                 let inbox = try Inbox.shared()
@@ -44,7 +51,8 @@ private struct SharedPage: Sendable {
                         try Task.checkCancellation()
                         if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
                            let page = try await webPage(provider) {
-                            receipt.input.link = page.link
+                            if let prior = receipt.input.link, prior != page.link { extra.append(prior) }
+                            receipt.input.link = page.link ?? receipt.input.link
                             receipt.input.html = page.html
                             receipt.input.selection = page.selection
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
@@ -66,11 +74,12 @@ private struct SharedPage: Sendable {
                         } else { throw Problem("无法接收此附件，请从文件 App 导入。") }
                     }
                 }
-                let urls = Inbox.links(receipt.input.text)
+                // Safari selections may contain quoted URLs, not additional requests.
+                let urls = receipt.input.html == nil && receipt.input.selection == nil ? Inbox.links(receipt.input.text) : []
                 receipt.input.link = receipt.input.link ?? urls.first
                 try Task.checkCancellation()
-                try receipt.commit()
-                for link in Set(urls + extra) where link != receipt.input.link { try inbox.enqueue(link) }
+                try receipt.commit(additionalLinks:urls + extra)
+                watchdog?.cancel()
                 label.text = "已接收，打开摘存预览"
                 close.isHidden = true
                 try await Task.sleep(for:.milliseconds(450))
@@ -131,6 +140,7 @@ private struct SharedPage: Sendable {
         try receipt.accept(file)
     }
     @objc private func cancel() {
+        watchdog?.cancel()
         receiving?.cancel()
         extensionContext?.cancelRequest(withError: CancellationError())
     }

@@ -44,6 +44,43 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testBatchPublicationAndRecovery() async throws {
+        let receipt = try inbox.start()
+        receipt.input.link = "https://example.org/first"
+        receipt.input.sourceOnly = true
+        receipt.input.destination = "稍后读"
+        XCTAssertThrowsError(try receipt.commit(additionalLinks:["file:///tmp/demo"]))
+        XCTAssertTrue(try inbox.list().isEmpty)
+        let id = try receipt.commit(additionalLinks:["https://example.org/second","https://example.org/second"])
+        let batch = inbox.pending.at(".ready-" + id.uuidString)
+        // Simulate interruption after the first move and before the second.
+        try fm.moveItem(at:batch.at(id.uuidString),to:inbox.folder(id))
+        let restarted = Library(inbox:inbox)
+        let state = try await restarted.captureQueue()
+        XCTAssertEqual(state.inputs.compactMap(\.link),["https://example.org/first","https://example.org/second"])
+        XCTAssertTrue(state.inputs.allSatisfy { $0.destination == "稍后读" && $0.sourceOnly == true })
+        XCTAssertEqual(try inbox.list().count,2)
+        try "中断".persist(to:inbox.folder(id).at("interrupted.json"))
+        let broken = try inbox.enqueue("受损收件")
+        try Data().write(to:inbox.folder(broken).at("input.json"))
+        let after = try await restarted.captureQueue()
+        XCTAssertEqual(after.failures[id],"中断")
+        XCTAssertEqual(after.unreadable,[broken])
+        let ready = try await restarted.processReceipt(state.inputs[0],options:Options())
+        XCTAssertEqual(ready.localContentLabel,"仅链接")
+        let preview = try await Library(inbox:inbox).captureQueue()
+        XCTAssertNil(preview.failures[id])
+        XCTAssertNotNil(preview.previews[id])
+        try await restarted.save(ready)
+        let bad = restarted.saved(UUID())
+        try bad.mkdir()
+        let readable = try await restarted.readableEntries()
+        XCTAssertEqual(readable.clips.map(\.id),[id])
+        XCTAssertEqual(readable.unreadable.count,1)
+        do { _ = try await restarted.entries(); XCTFail("incomplete backup view") } catch {}
+        XCTAssertTrue(fm.fileExists(atPath:bad.path))
+    }
+
     func testFileProviderTransfer() async throws {
         let receipt = try inbox.start()
         let plan = try receipt.nextCopy()

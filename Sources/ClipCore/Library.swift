@@ -253,15 +253,28 @@ public actor Library {
     }
 
     public func entries() throws -> [Clip] {
+        let result = try readableEntries()
+        guard result.unreadable.isEmpty else { throw Problem("有收藏损坏，已暂停写入。请从备份恢复，原件仍保留。") }
+        return result.clips
+    }
+
+    // Only the browsing path may skip a damaged item. Backup, sync, duplicate
+    // checks and destructive operations must still see a complete library.
+    public func readableEntries() throws -> (clips:[Clip], unreadable:[UUID]) {
         try recoverPendingBackup()
         try root.mkdir()
         let dirs = try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
         var list: [Clip] = []
-        for dir in dirs where UUID(uuidString:dir.lastPathComponent) != nil {
-            var c = try dir.at("metadata.json").read(Clip.self)
-            c.comments = try dir.at("comments.json").read([Comment].self)
-            if fm.fileExists(atPath:personal(c.item).path) { c.personal = try personal(c.item).read(Personal.self) }
-            list.append(c)
+        var unreadable = [UUID]()
+        for dir in dirs {
+            guard let id = UUID(uuidString:dir.lastPathComponent) else { continue }
+            do {
+                var c = try dir.at("metadata.json").read(Clip.self)
+                guard c.id == id else { throw BundleIO.invalid }
+                c.comments = try dir.at("comments.json").read([Comment].self)
+                if fm.fileExists(atPath:personal(c.item).path) { c.personal = try personal(c.item).read(Personal.self) }
+                list.append(c)
+            } catch { unreadable.append(id) }
         }
         // Old versions had no collection dates. Derive bounds in memory; never
         // rewrite historical metadata, dates or checksums just because it was read.
@@ -274,7 +287,7 @@ public actor Library {
                 list[i].personal.lastCollectedAt = last
             }
         }
-        return list.sorted { $0.captured > $1.captured }
+        return (list.sorted { $0.captured > $1.captured }, unreadable)
     }
     public func purgeTrash(_ item:UUID) throws {
         let rows = try entries().filter { $0.item == item }
@@ -307,7 +320,10 @@ public actor Library {
             try fm.moveItem(at:previous,to:draft(id))
         }
         let path = draft(id).at("preview.json")
-        return fm.fileExists(atPath:path.path) ? try path.read(Clip.self) : nil
+        guard fm.fileExists(atPath:path.path) else { return nil }
+        let value = try path.read(Clip.self)
+        guard value.id == id else { throw BundleIO.invalid }
+        return value
     }
     public func discard(_ id: UUID) throws {
         guard !working.contains(id) else { throw Problem("正在提取，请稍后再试。") }
@@ -653,7 +669,7 @@ public actor Library {
         let matches = known.filter { $0.identity == clip.identity }
         if let prior = Clip.preferred(matches) {
             guard !prior.isTrashed else { throw Problem("相同内容在回收站中，请先恢复再收录。") }
-            let receipt = duplicates == .version ? nil : try inbox.list().first(where:{ $0.id == edited.id })
+            let receipt = duplicates == .version ? nil : try inbox.scan().inputs.first(where:{ $0.id == edited.id })
             if duplicates != .version, receipt?.forceVersion != true, receipt?.repair == nil {
                 guard let input = receipt, input.files.isEmpty,
                       input.selection?.blankNil == nil, edited.correction == preview?.correction,

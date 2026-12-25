@@ -14,7 +14,12 @@ struct SaveToInboxIntent: AppIntent {
         let inbox = try Inbox.shared()
         let links = Inbox.links(text)
         if links.isEmpty { try inbox.enqueue(text) }
-        else { for url in links { try inbox.enqueue(links.count == 1 ? text : url,link:url) } }
+        else {
+            let receipt = try inbox.start()
+            receipt.input.text = links.count == 1 ? text : links[0]
+            receipt.input.link = links[0]
+            try receipt.commit(additionalLinks:Array(links.dropFirst()))
+        }
         return .result()
     }
 }
@@ -56,7 +61,11 @@ struct SaveToInboxIntent: AppIntent {
     @Published var organizing:[Clip] = []
     @Published var failed:[UUID:String] = [:]
     @Published var busy = false
-    @Published var paused = false
+    @Published var paused = UserDefaults.standard.bool(forKey:"capture.paused") {
+        didSet { UserDefaults.standard.set(paused,forKey:"capture.paused") }
+    }
+    @Published var recoveryNotice:String?
+    @Published var savingID:UUID?
     @Published var notice:String?
     @Published var editTarget:UUID?
     @Published var pendingDrop:String?
@@ -90,16 +99,22 @@ struct SaveToInboxIntent: AppIntent {
         Task { do { try await work() } catch { alert = error.localizedDescription } }
     }
     func refresh() async throws {
-        clips = try await library.entries()
+        let libraryView = try await library.readableEntries()
+        clips = libraryView.clips
         do {
             organization = try await library.organizationBook()
             organizationError = nil
         } catch { organizationError = error.localizedDescription }
-        queue = try library.inbox.list()
-        var saved: [UUID:Clip] = [:]
-        for input in queue { saved[input.id] = try await library.preview(input.id) }
-        previews = saved
-        index.sync(clips)
+        let snapshot = try await library.captureQueue()
+        queue = snapshot.inputs
+        previews = snapshot.previews
+        failed = snapshot.failures.filter { $0.key != current }
+        var issues = [String]()
+        if !libraryView.unreadable.isEmpty { issues.append("有 \(libraryView.unreadable.count) 份收藏无法读取，已保留原件。请检查备份。") }
+        if !snapshot.unreadable.isEmpty { issues.append("有 \(snapshot.unreadable.count) 条收件记录损坏，原件已保留。") }
+        if snapshot.pendingDelivery { issues.append("有分享批次尚未送达，请检查可用空间并重试。") }
+        recoveryNotice = issues.isEmpty ? nil : issues.joined(separator:"\n")
+        if libraryView.unreadable.isEmpty { index.sync(clips) }
         if selection == nil { selected = nil }
     }
     func resume() {
@@ -115,7 +130,10 @@ struct SaveToInboxIntent: AppIntent {
     func process() {
         guard processor == nil, !paused, current == nil else { return }
         processor = Task {
-            defer { processor = nil }
+            defer {
+                processor = nil
+                if Task.isCancelled && !paused { process() }
+            }
             while !Task.isCancelled, !paused, let input = queue.last(where:{ previews[$0.id] == nil && failed[$0.id] == nil }) {
                 do { try await prepare(input,options:options,explicit:false) }
                 catch { if !Task.isCancelled { failed[input.id] = error.localizedDescription } }
@@ -124,6 +142,7 @@ struct SaveToInboxIntent: AppIntent {
     }
     func pause() { paused = true; processor?.cancel() }
     func retry(_ input:Input) {
+        guard current == nil else { return }
         failed[input.id] = nil
         paused = false
         process()
@@ -132,10 +151,13 @@ struct SaveToInboxIntent: AppIntent {
         guard current == nil else { throw Problem("正在处理其他任务，请稍后重试。") }
         current = input.id
         failed[input.id] = nil
-        defer { current = nil }
+        defer {
+            current = nil
+            if explicit { process() }
+        }
         var active = options
         if context.mode == .economy && input.repair == nil { active.pictures = false }
-        previews[input.id] = try await library.prepare(input,options:active,explicit:explicit,recognize:{ try LocalRecognition.text($0) })
+        previews[input.id] = try await library.processReceipt(input,options:active,explicit:explicit,recognize:{ try LocalRecognition.text($0) })
     }
     func add(_ text:String, destination:String? = nil, onlyLink:Bool = false, bookmarks:Bool = false) throws {
         let links = bookmarks ? try LinkList.parse(text,bookmarks:true) : Inbox.links(text)
@@ -144,9 +166,12 @@ struct SaveToInboxIntent: AppIntent {
         if links.isEmpty {
             try enqueue(text,link:nil,destination:destination)
         } else {
-            for link in links {
-                try enqueue(links.count == 1 && !bookmarks ? text : link,link:link,destination:destination,onlyLink:onlyLink)
-            }
+            let receipt = try library.inbox.start()
+            receipt.input.text = links.count == 1 && !bookmarks ? text : links[0]
+            receipt.input.link = links[0]
+            receipt.input.destination = destination
+            receipt.input.sourceOnly = onlyLink
+            try receipt.commit(additionalLinks:Array(links.dropFirst()))
         }
     }
     func enqueue(_ text:String,link:String?,destination:String? = nil,onlyLink:Bool = false,force:Bool = false) throws {
@@ -164,12 +189,15 @@ struct SaveToInboxIntent: AppIntent {
         catch { alert = error.localizedDescription }
     }
     @discardableResult func savePreview(_ clip:Clip,forceVersion:Bool = false) async throws -> Clip {
+        guard savingID == nil else { throw Problem("正在保存，请稍后再试。") }
+        savingID = clip.id
+        defer { savingID = nil }
         let input = queue.first { $0.id == clip.id }
         let policy = input?.duplicatePolicy.flatMap(DuplicatePolicy.init(rawValue:)) ?? .version
         let saved = try await library.save(clip,duplicates:forceVersion ? .version : policy,applyRules:true,platformTag:UserDefaults.standard.bool(forKey:"autoPlatform"))
         try await refresh()
         go(.favorites)
-        notice = saved.id == clip.id ? "已保存到本机" : "已收藏 · " + policy.rawValue
+        notice = saved.id == clip.id ? "已保存到本机 · " + saved.localContentLabel : "已收藏 · " + policy.rawValue
         if UserDefaults.standard.bool(forKey:"openAfterSave") { open(saved) }
         return saved
     }

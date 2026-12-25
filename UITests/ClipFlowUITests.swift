@@ -21,18 +21,27 @@ final class ClipFlowUITests:XCTestCase {
         let preview = find("capture.preview")
         XCTAssertTrue(preview.waitForExistence(timeout:30),app.debugDescription)
         preview.tap()
+        func capture(_ name:String) {
+            let attachment = XCTAttachment(screenshot:app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
         let save = find("capture.save")
         XCTAssertTrue(save.waitForExistence(timeout:20),app.debugDescription)
+        capture("收录预览")
         save.tap()
         XCTAssertTrue(find("shelf.open").waitForExistence(timeout:30),app.debugDescription)
         app.terminate()
         app.launch()
         let item = find("shelf.open")
         XCTAssertTrue(item.waitForExistence(timeout:20),app.debugDescription)
+        capture("重启后的收藏")
         item.tap()
         let title = find("reader.title")
         XCTAssertTrue(title.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertEqual(title.label,token)
+        capture("阅读页")
     }
 
     @MainActor func testEmptyFolderSurvivesRelaunch() {

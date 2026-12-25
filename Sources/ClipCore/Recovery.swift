@@ -164,12 +164,20 @@ extension Library {
         var c = input, total = bytes
         let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","image/heic":"heic","image/avif":"avif"]
         let page = c.canonical.flatMap { URL(string:$0) }
+        // Keep a long gallery from holding the entire inbox behind slow URLs.
+        // Each network fetch also has an independent resource deadline.
+        let deadline = ContinuousClock.now.advanced(by:.seconds(90))
         for i in c.assets.indices where i >= first {
             try Task.checkCancellation()
             let asset = c.assets[i]
             guard asset.role.picture, asset.path == nil, !failedOnly || asset.result == .failed,
                   let str = asset.source, replacements == nil || replacements?[asset.id] != nil,
                   let url = URL(string:replacements?[asset.id] ?? str) else { continue }
+            if ContinuousClock.now >= deadline {
+                c.assets[i].result = .failed
+                c.assets[i].failure = "本次图片下载已超时，请在预览或阅读页重试剩余图片。"
+                continue
+            }
             if total >= 740 << 20 {
                 if !failedOnly { c.assets[i].result = .skipped }
                 c.assets[i].failure = "归档容量已达上限，请分批保存。"

@@ -35,4 +35,42 @@ for file in "$app/ClipFlow" "$app/PlugIns/ClipFlowShare.appex/ClipFlowShare" \
             "$app/PlugIns/ClipFlowWidget.appex/ClipFlowWidget"; do
     xcrun vtool -show-build "$file" | grep -E 'platform[[:space:]]+IOS[[:space:]]*$'
 done
-echo "PASS · Apple simulator build-for-testing and unsigned device build. No UI tests ran."
+echo "PASS · Apple simulator build-for-testing and unsigned device build."
+if [[ ${1:-} == --ui ]]; then
+    # Use installed simulator runtimes. Never erase, create, or reset a device.
+    xcrun simctl list devices available -j > "$out/devices.json"
+    for family in iPhone iPad; do
+        udid=$(python3 -B - "$out/devices.json" "$family" <<'PY'
+import json, os, re, sys
+family = sys.argv[2]
+wanted = os.environ.get("CLIPFLOW_" + family.upper() + "_UDID")
+available = []
+with open(sys.argv[1]) as source:
+    for runtime, devices in json.load(source)["devices"].items():
+        match = re.search(r"\.iOS-(\d+)-(\d+)", runtime)
+        if not match or int(match[1]) < 17:
+            continue
+        for device in devices:
+            if (device.get("deviceTypeIdentifier", "").split(".")[-1].startswith(family)
+                    and (not wanted or device["udid"] == wanted)):
+                available.append((int(match[1]), int(match[2]), device["state"] == "Booted", device["udid"]))
+if not available:
+    sys.exit("No available iOS 17+ " + family + " simulator matching the requested device")
+print(max(available)[-1])
+PY
+)
+        echo "$family $udid"
+        # The Simulator uses local signing. No developer account or device profile is requested.
+        xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -configuration Debug \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$out/ui" \
+            -parallel-testing-enabled NO -resultBundlePath "$out/$family.xcresult" \
+            test | tee "$out/$family.log"
+        grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' "$out/$family.log" || {
+            echo "Check executed UI cases in $out/$family.xcresult" >&2
+            exit 1
+        }
+    done
+    echo "PASS · iPhone and iPad Simulator UI. Screenshots attached to local xcresult bundles."
+else
+    echo "No UI tests requested. Use --ui for iPhone and iPad Simulator."
+fi

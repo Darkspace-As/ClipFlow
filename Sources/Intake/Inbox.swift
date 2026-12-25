@@ -172,15 +172,47 @@ public struct Inbox {
         return try receipt.commit()
     }
 
+    /// Only a completed batch is visible. Moving a child consumes that entry,
+    /// so reopening after interruption cannot enqueue an already delivered URL.
+    private func deliverBatches() throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at:pending,withIntermediateDirectories:true)
+        for batch in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil) {
+            let name = batch.lastPathComponent
+            guard name.hasPrefix(".ready-"), UUID(uuidString:String(name.dropFirst(7))) != nil else { continue }
+            do {
+                let members = try fm.contentsOfDirectory(at:batch,includingPropertiesForKeys:nil)
+                for member in members {
+                    guard let id = UUID(uuidString:member.lastPathComponent) else { throw Problem("收件批次异常，已保留文件。") }
+                    do { try fm.moveItem(at:member,to:folder(id)) }
+                    catch { if fm.fileExists(atPath:member.path) { throw error } }
+                }
+                if try fm.contentsOfDirectory(atPath:batch.path).isEmpty { try fm.removeItem(at:batch) }
+            } catch { if fm.fileExists(atPath:batch.path) { throw error } }
+        }
+    }
+
+    public func scan() throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
+        let fm = FileManager.default
+        var pendingDelivery = false
+        do { try deliverBatches() } catch { pendingDelivery = true }
+        var inputs = [Input](), unreadable = [UUID]()
+        for dir in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) {
+            guard let id = UUID(uuidString:dir.lastPathComponent) else { continue }
+            do {
+                let input = try JSONDecoder().decode(Input.self, from:Data(contentsOf:dir.appendingPathComponent("input.json")))
+                guard input.id == id, input.files.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && !$0.contains("\\") })
+                else { throw Problem("收件记录不一致。") }
+                inputs.append(input)
+            } catch { unreadable.append(id) }
+        }
+        return (inputs.sorted { $0.received > $1.received },unreadable,pendingDelivery)
+    }
+
     public func list() throws -> [Input] {
-        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
-        return try FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles).compactMap {
-            guard let id = UUID(uuidString: $0.lastPathComponent) else { return nil }
-            let input = try JSONDecoder().decode(Input.self, from: Data(contentsOf: $0.appendingPathComponent("input.json")))
-            guard input.id == id else { throw Problem("收件记录不一致，已保留原始文件。") }
-            return input
-        }.sorted { $0.received > $1.received }
+        let scan = try scan()
+        guard scan.unreadable.isEmpty, !scan.pendingDelivery else { throw Problem("收件记录不一致，已保留原始文件。") }
+        return scan.inputs
     }
 }
 
@@ -249,7 +281,7 @@ public final class Receipt {
         try accept(nextCopy().copy(source,fallback:fallback))
     }
 
-    @discardableResult public func commit(freeze: ((URL) throws -> Void)? = nil) throws -> UUID {
+    @discardableResult public func commit(additionalLinks:[String] = [], freeze: ((URL) throws -> Void)? = nil) throws -> UUID {
         guard !committed, !input.files.isEmpty || !input.text.isEmpty || input.link != nil || input.html != nil,
               (input.selection?.utf8.count ?? 0) <= 2 << 20, input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
               input.link.map({ URL(string: $0)?.web == true }) ?? true
@@ -268,7 +300,34 @@ public final class Receipt {
         #endif
         try freeze?(staging.appendingPathComponent("baseline"))
         try input.persist(to: staging.appendingPathComponent("input.json"))
-        try FileManager.default.moveItem(at: staging, to: inbox.folder(input.id))
+        var seen = Set([input.link].compactMap { $0 })
+        let others = additionalLinks.filter { seen.insert($0).inserted }
+        guard seen.count <= 500, others.allSatisfy({ $0.utf8.count <= 8192 && URL(string:$0)?.web == true }) else {
+            throw Problem("请检查链接，一次最多收录 500 个网址。")
+        }
+        let fm = FileManager.default
+        if others.isEmpty {
+            try fm.moveItem(at:staging,to:inbox.folder(input.id))
+        } else {
+            guard freeze == nil, input.providedSource == nil, input.localExcerpt != true else { throw Problem("请单独分享这份内容。") }
+            let batch = inbox.pending.appendingPathComponent(".batch-" + input.id.uuidString)
+            try fm.createDirectory(at:batch,withIntermediateDirectories:false)
+            defer { try? fm.removeItem(at:batch) }
+            for (offset,link) in others.enumerated() {
+                var child = Input()
+                child.received = input.received.addingTimeInterval(-Double(offset + 1) / 1000)
+                child.link = link
+                child.text = link
+                child.destination = input.destination
+                child.sourceOnly = input.sourceOnly
+                child.duplicatePolicy = input.duplicatePolicy
+                let target = batch.appendingPathComponent(child.id.uuidString)
+                try fm.createDirectory(at:target,withIntermediateDirectories:false)
+                try child.persist(to:target.appendingPathComponent("input.json"))
+            }
+            try fm.moveItem(at:staging,to:batch.appendingPathComponent(input.id.uuidString))
+            try fm.moveItem(at:batch,to:inbox.pending.appendingPathComponent(".ready-" + input.id.uuidString))
+        }
         committed = true
         return input.id
     }

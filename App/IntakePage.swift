@@ -224,7 +224,7 @@ struct CaptureList:View {
                 if store.current == input.id { ProgressView("正在提取…") }
                 else if let failure = store.failed[input.id] {
                     Text(failure).foregroundStyle(.orange)
-                    Button("重试") { store.retry(input) }.buttonStyle(.bordered)
+                    Button("重试") { store.retry(input) }.buttonStyle(.bordered).disabled(store.current != nil)
                     if let raw = input.link, let url = URL(string:raw), url.web { Link("打开原文",destination:url) }
                 } else { Text(input.link == nil ? "已暂存，待处理" : "已存链接，待解析").foregroundStyle(.secondary) }
             }
@@ -258,7 +258,7 @@ struct ClipRow:View {
         VStack(alignment:.leading,spacing:7) {
             Text(clip.platform + "  ·  " + (clip.displayAuthor ?? clip.category)).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
             Text(clip.displayTitle).font(.headline).lineLimit(2)
-            Text(clip.summary).font(.caption).foregroundStyle(.secondary)
+            Text(clip.localContentLabel + " · " + clip.summary).font(.caption).foregroundStyle(.secondary)
             if let warning = clip.warnings.first { Text(warning).font(.caption).foregroundStyle(.orange) }
         }.padding(.vertical,6)
     }
@@ -270,12 +270,29 @@ struct Jobs:View {
             CloudTasks()
             Section("接收") {
                 ForEach(store.queue) { input in
-                    VStack(alignment:.leading) {
-                        Text(store.previews[input.id]?.title ?? input.link ?? "文件与文字").lineLimit(2)
-                        Text(store.current == input.id ? "正在提取" : store.previews[input.id] == nil ? "待处理" : "请在收件箱确认").foregroundStyle(.secondary)
+                    if let clip = store.previews[input.id] {
+                        NavigationLink { Preview(input:input,initial:clip) } label: {
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(clip.displayTitle).lineLimit(2)
+                                Text(store.savingID == input.id ? "正在保存…" : clip.localContentLabel + " · 查看预览")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                if let warning = clip.warnings.first { Text(warning).font(.caption).foregroundStyle(.orange) }
+                            }
+                        }
+                    } else {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(input.link ?? input.text).lineLimit(2)
+                            if store.current == input.id { ProgressView("正在提取…") }
+                            else if let failure = store.failed[input.id] {
+                                Text(failure).font(.caption).foregroundStyle(.orange)
+                                Button("重试") { store.retry(input) }.buttonStyle(.bordered).disabled(store.current != nil)
+                            } else { Text(store.paused ? "已暂停" : "等待处理").foregroundStyle(.secondary) }
+                        }
                     }
                 }
-                Button("继续处理") { store.paused = false; store.resume() }.disabled(store.current != nil)
+                if store.queue.isEmpty { Text("暂无收录任务").foregroundStyle(.secondary) }
+                else if store.current != nil && !store.paused { Button("暂停队列") { store.pause() } }
+                else if store.paused { Button("继续处理") { store.paused = false; store.resume() }.disabled(store.current != nil) }
             }
             Section("本机快照 · \(store.clips.count)") {
                 ForEach(store.clips.filter { !$0.isTrashed && $0.personal.hidden != true }) { clip in

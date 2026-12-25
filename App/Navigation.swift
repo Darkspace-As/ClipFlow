@@ -213,6 +213,14 @@ struct Home:View {
                 default: Shelf(group:store.group ?? store.area.filter,area:store.area,definition:store.definition)
                 }
             }
+            .safeAreaInset(edge:.top) {
+                if let issue = store.recoveryNotice {
+                    HStack {
+                        Text(issue).font(.footnote)
+                        Button("重新读取") { store.resume() }
+                    }.padding(10).background(.regularMaterial)
+                }
+            }
             .navigationTitle(store.definition?.name ?? store.group?.title ?? store.area.rawValue)
             .toolbar {
                 if compact || store.group != nil || store.definition != nil {
