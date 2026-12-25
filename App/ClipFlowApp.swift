@@ -115,7 +115,7 @@ struct SaveToInboxIntent: AppIntent {
             organization = try await library.organizationBook()
             organizationError = nil
         } catch { organizationError = error.localizedDescription }
-        let snapshot = try await library.captureQueue()
+        let snapshot = try await library.captureQueue(summariesOnly:true)
         queue = snapshot.inputs
         noteShare(snapshot.inputs)
         previews = snapshot.previews
@@ -144,7 +144,7 @@ struct SaveToInboxIntent: AppIntent {
     func receivePublished() async {
         guard !loadingLibrary, !Task.isCancelled else { return }
         do {
-            let delta = try await library.captureQueue(excluding:Set(queue.map(\.id)))
+            let delta = try await library.captureQueue(excluding:Set(queue.map(\.id)),summariesOnly:true)
             guard !Task.isCancelled else { return }
             let known = Set(queue.map(\.id))
             if recoveryNotice == nil, delta.pendingDelivery || !delta.unreadable.isEmpty {
@@ -206,7 +206,7 @@ struct SaveToInboxIntent: AppIntent {
                 processor = nil
                 if Task.isCancelled && !paused { process() }
             }
-            while !Task.isCancelled, !paused, let input = queue.last(where:{ !$0.isSharedArchive && previews[$0.id] == nil && failed[$0.id] == nil }) {
+            while !Task.isCancelled, !paused, current == nil, let input = queue.last(where:{ !$0.isSharedArchive && previews[$0.id] == nil && failed[$0.id] == nil }) {
                 do { try await prepare(input,options:options,explicit:false) }
                 catch { if !Task.isCancelled { failed[input.id] = error.localizedDescription } }
             }
@@ -229,7 +229,7 @@ struct SaveToInboxIntent: AppIntent {
         }
         var active = options
         if context.mode == .economy && input.repair == nil { active.pictures = false }
-        previews[input.id] = try await library.processReceipt(input,options:active,explicit:explicit,recognize:{ try LocalRecognition.text($0) })
+        previews[input.id] = try await library.processCommitted(input.id,options:active,explicit:explicit,recognize:{ try LocalRecognition.text($0) })
     }
     func add(_ text:String, destination:String? = nil, onlyLink:Bool = false, bookmarks:Bool = false) throws {
         let links = bookmarks ? try LinkList.parse(text,bookmarks:true) : Inbox.links(text)

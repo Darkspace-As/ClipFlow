@@ -689,7 +689,7 @@ public actor Library {
         let matches = known.filter { $0.identity == clip.identity }
         if let prior = Clip.preferred(matches) {
             guard !prior.isTrashed else { throw Problem("相同内容在回收站中，请先恢复再收录。") }
-            let receipt = duplicates == .version ? nil : try inbox.scan().inputs.first(where:{ $0.id == edited.id })
+            let receipt = duplicates == .version ? nil : try inbox.load(edited.id)
             if duplicates != .version, receipt?.forceVersion != true, receipt?.repair == nil {
                 guard let input = receipt, input.files.isEmpty,
                       input.selection?.blankNil == nil, edited.correction == preview?.correction,

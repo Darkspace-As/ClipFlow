@@ -170,7 +170,7 @@ struct Preview:View {
                 }
             } label: { Label("保存到本机",systemImage:"tray.and.arrow.down.fill").frame(maxWidth:.infinity) }
             .modifier(SaveButtonStyle()).controlSize(.large).padding().accessibilityIdentifier("capture.save")
-            .disabled(saving || store.current != nil || clip.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(saving || store.savingID != nil || store.current == input.id || clip.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
     private func retry(_ linkOnly:Bool) {

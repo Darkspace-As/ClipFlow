@@ -212,18 +212,32 @@ public struct Inbox {
         return incomplete
     }
 
+    /// Only the committed receipt is authoritative for parsing and duplicate checks.
+    public func load(_ id:UUID) throws -> Input {
+        let url = folder(id).appendingPathComponent("input.json")
+        let input = try JSONDecoder().decode(Input.self,from:Data(contentsOf:url,options:.mappedIfSafe))
+        guard input.id == id, input.files.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && !$0.contains("\\") })
+        else { throw Problem("收件记录不一致。") }
+        return input
+    }
+
     /// A foreground observer can look for newly published directories without
     /// decoding every queued Safari page a second time.
-    public func scan(excluding known:Set<UUID> = []) throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
+    public func scan(excluding known:Set<UUID> = [], summariesOnly:Bool = false) throws -> (inputs:[Input], unreadable:[UUID], pendingDelivery:Bool) {
         let fm = FileManager.default
         let pendingDelivery = (try? deliverBatches()) ?? true
         var inputs = [Input](), unreadable = [UUID]()
         for dir in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) {
             guard let id = UUID(uuidString:dir.lastPathComponent), !known.contains(id) else { continue }
             do {
-                let input = try JSONDecoder().decode(Input.self, from:Data(contentsOf:dir.appendingPathComponent("input.json")))
-                guard input.id == id, input.files.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && !$0.contains("\\") })
-                else { throw Problem("收件记录不一致。") }
+                var input = try load(id)
+                if summariesOnly {
+                    // Do not retain every multi-MiB Safari payload on the main actor.
+                    input.html = nil
+                    input.selection = nil
+                    input.visibleReplies = nil
+                    input.text = String(input.text.prefix(240))
+                }
                 inputs.append(input)
             } catch { unreadable.append(id) }
         }

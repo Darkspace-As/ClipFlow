@@ -44,6 +44,27 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testQueueSummaryReloadsOriginalSafariPayload() async throws {
+        let delivery = try inbox.start()
+        delivery.input.link = "https://example.org/saved"
+        delivery.input.text = String(repeating:"分享文字",count:2048)
+        delivery.input.html = "<html><head><title>收件完整性</title></head><body><article><p>" +
+            String(repeating:"断网后仍能查看本次分享的网页。",count:256) + "原文末尾标记</p></article></body></html>"
+        delivery.input.selection = "页面选区"
+        try delivery.commit()
+        let store = Library(inbox:inbox)
+        let snapshot = try await store.captureQueue(summariesOnly:true)
+        let row = try XCTUnwrap(snapshot.inputs.first)
+        XCTAssertNil(row.html)
+        XCTAssertNil(row.selection)
+        XCTAssertEqual(row.text.count,240)
+        let parsed = try await store.processCommitted(row.id,options:Options())
+        XCTAssertTrue(parsed.markdown.contains("原文末尾标记"))
+        XCTAssertEqual(parsed.selection,delivery.input.selection)
+        XCTAssertEqual(try inbox.load(row.id).text,delivery.input.text)
+        try await roundTrip(parsed)
+    }
+
     func testActiveInboxOnlySeesNewPublishedReceipts() async throws {
         let first = try inbox.enqueue("第一条")
         let delivery = try inbox.start()

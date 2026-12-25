@@ -12,8 +12,8 @@ public struct CaptureQueue {
 extension Library {
     private func interruption(_ id:UUID) -> URL { inbox.folder(id).at("interrupted.json") }
 
-    public func captureQueue(excluding known:Set<UUID> = []) throws -> CaptureQueue {
-        let scan = try inbox.scan(excluding:known)
+    public func captureQueue(excluding known:Set<UUID> = [], summariesOnly:Bool = false) throws -> CaptureQueue {
+        let scan = try inbox.scan(excluding:known,summariesOnly:summariesOnly)
         var previews = [UUID:Clip](), failures = [UUID:String]()
         for input in scan.inputs {
             let id = input.id
@@ -28,6 +28,14 @@ extension Library {
         }
         return CaptureQueue(inputs:scan.inputs,previews:previews,failures:failures,
                             unreadable:scan.unreadable,pendingDelivery:scan.pendingDelivery)
+    }
+
+    public func processCommitted(_ id:UUID, options:Options, explicit:Bool = false,
+                                 recognize:(@Sendable (URL) throws -> String)? = nil) async throws -> Clip {
+        let input:Input
+        do { input = try inbox.load(id) }
+        catch { throw Problem("原始分享暂时无法读取，请解锁后重试或重新分享。") }
+        return try await processReceipt(input,options:options,explicit:explicit,recognize:recognize)
     }
 
     /// Write before starting work. A process death or hard error must not
