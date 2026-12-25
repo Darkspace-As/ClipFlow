@@ -36,13 +36,17 @@ private final class Probe: WebClient {
     }
     static func main() async throws {
         let args = CommandLine.arguments
+        let env = ProcessInfo.processInfo.environment
+        // Keep the exact historical permalink when replaying old HTML. A
+        // plaintext HTTP URL is never permission to contact the origin.
+        let archival = env["CLIPFLOW_HTML_FILE"]?.hasSuffix(".html") == true &&
+            env["CLIPFLOW_IMAGES"] != "1" && env["CLIPFLOW_RENDERED"] != "1" && env["CLIPFLOW_LIVE"] != "1"
         guard args.count == 4, let number = Int(args[1]), let url = URL(string:args[2]), url.web,
-              url.scheme == "https" || ProcessInfo.processInfo.environment["CLIPFLOW_EXCERPT_FILE"] != nil,
+              url.scheme == "https" || env["CLIPFLOW_EXCERPT_FILE"] != nil || archival,
               let platform = PlatformRegistry.match(url), platform.number == number else { exit(2) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }
         let inbox = Inbox(root:dir)
-        let env = ProcessInfo.processInfo.environment
         let probe = Probe()
         let selection = env["CLIPFLOW_EXCERPT_FILE"]
         let files = env["CLIPFLOW_ATTACHMENT"].map { [URL(fileURLWithPath:$0)] } ?? []

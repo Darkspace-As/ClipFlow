@@ -25,10 +25,20 @@ extension PageAdapter {
             }
         }
         if definition?.id == "fandom" {
-            try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
+            try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,table.toccolours,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
         }
         if definition?.id == "qqmusic" {
             try doc.select(".lyric,.lyric__cont,#lrc_content,.songlist,.mod_songlist").remove()
+        }
+        if definition?.id == "reddit", let url, let id = contentID(url),
+           let entry = try doc.select(".Post[id^=t3_]").first(where:{ $0.id() == "t3_" + id }) {
+            let body = try entry.select("[data-click-id=text] .RichTextJSON-root")
+            // An empty or removed self post must not fall back to the votes
+            // bar and nested recommendations of the entire post container.
+            return body.size() == 1 ? body.first() : nil
+        }
+        if definition?.id == "dribbble" {
+            try doc.select(".more-by-shot-thumbnail,.shot-actions,.user-details-section").remove()
         }
         var selectors = body.components(separatedBy:", ")
         selectors.append("[itemprop=articleBody]")
@@ -68,13 +78,33 @@ extension PageAdapter {
     func scopeSharedPost(_ doc:Document,id:String?) throws -> Bool {
         guard let id else { return true }
         switch definition?.id {
+        case "dribbble":
+            let media = try doc.select(".shot-media-container[data-shot-id]").array()
+            if !media.isEmpty && (media.count != 1 || media[0].field("data-shot-id") != id) { return false }
         case "reddit":
+            let containers = try doc.select(".Post[id^=t3_]").array()
+            if !containers.isEmpty {
+                let matching = containers.filter { $0.id() == "t3_" + id }
+                guard matching.count == 1 else { return false }
+                for node in containers where node !== matching[0] { try node.remove() }
+            }
             let posts = try doc.select("shreddit-post").array()
             guard !posts.isEmpty else { return true }
             let matches = posts.filter { $0.field("id")?.lowercased() == "t3_" + id.lowercased() }
             if matches.isEmpty { return posts.count == 1 && posts[0].field("id") == nil }
             guard matches.count == 1 else { return false }
             for node in posts where node !== matches[0] { try node.remove() }
+        case "weibo" where try !doc.select(".wbpro-feed-ogText").isEmpty():
+            let cards = try doc.select("article").array().filter { try !$0.select(".wbpro-feed-ogText").isEmpty() }
+            let matches = try cards.filter { card in
+                let timestamps = try card.select("header a[class*=head-info_time][href]")
+                guard timestamps.size() == 1,
+                      let raw = timestamps.first()?.field("href"),
+                      let link = URL(string:raw,relativeTo:URL(string:"https://weibo.com"))?.absoluteURL else { return false }
+                return contentID(link) == id
+            }
+            guard matches.count == 1 else { return false }
+            for node in cards where node !== matches[0] { try node.remove() }
         case "weibo" where id.wholeMatch(of:#/[0-9]+/#) != nil:
             let cards = try doc.select(".card-wrap").array().filter { (try? !$0.select(".weibo-text,.WB_text,.detail_wbtext").isEmpty()) == true }
             guard cards.contains(where:{ $0.hasAttr("mid") || $0.hasAttr("data-mid") }) else { return true }
@@ -84,6 +114,27 @@ extension PageAdapter {
         default: break
         }
         return true
+    }
+
+    /// Keep one visible, attributed answer separate from the question title.
+    /// Related questions and the people who voted are not the answer author.
+    func questionPreview(_ doc:Document,url:URL,clip:inout Clip) throws {
+        guard url.pathComponents.count == 2, let host = url.host,
+              let answer = try doc.select(".AnswerPagedList .Answer").first(),
+              let header = try answer.select(".AnswerHeader").first(),
+              let profile = try header.select("a.user[href^='/profile/']").first(),
+              let name = try profile.text().blankNil, let path = profile.field("href"),
+              let link = try header.select("a.answer_permalink").first()?.field("href"),
+              let reply = URL(string:link,relativeTo:url)?.absoluteURL,
+              reply.host == host, reply.path == url.path + "/answer/" + String(path.dropFirst(9)),
+              let text = try answer.select(".ExpandedAnswer > .rendered_qtext").first()?.text().blankNil,
+              text.count <= 12000 else { return }
+        clip.author = name
+        clip.profile = URL(string:path,relativeTo:url)?.absoluteURL.absoluteString
+        clip.markdown = ("回答节选 · " + name + "\n\n" + text)
+            .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+        clip.bodyResult = .partial
+        clip.warnings.append("作者为首个可见回答的署名，仅保存该回答的可见内容。")
     }
 
     func byline(_ doc:Document) throws -> String? {
@@ -97,7 +148,7 @@ extension PageAdapter {
         case "qqmusic": selector = ".data__singer a, a.data__singer"
         case "3839": selector = ".artInfo .sp3"
         case "bilibili": selector = ".up-name, .username"
-        case "weibo": selector = ".card-wrap .name, .weibo-top .m-text-cut"
+        case "weibo": selector = "article header a[class*=head_name], .card-wrap .name, .weibo-top .m-text-cut"
         case "zhihu": selector = ".AuthorInfo-name"
         case "v2ex": selector = "#Main .header small a[href^='/member/']"
         case "jike": selector = ".info .title"

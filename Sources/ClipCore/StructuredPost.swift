@@ -22,6 +22,8 @@ struct StructuredPost {
                     if let type = names.first(where:types.contains) {
                         // A graph commonly puts the publisher's logo before its article.
                         if type == "ImageObject" && graph.count > 1 { continue }
+                        if type == "Review", let site = PlatformRegistry.match(source),
+                           ["ebay","etsy","yelp","imdb","tripadvisor","trakt"].contains(site.id) { continue }
                         if let source, let site = PlatformRegistry.match(source),
                            Self.scoped.contains(site.id), let raw = post.str("url").blankNil {
                             let adapter = PageAdapter.forURL(source)

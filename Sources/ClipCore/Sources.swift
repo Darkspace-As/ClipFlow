@@ -243,14 +243,32 @@ struct PageAdapter: SourceAdapter {
                 }
             case "ximalaya": c.publishedText = c.publishedText ?? get(".sound-detail .category .time")
             case "reddit": c.publishedText = c.publishedText ?? get("shreddit-post","created-timestamp")
-            case "weibo": c.publishedText = c.publishedText ?? get(".card-wrap time[datetime]","datetime") ?? get(".weibo-top .time")
+            case "weibo":
+                c.publishedText = c.publishedText ?? get(".card-wrap time[datetime]","datetime") ?? get(".weibo-top .time")
+                c.publishedText = c.publishedText ?? get("article header a[class*=head-info_time]")
+                if let text = get(".wbpro-feed-ogText"), c.title.contains("的微博") {
+                    c.title = String(text.prefix(100))
+                }
+            case "nga": c.publishedText = c.publishedText ?? get("#postdate0")
             case "3839": c.publishedText = c.publishedText ?? get(".artInfo .sp1")
             default: break
             }
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
             if definition?.id == "tencent-video", c.author == "Tencent VFE Team" { c.author = nil }
-            c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
+            // These works often have many hReview / schema.org Review
+            // sections. Their first byline and date belong to a reviewer.
+            if let id = definition?.id, ["ebay","etsy","yelp","imdb","tripadvisor","trakt"].contains(id) {
+                c.author = meta("author") ?? schema.author.str("name").blankNil
+                c.handle = nil
+                c.profile = nil
+                if id == "ebay" { c.author = get("#mbgLink .mbg-nw") ?? c.author }
+                if id == "imdb" {
+                    c.publishedText = c.publishedText ?? get(".title_wrapper [itemprop=datePublished]","content")
+                }
+            } else {
+                c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
+            }
         }
         if let details = try publicDetails(doc,clip:&c) {
             artwork = details.cover
@@ -396,7 +414,8 @@ struct PageAdapter: SourceAdapter {
                 root = try candidates.first { try !$0.select("a[href*='/status/\(id)']").isEmpty() }
             }
         }
-        if let root, !domestic, c.publishedText == nil {
+        if let root, !domestic, c.publishedText == nil,
+           !["yelp","ebay","etsy","tripadvisor"].contains(definition?.id ?? "") {
             c.publishedText = get("time[datetime]","datetime",root) ?? get(".publish-time",nil,root)
         }
         if name == "Instagram", let title = meta("og:title"),
@@ -472,6 +491,11 @@ struct PageAdapter: SourceAdapter {
                 _ = md.add(thumb.pictureSource,.thumbnail,thumb.field("alt"))
             }
         }
+        if definition?.id == "weibo", root?.hasClass("wbpro-feed-ogText") == true {
+            for image in try doc.select("article .wbpro-feed-content .picture img.woo-picture-img") {
+                _ = md.add(image.pictureSource,.thumbnail,image.field("alt"))
+            }
+        }
         if let description = red?.body ?? douyin?.text {
             c.markdown = description.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
@@ -482,6 +506,9 @@ struct PageAdapter: SourceAdapter {
         if c.markdown.isEmpty, let body = schema.text {
             c.markdown = body.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
+        }
+        if definition?.id == "quora", root == nil, c.markdown.isEmpty, let url {
+            try questionPreview(doc,url:url,clip:&c)
         }
         if broad, root == nil, c.markdown.isEmpty {
             try visibleSection(doc,url:url,clip:&c)
@@ -505,7 +532,7 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
-        if let site = definition?.id, ["imdb","tripadvisor","quora"].contains(site), c.bodyResult == .saved,
+        if let site = definition?.id, ["imdb","trakt","yelp","tripadvisor","quora"].contains(site), c.bodyResult == .saved,
            let root, site != "quora" || root.hasClass("qu-truncateLines--6") {
             c.bodyResult = .partial
             c.warnings.append("已取得页面可见的介绍或回答节选，未核实全文。")
