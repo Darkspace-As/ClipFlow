@@ -72,6 +72,11 @@ struct PageAdapter: SourceAdapter {
         case "toutiao" where host == "baike.toutiao.com":
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "nga" where url.path == "/read.php": return digits("tid")
+        case "chiphell" where url.path == "/forum.php":
+            guard items.filter({ $0.name == "mod" }).map(\.value) == ["viewthread"],
+                  items.filter({ $0.name == "page" }).allSatisfy({ $0.value == "1" }),
+                  !items.contains(where:{ ["pid","authorid"].contains($0.name) }) else { return nil }
+            return digits("tid")
         case "twitch" where host == "clips.twitch.tv" && url.pathComponents.count == 2 && url.path != "/embed":
             return "clip/" + url.lastPathComponent
         case "google-maps":
@@ -198,6 +203,10 @@ struct PageAdapter: SourceAdapter {
             case "ximalaya": c.title = get(".sound-detail h1.title-wrapper") ?? c.title
             case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
             case "tieba": c.title = get(".core_title_txt") ?? c.title
+            case "nga": c.title = get("#postsubject0") ?? c.title
+            case "chiphell": c.title = get("#thread_subject") ?? c.title
+            case "fandom": c.title = get("#firstHeading, .page-header__title") ?? c.title
+            case "qqmusic": c.title = get(".data__name h1, h1.data__name, .data__tit") ?? c.title
             case "pixiv": c.title = meta("twitter:title") ?? c.title
             case "tumblr": c.title = heading ?? c.title
             case "amazon":
@@ -495,6 +504,11 @@ struct PageAdapter: SourceAdapter {
             } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
+        }
+        if let site = definition?.id, ["imdb","tripadvisor","quora"].contains(site), c.bodyResult == .saved,
+           let root, site != "quora" || root.hasClass("qu-truncateLines--6") {
+            c.bodyResult = .partial
+            c.warnings.append("已取得页面可见的介绍或回答节选，未核实全文。")
         }
         if name == "小黑盒", let root, try !root.select(".img-placeholder").isEmpty() {
             c.warnings.append("页面还有图片占位符，可能缺图。请在原网页滚动加载后重新提取。")

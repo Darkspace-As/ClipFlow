@@ -12,6 +12,24 @@ extension PageAdapter {
         }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
+        if definition?.id == "nga" {
+            let numbered = try doc.select("[id^=postcontent]").array().filter {
+                $0.id().wholeMatch(of:#/postcontent[0-9]+/#) != nil
+            }
+            if !numbered.isEmpty { return numbered.first(where:{ $0.id() == "postcontent0" }) }
+        }
+        if definition?.id == "chiphell", let url {
+            guard contentID(url) != nil else { return nil }
+            if let first = try doc.select("#postlist > [id^=post_]").first() {
+                return try first.select(".t_f").first()
+            }
+        }
+        if definition?.id == "fandom" {
+            try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
+        }
+        if definition?.id == "qqmusic" {
+            try doc.select(".lyric,.lyric__cont,#lrc_content,.songlist,.mod_songlist").remove()
+        }
         var selectors = body.components(separatedBy:", ")
         selectors.append("[itemprop=articleBody]")
         if definition?.id != "linkedin", ["文章","新闻","图文","百科","问答","帖子","讨论","代码"].contains(definition?.category(url)) {
@@ -29,6 +47,15 @@ extension PageAdapter {
     func blockedPage(_ doc:Document, title:String, url:URL?) throws -> Bool {
         let heading = title.lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
         let path = url?.path.lowercased() ?? ""
+        switch definition?.id {
+        case "fandom" where try !doc.select("#noarticletext,.noarticletext,.mw-noarticletext").isEmpty(): return true
+        case "etsy" where try !doc.select("[data-buy-box-listing-unavailable],.listing-page-unavailable").isEmpty(): return true
+        case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
+        case "nga" where heading.hasPrefix("访客") || heading.hasPrefix("访问受限"): return true
+        case "imdb","dribbble":
+            if try !doc.select("#challenge-container, #aws-waf-captcha-container").isEmpty() { return true }
+        default: break
+        }
         if ["/mp/wappoc_appmsgcaptcha","/mp/verifycode"].contains(path) { return true }
         if ["login","signin","sign-in","accounts/login","account/login","passport/login","checkpoint","captcha","404","auth/login","challenge","sorry","wappass"].contains(where:{ path == "/" + $0 || path.hasPrefix("/" + $0 + "/") }) { return true }
         if ["验证码_","sina visitor system","微博访客系统","环境异常","请登录","用户登录","访问验证","访问异常","访问过于频繁","安全验证","安全中心 - 验证","百度安全验证","系统繁忙","出错啦","页面不存在","内容已删除","风险提示","security check","robot check","attention required","just a moment","access denied","log in to","sign in to","login •","sign up or log in","you've been blocked","page not found","verify you are human","403 forbidden","404 not found","something went wrong"].contains(where:heading.hasPrefix) { return true }
@@ -65,6 +92,9 @@ extension PageAdapter {
         case "miyoushe": selector = ".mhy-user-card__link .mhy-account-title__name"
         case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
+        case "nga": selector = "#postauthor0"
+        case "lofter": selector = ".post-ctc .post-author, .post-header .author"
+        case "qqmusic": selector = ".data__singer a, a.data__singer"
         case "3839": selector = ".artInfo .sp3"
         case "bilibili": selector = ".up-name, .username"
         case "weibo": selector = ".card-wrap .name, .weibo-top .m-text-cut"

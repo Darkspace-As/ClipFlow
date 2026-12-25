@@ -96,6 +96,13 @@ var ExtensionPreprocessingJS = {
           if (n.matches("shreddit-post") && ["author","created-timestamp","post-title"].includes(a.name)) continue
           if (a.name === "slot" && a.value === "text-body" && n.closest("shreddit-post")) continue
           if (n.matches(".card-wrap") && ["mid","data-mid"].includes(a.name) && /^\d{1,30}$/.test(a.value)) continue
+          if ((a.name === "data-automation" && ["aboutTheProperty","attraction-description"].includes(a.value)) ||
+              (a.name === "data-test" && a.value === "post-description") ||
+              (a.name === "data-test-id" && a.value === "post-content")) continue
+          if (a.name === "data-buy-box-listing-unavailable") {
+            n.setAttribute(a.name, "")
+            continue
+          }
           if (!keep.has(a.name) || (a.name === "content" && !n.matches("[itemprop=datePublished],[itemprop=url]") &&
               !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
             n.removeAttribute(a.name)

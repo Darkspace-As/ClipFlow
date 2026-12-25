@@ -134,4 +134,36 @@ final class WebRoundTests: XCTestCase {
             XCTAssertTrue(draft.assets.isEmpty)
         }
     }
+
+    func testRestrictedSiteFixturesFailClosedAndDoNotImportRecommendations() async throws {
+        let fixtures = [
+            ("bbs.nga.cn/read.php?tid=42","<p id=postcontent1 class=postcontent>Unrelated</p>"),
+            ("www.chiphell.com/forum.php?mod=viewthread&tid=42&page=2","<div class=t_f>Unrelated</div>"),
+            ("user.lofter.com/post/42_ab","<title>LOFTER（乐乎）</title><article>Unrelated</article>"),
+            ("www.imdb.com/title/tt1234567/","<div id=challenge-container></div><div data-testid=plot>Unrelated</div>"),
+            ("demo.fandom.com/wiki/Topic","<div class=noarticletext></div><div class=mw-parser-output>Unrelated</div>"),
+            ("www.tripadvisor.com/Attraction_Review-g1-d2-Reviews-X.html","<div class=entry>Unrelated</div>"),
+            ("www.etsy.com/listing/123/demo","<div data-buy-box-listing-unavailable></div><div class=listing-description>Unrelated</div>"),
+            ("y.qq.com/n/ryqq/albumDetail/a1","<h1 class=data__name>Name</h1><div class=songlist__info>Unrelated</div>")
+        ]
+        for (page, html) in fixtures {
+            let result = try await parse(html,"https://" + page)
+            XCTAssertFalse(result.markdown.contains("Unrelated"),page)
+        }
+        let nga = try await parse("""
+            <h2 id=postsubject0>Topic</h2><span id=postauthor0>Maker</span>
+            <div class=postcontent id=postcontent1>Reply</div><div id=postcontent0>First post</div>
+            ""","https://bbs.nga.cn/read.php?tid=42")
+        XCTAssertEqual(nga.author,"Maker")
+        XCTAssertEqual(nga.markdown,"First post")
+        let chiphell = try await parse("""
+            <h1 id=thread_subject>Desktop</h1><div id=postlist><div id=post_9><div class=t_f>Review</div></div>
+            <div id=post_10><div class=t_f>Reply</div></div></div>
+            ""","https://www.chiphell.com/forum.php?mod=viewthread&tid=123")
+        XCTAssertEqual(chiphell.markdown,"Review")
+        XCTAssertEqual(chiphell.sourceID,"123")
+        let answer = try await parse("<div class=q-text><p class=qu-truncateLines--6>Partial</p></div>",
+                                     "https://www.quora.com/Example")
+        XCTAssertEqual(answer.bodyResult,.partial)
+    }
 }
