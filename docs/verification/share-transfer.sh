@@ -40,6 +40,7 @@ struct NSItemProvider {
     var registeredTypeIdentifiers = ["public.url"]
     var expiredURL = false
     var suggestedName:String?
+    var pageError:CocoaError.Code?
     func hasItemConformingToTypeIdentifier(_ name:String) -> Bool { registeredTypeIdentifiers.contains(name) }
     let finished = DispatchGroup()
     func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
@@ -49,6 +50,7 @@ struct NSItemProvider {
             if expiredURL && type == UTType.fileURL.identifier {
                 completionHandler(nil,CocoaError(.fileReadNoSuchFile))
             } else if type == UTType.propertyList.identifier {
+                if let pageError { completionHandler(nil,CocoaError(pageError)); return }
                 let result = ["url":"https://example.org/post","html":"<p>原文</p>","selection":"选区"]
                 completionHandler([NSExtensionJavaScriptPreprocessingResultsKey:result] as NSDictionary,nil)
             } else if type == UTType.url.identifier, let source {
@@ -97,6 +99,19 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
         let inbox = Inbox(root:root)
         do {
             let staged = try inbox.start()
+            let badPage = NSItemProvider(source:URL(string:"https://example.org/recovered"),
+                registeredTypeIdentifiers:["com.apple.property-list","public.url"],pageError:.fileReadUnknown)
+            _ = try await transfer.receive(badPage,into:staged)
+            precondition(staged.input.link == "https://example.org/recovered" && staged.input.html == nil)
+            var cancelled = badPage
+            cancelled.pageError = .userCancelled
+            do {
+                _ = try await transfer.receive(cancelled,into:staged)
+                fatalError("cancelled page fell back to URL")
+            } catch is CancellationError {}
+        }
+        do {
+            let staged = try inbox.start()
             _ = try await transfer.receive(preview,into:staged)
             precondition(staged.input.link == "https://example.org/work" && staged.input.files.isEmpty)
             let file = root.appendingPathComponent("lease.tmp")
@@ -109,7 +124,12 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
             let doc = NSItemProvider(source:file,registeredTypeIdentifiers:["public.plain-text"],suggestedName:"笔记.md")
             _ = try await transfer.receive(doc,into:staged)
             doc.finished.wait()
-            let committed = try staged.commit()
+            let quote = "文档引用 https://example.org/quoted"
+            try staged.appendShareText(quote)
+            try staged.appendShareText(quote)
+            let committed = try staged.commitShare()
+            let items = try inbox.list()
+            precondition(items.count == 1 && items.first?.text == quote)
             let names = try inbox.load(committed).fileNames
             precondition(names == ["0.png":"示例.png","1.md":"笔记.md"])
             try FileManager.default.removeItem(at:inbox.folder(committed))

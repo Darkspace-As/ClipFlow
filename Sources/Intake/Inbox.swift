@@ -394,6 +394,25 @@ public final class Receipt {
         try accept(nextCopy().copy(source,fallback:fallback))
     }
 
+    public func appendShareText(_ text:String) throws {
+        guard !committed else { throw Problem("接收已结束。") }
+        // Some hosts repeat attributedContentText as a separate plain-text item.
+        guard !text.isEmpty, input.text != text else { return }
+        let separator = input.text.isEmpty || input.text.hasSuffix("\n") ? "" : "\n"
+        guard text.utf8.count <= (2 << 20) - input.text.utf8.count - separator.utf8.count
+        else { throw Problem("分享文字过长，请分批分享或改用文件。") }
+        input.text += separator + text
+    }
+
+    @discardableResult public func commitShare(explicitLinks:[String] = []) throws -> UUID {
+        // File captions and quoted Safari selections are not requests to
+        // fetch URLs. Keep explicit links supplied by separate providers.
+        let hasDocument = input.files.contains { ["md","txt","zip","pdf","html","htm"].contains(($0 as NSString).pathExtension) }
+        let inferred = !hasDocument && input.html == nil && input.selection == nil ? Inbox.links(input.text) : []
+        input.link = input.link ?? inferred.first
+        return try commit(additionalLinks:inferred + explicitLinks)
+    }
+
     @discardableResult public func commit(additionalLinks:[String] = [], freeze: ((URL) throws -> Void)? = nil) throws -> UUID {
         guard !committed, !input.files.isEmpty || !input.text.isEmpty || input.link != nil || input.html != nil,
               (input.selection?.utf8.count ?? 0) <= 2 << 20, input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,

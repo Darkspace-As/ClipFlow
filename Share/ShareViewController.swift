@@ -105,22 +105,19 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 }
                 var extra: [String] = []
                 for item in context.inputItems.compactMap({ $0 as? NSExtensionItem }) {
-                    if let text = item.attributedContentText?.string { receipt.input.text += text + "\n" }
+                    if let text = item.attributedContentText?.string { try receipt.appendShareText(text) }
                     for provider in item.attachments ?? [] {
                         try Task.checkCancellation()
                         if let other = try await receive(provider,into:receipt) { extra.append(other) }
                     }
                 }
-                // Safari selections may contain quoted URLs, not additional requests.
-                let urls = receipt.input.html == nil && receipt.input.selection == nil ? Inbox.links(receipt.input.text) : []
-                receipt.input.link = receipt.input.link ?? urls.first
                 try Task.checkCancellation()
-                try receipt.commit(additionalLinks:urls + extra)
+                try receipt.commitShare(explicitLinks:extra)
                 watchdog?.cancel()
                 label.text = receipt.input.isSharedArchive ? "ZIP 已暂存，打开摘存确认恢复" : "已接收，打开摘存预览"
                 close.isHidden = true
                 try await Task.sleep(for:.milliseconds(450))
-                context.completeRequest(returningItems:nil)
+                context.completeRequest(returningItems:nil,completionHandler:nil)
             } catch is CancellationError {
                 if !Task.isCancelled { label.text = "分享方已取消，请重新分享。" }
             } catch { label.text = "接收未完成\n" + error.localizedDescription }
@@ -143,7 +140,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
         let hint = markdown == nil ? available.compactMap(\.preferredFilenameExtension)
             .first(where:{ Receipt.allowed.contains($0) || $0 == "zip" }) : "md"
         if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
-           let page = try await webPage(provider) {
+           let page = try await webPage(provider,allowAlternative:types.contains { $0 != .propertyList }) {
             let prior = receipt.input.link
             receipt.input.link = page.link ?? prior
             receipt.input.html = page.html
@@ -175,7 +172,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
             try await copy(provider,media,receipt)
         } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
                   let text = try await value(provider, .plainText, decode: Self.sharedString) {
-            receipt.input.text += text + "\n"
+            try receipt.appendShareText(text)
         } else if let type = available.first {
             try await copy(provider,type,receipt)
         } else { throw Problem("无法接收此附件，请从文件 App 导入。") }
@@ -193,8 +190,13 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 provider.loadItem(forTypeIdentifier:type.identifier,options:nil) { item,error in
                     request.complete {
                         if let error {
-                            if allowAlternative, !(error is CancellationError),
-                               (error as NSError).code != NSUserCancelledError { return nil }
+                            let detail = error as NSError
+                            if error is CancellationError ||
+                               (detail.domain == NSCocoaErrorDomain && detail.code == NSUserCancelledError) ||
+                               (detail.domain == NSURLErrorDomain && detail.code == NSURLErrorCancelled) {
+                                throw CancellationError()
+                            }
+                            if allowAlternative { return nil }
                             throw error
                         }
                         return try item.flatMap(decode)
@@ -218,21 +220,15 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
     }
 
     private func webLink(_ provider:NSItemProvider) async throws -> URL? {
-        do {
-            guard let url = try await value(provider,.url,decode:Self.sharedURL), url.web else { return nil }
-            return url
-        } catch {
-            try Task.checkCancellation()
-            // An optional URL representation can fail while the real file or
-            // text is available. Never persist an opaque URL as a local file.
-            if provider.registeredTypeIdentifiers.contains(where:{ $0 != UTType.url.identifier }) { return nil }
-            throw error
-        }
+        let alternate = provider.registeredTypeIdentifiers.contains { $0 != UTType.url.identifier }
+        guard let url = try await value(provider,.url,allowAlternative:alternate,decode:Self.sharedURL),
+              url.web else { return nil }
+        return url
     }
 
-    private func webPage(_ provider: NSItemProvider) async throws -> SharedPage? {
+    private func webPage(_ provider: NSItemProvider, allowAlternative:Bool = false) async throws -> SharedPage? {
         let key = NSExtensionJavaScriptPreprocessingResultsKey
-        return try await value(provider, .propertyList) { item in
+        return try await value(provider, .propertyList, allowAlternative:allowAlternative) { item in
             guard let result = item as? [String: Any], let page = result[key] as? [String: Any] else { return nil }
             guard let raw = page["url"] as? String, let url = URL(string:raw), url.web else { return nil }
             return SharedPage(link:url.absoluteString, html:page["html"] as? String,
