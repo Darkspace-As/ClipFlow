@@ -276,9 +276,17 @@ public struct VisibleReplies: Codable {
     private var seen = Set<URL>()
     private var lastPage:URL?
     private var proposed:URL?
-    private var additions = 0
+    // The live counter is relative to the selected snapshot. A resumed
+    // receipt recomputes it against the current library before merging.
+    public private(set) var additions = 0
     private enum CodingKeys:String,CodingKey {
         case identity, items, pages, imported, embeddedMode, displayed, hasMore
+    }
+    public func budgetMessage(_ options:Options) -> String? {
+        if options.mode == .none { return "当前已关闭评论采集。" }
+        if additions >= options.limit { return "已达到本次新增条数上限。" }
+        if pages >= options.commentPageBudget { return "已达到所选页数上限。" }
+        return nil
     }
     public func continuation(on current:URL?,options:Options) -> URL? {
         guard imported != true, options.mode == .first || options.mode == .authorized,
@@ -295,7 +303,7 @@ public struct VisibleReplies: Codable {
         guard clip.identity == identity, clip.sourceID != nil, options.mode != .none else {
             throw Problem("请核对原帖，并在设置中开启评论。")
         }
-        guard pages < options.commentPageBudget, additions < options.limit else { throw Problem("已达到本次采集上限，请提交已选评论。") }
+        if let reason = budgetMessage(options) { throw Problem(reason + "请提交已选评论。") }
         let browser = imported != true
         let follow = browser && (options.mode == .first || options.mode == .authorized)
         let slice = try PageAdapter.forURL(page.url).commentSlice(page,source:clip.canonical,links:follow,

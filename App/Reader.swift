@@ -1118,8 +1118,20 @@ private struct PostView: UIViewRepresentable {
     private func pageActions(_ browser:PostBrowser) -> some View {
         VStack(spacing:6) {
             if ["小红书","酷安"].contains(clip.platform) && store.options.mode != .none {
-                Text("展开楼中楼后添加本页。逐页核对，提交后生成新预览。")
-                    .font(.caption).foregroundStyle(.secondary)
+                if let batch {
+                    let reason = batch.budgetMessage(store.options)
+                    Text("已选 \(batch.pages) 页 · 新增 \(batch.additions) 条 · 与原有重复 \(batch.count - batch.additions) 条")
+                        .font(.footnote).monospacedDigit()
+                    if let reason {
+                        Text(reason).font(.caption).foregroundStyle(.secondary)
+                    } else if !canOpenNext {
+                        Text("未检测到可继续的翻页链接。可在原帖继续滚动或展开回复，再添加本页。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("展开楼中楼后添加本页。逐页核对，提交后生成新预览。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let batch, canOpenNext {
                     Button("打开原帖提供的下一页") {
                         do {
@@ -1131,8 +1143,9 @@ private struct PostView: UIViewRepresentable {
                 }
                 HStack {
                     Button("添加本页评论") { addPage() }
+                        .disabled(batch?.budgetMessage(store.options) != nil)
                     if let batch {
-                        Button("提交 \(batch.count) 条 · \(batch.pages) 页") { submit(batch) }
+                        Button("合并到新预览") { submit(batch) }
                     }
                 }
             }
