@@ -246,6 +246,49 @@ final class BreadthTests:XCTestCase {
         XCTAssertEqual(video.author,"甲")
     }
 
+    func testLoadedArticleTimesAndPodcasts() async throws {
+        func parse(_ location:String, _ html:String) async throws -> Clip {
+            let url = URL(string:"https://" + location)!
+            return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
+        }
+        let post = try await parse("www.miyoushe.com/ys/article/123","""
+        <div class=mhy-article-page-updatetime><span>文章发表：2024-12-18</span><span>最后编辑：2025-01-08</span></div>
+        <div class=mhy-article-page__content>其他<div class=mhy-img-text-article__content>目标</div></div>
+        <span class=mhy-account-title__name>评论者</span>
+        <a class=mhy-user-card__link href="/ys/user?id=2"><span class=mhy-account-title__name>发布者</span></a>
+        """)
+        XCTAssertEqual(post.author,"发布者")
+        XCTAssertEqual(post.publishedText,"2024-12-18")
+        XCTAssertEqual(post.modifiedText,"最后编辑：2025-01-08")
+        XCTAssertEqual(post.markdown,"目标")
+        let audio = try await parse("www.ximalaya.com/sound/123","""
+        <div class=sound-detail><h1 class=title-wrapper>专题</h1><div class=category><span class=time>2020-02-10 12:08:30</span></div>
+        <div class=sound-intro>声音简介<article class=intro>这一集</article></div></div>
+        """)
+        XCTAssertEqual(audio.title,"专题")
+        XCTAssertNotNil(audio.published)
+        XCTAssertEqual(audio.markdown,"这一集")
+    }
+
+    func testIncompleteCardsUseOnlyRelevantStructuredFacts() async throws {
+        func parse(_ link:String,_ record:String) async throws -> Clip {
+            let url = URL(string:"https://" + link)!
+            let page = "<title>Item</title><script type='application/ld+json'>" + record + "</script>"
+            return try await PageAdapter.forURL(url).parse(html:page,url:url,original:url.absoluteString,mode:.none,limit:0)
+        }
+        let product = try await parse("www.etsy.com/listing/123/item",#"[{"@type":"Product","url":"/listing/124/other","description":"Other product"},{"@type":"Product","url":"/listing/123/item","brand":{"name":"Example"},"offers":{"price":"10.50","priceCurrency":"USD"}}]"#)
+        XCTAssertEqual(product.bodyResult,.partial)
+        XCTAssertTrue(product.markdown.contains("10.50 USD"))
+        XCTAssertFalse(product.markdown.contains("Other product"))
+        let store = try await parse("www.yelp.com/biz/sample",#"{"@type":"LocalBusiness","address":{"streetAddress":"Main St","addressLocality":"Berlin"}}"#)
+        XCTAssertEqual(store.markdown,"地址 · Main St, Berlin")
+        let movie = try await parse("www.imdb.com/title/tt1234/",#"{"@type":"Movie","director":[{"name":"Leslie"}],"duration":"PT2H"}"#)
+        XCTAssertTrue(movie.markdown.contains("导演 · Leslie"))
+        let album = try await parse("y.qq.com/n/ryqq/albumDetail/abc",#"{"@type":"MusicAlbum","byArtist":{"name":"Example"},"track":{"url":"https://test.invalid/music"}}"#)
+        XCTAssertEqual(album.markdown,"艺人 · Example")
+        XCTAssertTrue(album.assets.isEmpty)
+    }
+
     func testMapShareLabelsAreNotPlaceIdentities() {
         let path = "https://www.google.com/maps/"
         func label(_ value:String) -> String? { PageAdapter.mapLabel(URL(string:path + value)!) }

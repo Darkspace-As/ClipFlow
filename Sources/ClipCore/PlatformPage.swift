@@ -62,6 +62,7 @@ extension PageAdapter {
     func byline(_ doc:Document) throws -> String? {
         let selector:String
         switch definition?.id {
+        case "miyoushe": selector = ".mhy-user-card__link .mhy-account-title__name"
         case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
         case "3839": selector = ".artInfo .sp3"

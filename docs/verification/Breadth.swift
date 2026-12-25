@@ -51,7 +51,7 @@ private final class Probe: WebClient {
             } else {
                 guard let html = WebAccess.decode(data) else { exit(4) }
                 receipt.input.html = html
-                probe.transport = "offline"
+                probe.transport = env["CLIPFLOW_RENDERED"] == "1" ? "rendered" : "offline"
             }
         }
         let id = try receipt.commit()

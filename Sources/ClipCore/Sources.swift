@@ -145,7 +145,7 @@ struct PageAdapter: SourceAdapter {
         if name == "抖音", let id = c.sourceID, let source = c.canonical.flatMap({ URL(string:$0) }) {
             douyin = DouyinShare(doc,url:source,id:id,includeComments:structured)
         }
-        let schema = try StructuredPost(doc)
+        let schema = try StructuredPost(doc,source:url)
         var fragment:Element?
         var artwork:String?
         c.title = meta("og:title") ?? meta("twitter:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
@@ -188,6 +188,8 @@ struct PageAdapter: SourceAdapter {
                 c.title = meta("twitter:title") ?? schema.data.str("name").blankNil ?? heading ?? c.title
             }
             switch definition?.id {
+            case "miyoushe": c.title = get(".mhy-article-page__title h1") ?? c.title
+            case "ximalaya": c.title = get(".sound-detail h1.title-wrapper") ?? c.title
             case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
             case "tieba": c.title = get(".core_title_txt") ?? c.title
             case "pixiv": c.title = meta("twitter:title") ?? c.title
@@ -216,6 +218,15 @@ struct PageAdapter: SourceAdapter {
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
         if broad {
             switch definition?.id {
+            case "miyoushe":
+                c.profile = md.resolve(get("a.mhy-user-card__link","href")) ?? c.profile
+                for stamp in try doc.select(".mhy-article-page-updatetime span") {
+                    let value = try stamp.text()
+                    if let match = value.wholeMatch(of:#/文章发表：([0-9]{4}-[0-9]{2}-[0-9]{2})/#) {
+                        c.publishedText = String(match.1)
+                    } else if value.hasPrefix("最后编辑：") { c.modifiedText = value }
+                }
+            case "ximalaya": c.publishedText = c.publishedText ?? get(".sound-detail .category .time")
             case "reddit": c.publishedText = c.publishedText ?? get("shreddit-post","created-timestamp")
             case "weibo": c.publishedText = c.publishedText ?? get(".card-wrap time[datetime]","datetime") ?? get(".weibo-top .time")
             case "3839": c.publishedText = c.publishedText ?? get(".artInfo .sp1")
@@ -400,7 +411,7 @@ struct PageAdapter: SourceAdapter {
             }
         }
         c.published = red?.published ?? date(c.publishedText) ?? c.published
-        if c.published == nil, domestic || ["wechat","weibo","tieba"].contains(definition?.id) { c.published = Self.localTime(c.publishedText) }
+        if c.published == nil, domestic || ["wechat","weibo","tieba","ximalaya"].contains(definition?.id) { c.published = Self.localTime(c.publishedText) }
         let unique = Comments.merging([],with:visible)
         if unique.detached { c.warnings.append("部分回复关系异常，已保留内容并解除无效关联。") }
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
@@ -465,10 +476,13 @@ struct PageAdapter: SourceAdapter {
                 case "xiaoyuzhou","dailymotion": preferred = schema.data.str("description").blankNil ?? summary
                 default: break
                 }
-                c.markdown = cleanSummary(preferred,title:c.title).replacingOccurrences(of:"<",with:"&lt;")
+                let summaryText = cleanSummary(preferred,title:c.title).blankNil
+                let facts = looksLikeHome(c.title) ? nil : schema.details(for:definition?.id)
+                c.markdown = [summaryText,facts].compactMap { $0 }.joined(separator:"\n\n")
+                    .replacingOccurrences(of:"<",with:"&lt;")
             } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
-            c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述，未确认正文。")
+            c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
         if name == "小黑盒", let root, try !root.select(".img-placeholder").isEmpty() {
             c.warnings.append("页面还有图片占位符，可能缺图。请在原网页滚动加载后重新提取。")

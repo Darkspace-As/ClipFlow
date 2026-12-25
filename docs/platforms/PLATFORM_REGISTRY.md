@@ -2,7 +2,7 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 88 项，其中 Swift 直接联网 71 项，真实输入回放 17 项。部分可用 2 项，受限阻塞 26 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 90 项，其中 Swift 直接联网 71 项，真实输入回放 19 项。部分可用 2 项，受限阻塞 24 项。实存正文图、封面或缩略图的来源 27 项，共 73 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 ## 批次
 
@@ -12,12 +12,12 @@
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|8/12|
 |03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|10/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|9/12|
-|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|9/12|
+|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|10/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|11/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|8/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|11/12|
 |09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|9/12|
-|10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|5/12|
+|10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|6/12|
 
 ## 网址分派
 
@@ -51,7 +51,7 @@
 |24|NGA玩家社区 |nga|nga.cn nga.178.com ngabbs.com|—|讨论|受限阻塞|`查询参数或保留网址`|
 |25|TapTap |taptap|taptap.cn taptap.com|—|游戏|基础适配已验证|`^/(app/[0-9]+\|moment/[0-9]+\|topic/[0-9]+)(?=/\|$)`|
 |26|好游快爆 |3839|3839.com 3839app.com|—|游戏|基础适配已验证|`^/(wenda/[0-9]+/[0-9]+)\.htm$`|
-|27|米游社 |miyoushe|miyoushe.com mys.mihoyo.com|—|帖子|受限阻塞|`^/([a-z]+/article/[0-9]+)(?=/\|$)`|
+|27|米游社 |miyoushe|miyoushe.com mys.mihoyo.com|—|帖子|基础适配已验证|`^/([a-z]+/article/[0-9]+)(?=/\|$)`|
 |28|机核 |gcores|gcores.com|—|文章|基础适配已验证|`^/((?:articles\|radios\|videos)/[0-9]+)(?=/\|$)`|
 |29|即刻 |jike|okjike.com|—|帖子|基础适配已验证|`^/(?:originalPosts\|originalPost)/([a-f0-9]+)(?=/\|$)`|
 |30|LOFTER |lofter|lofter.com|—|图文|受限阻塞|`^/post/([A-Za-z0-9_]+)(?=/\|$)`|
@@ -81,7 +81,7 @@
 |54|马蜂窝 |mafengwo|mafengwo.cn mafengwo.com|mfw.cn|旅行|基础适配已验证|`^/(hotel/feature/[0-9]+/[0-9]+\|(?:i\|poi)/[0-9]+\.html)(?=/\|$)`|
 |55|飞猪 |fliggy|fliggy.com alitrip.com market.m.taobao.com/app/trip/rx-fliggy-geo/pages/detail|—|旅行|基础适配已验证|`查询参数或保留网址`|
 |56|小宇宙 |xiaoyuzhou|xiaoyuzhoufm.com|—|播客|基础适配已验证|`^/((?:episode\|podcast)/[a-zA-Z0-9]+)(?=/\|$)`|
-|57|喜马拉雅 |ximalaya|ximalaya.com|xima.tv|播客|受限阻塞|`^/((?:sound\|album)/[0-9]+)(?=/\|$)`|
+|57|喜马拉雅 |ximalaya|ximalaya.com|xima.tv|播客|基础适配已验证|`^/((?:sound\|album)/[0-9]+)(?=/\|$)`|
 |58|网易云音乐 |netease-music|music.163.com|163cn.tv|音乐|基础适配已验证|`查询参数或保留网址`|
 |59|QQ音乐 |qqmusic|y.qq.com music.qq.com|c6.y.qq.com|音乐|受限阻塞|`/((?:songDetail\|song\|albumDetail)/[a-zA-Z0-9]+)(?=/\|$)`|
 |60|荔枝FM |lizhi|lizhi.fm|—|播客|基础适配已验证|`^/((?:voice\|[0-9]+)/[0-9]+)(?=/\|$)`|
