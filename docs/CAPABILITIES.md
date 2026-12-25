@@ -1,6 +1,8 @@
 # 采集能力与样本
 
-当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。[36 项复核](platforms/WORK_CHECKS.jsonl)新增 Chiphell 首楼和雪球单帖历史 HTML 恢复，快手新增两个分享路径，AllTrails 和米游社补充路线及移动端作品 ID。累计 114 项核心闭环，84 项 Swift 直连，30 项仅回放。快手、Chiphell、雪球、米游社与 AllTrails 网页为 breadth/1.3。
+当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。[本轮移动页与输入](platforms/MOBILE_CHECKS.jsonl)新增网易新闻移动文章直连，正文图片实存与 ZIP 恢复 3/3。腾讯新闻和观察者网补充作品身份校验，三站为 breadth/1.1。快手分享附文和 AllTrails 首页拒收为 breadth/1.4，路线文件为 kml/1。累计 114 项核心闭环，85 项 Swift 直连，29 项仅回放。
+
+[上轮 36 项复核](platforms/WORK_CHECKS.jsonl)新增 Chiphell 首楼和雪球单帖历史 HTML 恢复，快手新增两个分享路径，AllTrails 和米游社补充路线及移动端作品 ID。当时快手、Chiphell、雪球、米游社与 AllTrails 网页为 breadth/1.3。
 
 [37 项复核](platforms/PATH_CHECKS.jsonl)新增喜马拉雅公开专辑 RSS 直连，米游社另测一份 DOM。雪球单帖的原站可见文本回放和 AllTrails 的离线 GPX 输入单列。喜马拉雅为 rss/1，GPX 文件为 gpx/1。[38 项复核](platforms/ACCESS_CHECKS.jsonl)将 TikTok 从回放升级到公开直连，Behance 新增历史原页文件验证。快手官网原创公告与短视频分开核对。TikTok、Behance 和 Discord 的解析记录使用 breadth/1.1，其他广度适配沿用 breadth/1。[39 项复核](platforms/CYCLE_CHECKS.jsonl)新增微博头条文章直连及 QQ 音乐、TripAdvisor、CodePen 历史 HTML 归档。[48 项复核](platforms/DIRECT_CHECKS.jsonl)将好游快爆、Threads、Snapchat、Medium、Pixiv、Spotify、Apple Podcasts 和 Strava 从回放升级为 Swift 直连，新增 LOFTER 专题直连和贴吧历史首楼。Behance 补测第二份可见文本投影，未计入网页通过数。[28 项复核](platforms/ROTATION_CHECKS.jsonl)记录 Product Hunt Atom 与历史原站 HTML 样本。历史样本不说明当前平台可直连。[此前轮换](platforms/ROUND_CHECKS.jsonl)的 8 份可见文本投影和 1 个雪球 PDF，以及 13 份 HTML 文件单独导入均独立列证，不重复计入主样本。详见[复查结果](platforms/LIMITATIONS.md)与[主动输入证据](platforms/SHARE_CHECKS.jsonl)。评论深度和分页留待基础覆盖之后。
 

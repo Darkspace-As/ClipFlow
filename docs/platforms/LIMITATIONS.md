@@ -1,6 +1,19 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **114/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 84 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 7 份原页 HTML、18 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。31 个来源合计 110 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **114/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 85 个，含 80 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、18 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 7ce5d76 接续的 6 个缺口与 30 个回放来源
+
+[36 个来源的核对结果](MOBILE_CHECKS.jsonl)保留 1 个直连成功样本和 11 份不成功报告，合计涉及 9 个平台。Google Maps 的公共场馆示例进入探针后未通过地址检查，另 6 个平台在请求前停止。17 个平台沿用过去的访问限制或页面问题。微信视频号、朋友圈、QQ 空间与 Discord 缺少本人提供的真实材料，未探测私有页面。
+
+|来源|结果与边界|
+|---|---|
+|[网易新闻移动文章](https://m.163.com/dy/article/DJQAO7CH0518EC74.html)|原流程仅取得 84 字符摘要。现读取目标文章节点，排除控件，核对作者、账号、时间、文章编号和末段。3 张图片有本地文件且 ZIP 恢复一致。断网回放同次页面仅有 3 个远程引用。未将再次回放计作另一个来源。|
+|[快手短链](https://v.kuaishou.com/JeontTKZ) 和[短视频](https://www.kuaishou.com/short-video/3xhnw2cpzjyq8hu)|前者跳转得到作品标识但提示作品未找到，后者只返回错误响应。另用[公开转引的一条分享文本](https://github.com/Project-Gutenberg/Pincong-data/blob/caf3b9630c3f6bb2f15c47fe1d3e44a724d3d959/site/content/post/d4aa2b802038863adec0f30cab3e36ed.md)验证附文、链接和标题离线保存。只保留原行可见文字与显示的短链，未打开中转链接、未取得视频或原帖正文。此项仅验证主动输入处理。|
+|[AllTrails Explore 路线](https://www.alltrails.com/explore/trail/us/colorado/burning-bear-trail)|访问受限。另将[历史首页](https://github.com/seclab-ucr/A4/blob/9ff5af52bc134e6e78c0108d5bac3522b3816028/rendering_stream/html/alltrails.com.html)置于该路线地址下做失败对照，拒绝原会误收的 146 字符站点简介。没有把历史首页当作路线响应。|
+|[公开 KML 样本](https://github.com/KirilKaloyanov/vila-ortsevo/blob/1158540cb61ca6693f588489d3a56966b978fb20/src/assets/kml/Ortsevo_-_Avramovo.kml)|另一条路线。导入 16,072 字节文件，提取名称和 410 个点，保留原件，无网页身份。按文件里的生成标记分类，未验证网站归属。格式参考 [AllTrails 导出说明](https://support.alltrails.com/hc/en-us/articles/37230403315476-Downloading-and-exporting-files-from-AllTrails) 和 [KML 文档](https://developers.google.com/kml/documentation/kmlreference)。只支持单个路线地标下的折线或多段折线，不加载外部图标或链接。原件含位置。|
+|腾讯新闻、观察者网|移动新闻、桌面新闻与用户专栏请求返回服务错误。离线补验腾讯新闻跨域同篇声明，观察者网专栏的编号规则在请求后新增，留待真实页面复核。|
+|小黑盒、腾讯视频、米游社|新增作品均未取得目标正文，保留原 DOM。地图仅用[官方公开场馆示例](https://developers.google.com/maps/documentation/urls/get-started)，未发送用户坐标。|
 
 ## 从 bdb2cef 接续的 8 个缺口与 28 个回放来源
 

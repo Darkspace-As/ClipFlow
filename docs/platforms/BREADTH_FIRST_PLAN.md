@@ -149,7 +149,7 @@ python3 Scripts/platforms.py --check-paths /path/to/round9 --check-replay /path/
 
 ## 36 项轮换与原站单帖验证
 
-[本轮记录](WORK_CHECKS.jsonl)覆盖 `bdb2cef` 时的 8 项缺口与 28 项回放。仅 39 和 41 更换主样本，旧样本保存在 previous。公开出处、原站网址和文件校验见 archive 与[限制说明](LIMITATIONS.md)。已加载网页、正文文本投影和本人输入不与这些历史 HTML 合并统计。
+[历史单帖记录](WORK_CHECKS.jsonl)覆盖 `bdb2cef` 时的 8 项缺口与 28 项回放。仅 39 和 41 更换主样本，旧样本保存在 previous。公开出处、原站网址和文件校验见 archive 与[限制说明](LIMITATIONS.md)。已加载网页、正文文本投影和本人输入不与这些历史 HTML 合并统计。
 
 在 Linux 下按前文编译本次的 `Breadth` 探针。按 archive 指定的提交和文件路径取得已公开的历史样本，保留原始字节。文件在仓库外的私有工作目录中分别命名为 `39.html` 和 `41.html`。不要将原始样本或有个人信息的文件提交到版本库。
 
@@ -164,4 +164,19 @@ python3 Scripts/platforms.py --check-works "$dir"
 
 - `--works` 在隔离网络中比对两个原页、两个独立文件及 `39-negative.html`、`50-negative.html`。错误页只验证没有误收正文。未保留输入时不能用其他网页代替同一哈希。
 - `--check-works` 还会比对原始探针报告。主样本使用编号加 `-raw.json` 和 `-doc.json`，错误页使用编号加 `-negative.json`，21 份联网模式报告按 probes 中的 key 加 `-live.json`。成功找到跳转目标但正文不可用仍为失败。
-- 继续轮换 30 个回放来源和 6 个未通过来源。先找新的有效分享作品、开放路线和条件已变化的公开页面。没有合适权限时保留原记录，不重放已知挑战页。
+
+## 移动页、分享附文和路线文件
+
+[本轮记录](MOBILE_CHECKS.jsonl)从 `7ce5d76` 接续。30 个回放来源中网易新闻换为移动页直连，保留 previous 和同次 HTML 摘要校验。其余 29 项延续已有证据。6 个缺口未因新附文或 KML 而升级。文件来源见[限制与降级](LIMITATIONS.md)。
+
+```sh
+# 只请求这一篇公开文章并验证正文、作者与图片路径
+CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 45
+# 已按上文编译探针，本轮断网输入均位于仓库外的私有目录
+python3 docs/verification/direct.py "$dir" "$probe" --mobile
+python3 Scripts/platforms.py --check-mobile "$dir"
+```
+
+- `--mobile` 在隔离网络中按 SHA256 复核四份输入。分别为同次移动页 `45.html`、分享附文 `3-share.txt`、文件 `120.kml` 和用作错页对照的 `120-negative.html`。分享附文取来源 Markdown 中含 eGfVhy 的可见原行，将链接还原为显示文字，UTF-8 保存，不加换行。KML 测试中的站点首页参数仅用于选择探针，未写为原址。
+- `--check-mobile` 还需要对应的 `45-pic.json`、`45-raw.json`、`3-share.json`、`120-kml.json`、`120-negative.json` 和 11 份按 probes 中的 key 加 `-live.json` 保存的报告。不同日期重抓的 HTML 可能不同，不可代替原始字节。没有私有输入目录时用 `python3 Scripts/platforms.py --check` 做登记与证据一致性检查。
+- 下轮先看条件有变化的公开短视频与路线，轮换 29 个回放来源。仅有跳转、分享者文字、首页、接口错误、引用或文件时，保留对应分类，不补写作品内容。
