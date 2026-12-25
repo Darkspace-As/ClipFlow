@@ -144,7 +144,7 @@ struct CloudSettings:View {
         .onDisappear { if cloud.qr != nil { cloud.cancelLogin() } }
     }
 }
-struct Directories:View {
+@MainActor struct Directories:View {
     let id:String
     let title:String
     @EnvironmentObject private var cloud:Cloud
@@ -179,10 +179,19 @@ struct Directories:View {
                 } else { Label(file.name,systemImage:"doc").foregroundStyle(.secondary) }
             }
         }.navigationTitle(title)
-        .task { store.perform { try await reload() } }
-        .refreshable { store.perform { try await reload() } }
+        .task { await refreshDirectory() }
+        .refreshable { await refreshDirectory() }
     }
-    private func reload() async throws { files = try await cloud.drive.list(id) }
+    private func refreshDirectory() async {
+        do { try await reload() }
+        catch is CancellationError { return }
+        catch { if !Task.isCancelled { store.alert = error.localizedDescription } }
+    }
+    private func reload() async throws {
+        let results = try await cloud.drive.list(id)
+        try Task.checkCancellation()
+        files = results
+    }
 }
 struct CloudTasks:View {
     @EnvironmentObject private var cloud:Cloud

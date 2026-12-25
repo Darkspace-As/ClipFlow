@@ -225,9 +225,14 @@ import Intake
                     guard generation == session else { return }
                     let video = AVPlayer(playerItem: AVPlayerItem(asset: item.asset))
                     video.allowsExternalPlayback = false
-                    let initial = queue.offset(duration: item.duration)
+                    var initial = queue.offset(duration: item.duration)
                     if initial > 0 {
-                        _ = await video.seek(to: CMTime(seconds: initial, preferredTimescale: 600))
+                        let target = CMTime(seconds: initial, preferredTimescale: 600)
+                        let restored: Bool = await video.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        if !restored {
+                            let position = video.currentTime().seconds
+                            initial = position.isFinite ? min(item.duration, max(0, position)) : 0
+                        }
                     }
                     try Task.checkCancellation()
                     guard generation == session else { return }

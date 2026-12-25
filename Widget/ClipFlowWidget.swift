@@ -62,12 +62,12 @@ private struct Provider: TimelineProvider {
         Entry(kind: kind, date: Date())
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
+    func getSnapshot(in context: Context, completion: @escaping @Sendable (Entry) -> Void) {
         // The gallery must never show a private card, even during an unlocked preview.
         completion(context.isPreview ? placeholder(in: context) : load().0)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<Entry>) -> Void) {
         let (entry, next) = load()
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
@@ -141,22 +141,7 @@ private struct CollectionTile: View {
         case .frame:
             picture(card)
         case .footprint:
-            let total = entry.days.reduce(0, +)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(total) 条 · 近 28 天").font(.caption.bold()).lineLimit(1)
-                ForEach(0..<4, id: \.self) { row in
-                    HStack(spacing: 5) {
-                        ForEach(0..<7, id: \.self) { column in
-                            let value = entry.days[row * 7 + column]
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(value == 0 ? Color.secondary.opacity(0.1) :
-                                      accent.opacity(min(1.0, 0.2 + Double(value) * 0.25)))
-                        }
-                    }
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("组件内近 28 天共收藏 \(total) 条")
+            footprint
         case .covers:
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
@@ -185,6 +170,26 @@ private struct CollectionTile: View {
                 Text(card.first, style: .date).font(.caption2).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var footprint: some View {
+        let total = entry.days.reduce(0, +)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("\(total) 条 · 近 28 天").font(.caption.bold()).lineLimit(1)
+            ForEach(0..<4, id: \.self) { row in
+                HStack(spacing: 5) {
+                    ForEach(0..<7, id: \.self) { column in
+                        let index = row * 7 + column
+                        let value = entry.days.indices.contains(index) ? entry.days[index] : 0
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(value == 0 ? Color.secondary.opacity(0.1) :
+                                  accent.opacity(min(1.0, 0.2 + Double(value) * 0.25)))
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("组件内近 28 天共收藏 \(total) 条")
     }
 
     @ViewBuilder private func linked<C: View>(_ card: WidgetProjection.Card, @ViewBuilder body: () -> C) -> some View {

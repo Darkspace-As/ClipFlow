@@ -259,42 +259,54 @@ struct PlaybackCenter: View {
             }
             if playback.canPlay {
                 VStack(spacing: 8) {
-                    Slider(value: Binding(get: { proposed ?? playback.elapsed }, set: { proposed = $0 }),
-                           in: 0...max(1, playback.duration), onEditingChanged: { editing in
-                        if editing { playback.pause() }
-                        else if let value = proposed { playback.seek(value); proposed = nil }
-                    }).tint(accent).accessibilityLabel("播放进度")
-                        .accessibilityAdjustableAction { direction in
-                            let amount = playback.isVideo ? 10.0 : 60.0
-                            switch direction {
-                            case .increment: playback.seek(playback.elapsed + amount)
-                            case .decrement: playback.seek(playback.elapsed - amount)
-                            @unknown default: break
-                            }
-                        }
-                    HStack {
-                        if playback.isVideo {
-                            Text(clock(proposed ?? playback.elapsed) + " / " + clock(playback.duration))
-                        } else {
-                            Text(playback.progress.formatted(.percent.precision(.fractionLength(0))))
-                        }
-                        Spacer()
-                        Text(playback.phase == .finished ? "已播放完毕" : playback.playing ? "正在播放" : "等待播放")
-                    }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    HStack(spacing: 32) {
-                        Button("上一条", systemImage: "backward.end.fill") { playback.step(-1) }
-                            .disabled(playback.queue.neighbor(-1) == nil)
-                        Button(playback.playing ? "暂停" : playback.phase == .finished ? "重播" : "播放",
-                               systemImage: playback.playing ? "pause.circle.fill" : "play.circle.fill") {
-                            playback.toggle()
-                        }.font(.largeTitle)
-                        Button("下一条", systemImage: "forward.end.fill") { playback.step(1) }
-                            .disabled(playback.queue.neighbor(1) == nil)
-                    }
-                    .buttonStyle(.borderless).labelStyle(.iconOnly).tint(accent).frame(minHeight: 48)
+                    seekBar
+                    positionLabel
+                    transport
                 }
             }
         }
+    }
+
+    private var seekBar: some View {
+        Slider(value: Binding(get: { proposed ?? playback.elapsed }, set: { proposed = $0 }),
+               in: 0...max(1, playback.duration), onEditingChanged: { editing in
+            if editing { playback.pause() }
+            else if let value = proposed { playback.seek(value); proposed = nil }
+        }).tint(accent).accessibilityLabel("播放进度")
+            .accessibilityAdjustableAction { direction in
+                let amount = playback.isVideo ? 10.0 : 60.0
+                switch direction {
+                case .increment: playback.seek(playback.elapsed + amount)
+                case .decrement: playback.seek(playback.elapsed - amount)
+                @unknown default: break
+                }
+            }
+    }
+
+    private var positionLabel: some View {
+        HStack {
+            if playback.isVideo {
+                Text(clock(proposed ?? playback.elapsed) + " / " + clock(playback.duration))
+            } else {
+                Text(playback.progress.formatted(.percent.precision(.fractionLength(0))))
+            }
+            Spacer()
+            Text(playback.phase == .finished ? "已播放完毕" : playback.playing ? "正在播放" : "等待播放")
+        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 32) {
+            Button("上一条", systemImage: "backward.end.fill") { playback.step(-1) }
+                .disabled(playback.queue.neighbor(-1) == nil)
+            Button(playback.playing ? "暂停" : playback.phase == .finished ? "重播" : "播放",
+                   systemImage: playback.playing ? "pause.circle.fill" : "play.circle.fill") {
+                playback.toggle()
+            }.font(.largeTitle)
+            Button("下一条", systemImage: "forward.end.fill") { playback.step(1) }
+                .disabled(playback.queue.neighbor(1) == nil)
+        }
+        .buttonStyle(.borderless).labelStyle(.iconOnly).tint(accent).frame(minHeight: 48)
     }
 
     private func clock(_ seconds: Double) -> String {

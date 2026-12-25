@@ -202,93 +202,9 @@ private enum SyncPreference {
 
     var body: some View {
         List {
-            Section {
-                Toggle("iCloud 云盘同步", isOn: Binding(
-                    get: { !consent.isEmpty },
-                    set: { value in
-                        if value { confirming = true }
-                        else { consent = ""; definitionConsent = ""; session.stop() }
-                    }
-                )).disabled(checking || (consent.isEmpty && (!SyncPreference.configured || session.job != nil)))
-                Toggle("同步网页图片", isOn: $images)
-                    .disabled(consent.isEmpty || session.job != nil)
-                    .onChange(of: images) { _, value in
-                        session.run(store,consent:consent,images:value)
-                    }
-                Toggle("同步分类定义和智能筛选",isOn:Binding(
-                    get: { !consent.isEmpty && definitionConsent == consent },
-                    set: { enabled in
-                        if enabled { confirmDefinitions = true } else { definitionConsent = "" }
-                    }
-                ))
-                .disabled(consent.isEmpty || session.job != nil)
-                .confirmationDialog("同步分类定义到当前 iCloud 账号？",isPresented:$confirmDefinitions,titleVisibility:.visible) {
-                    Button("同意同步分类定义及其删除记录") { definitionConsent = consent }
-                    Button("取消",role:.cancel) {}
-                } message: {
-                    Text("会交换固定文件夹、标签组、智能筛选的名称、条件、关键词和隐藏状态。已同步定义的删除可在此恢复，不删除任何收藏。关闭后保留已上传的定义。")
-                }
-                if !SyncPreference.configured {
-                    Text("此构建尚未配置 iCloud Documents 容器。可在“文件连接”中手动另存副本。")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("当前 Apple 账号")
-            } footer: {
-                Text("启用后在进入前台及收藏、编辑后交换收藏版本及原评论、编辑、笔记、整理信息、识别文本、已导入的照片和文件。网页图片包括网络来源的封面、头像与评论图，默认关闭。仅双方都同步这些图片时才能接收完整版本。")
-            }
-
-            Section {
-                if checking || session.job != nil { ProgressView("处理中…") }
-                if !session.message.isEmpty { Text(session.message) }
-                if let result = session.report {
-                    LabeledContent("写入容器文件", value: "\(result.published)")
-                    LabeledContent("接收快照", value: "\(result.imported)")
-                    LabeledContent("更新个人资料", value: "\(result.edits)")
-                    if definitionConsent == consent && !consent.isEmpty {
-                        LabeledContent("更新本机分类定义",value:"\(result.definitionUpdates)")
-                    }
-                    LabeledContent("等待下载或关联版本", value: "\(result.pending)")
-                    LabeledContent("系统尚未确认上传", value: "\(result.unconfirmed)")
-                    if let issue = result.issues.first {
-                        Text("保留 \(result.issues.count) 个未处理问题。\(issue)").foregroundStyle(.secondary)
-                    }
-                }
-                if let job = session.job {
-                    Button("取消本次操作",role:.cancel) { session.cancel() }.disabled(job.isCancelled)
-                } else {
-                    Button("立即同步或重试") { session.run(store,consent:consent,images:images) }
-                        .disabled(consent.isEmpty)
-                }
-            } header: {
-                Text("检查结果")
-            } footer: {
-                Text("文件写入后由系统安排网络传输。关闭同步不会删除已有云端副本。收藏的回收站和删除操作、规则、搜索索引、备份及 115 队列不参与同步。")
-            }
-
-            if definitionConsent == consent && !consent.isEmpty,
-               let reviews = session.report?.definitions, !reviews.isEmpty {
-                Section("分类冲突与已删除定义") {
-                    ForEach(reviews) { review in
-                        DefinitionReviewRow(review:review) { choice in
-                            session.run(store,consent:consent,images:images,definitionChoice:choice)
-                        }
-                    }
-                }.disabled(session.job != nil)
-            }
-            if let conflicts = session.report?.conflicts, !conflicts.isEmpty {
-                Section("个人资料有不同版本") {
-                    ForEach(conflicts) { conflict in
-                        DisclosureGroup(conflict.title) {
-                            option("保留本机", value:conflict.local, choice:conflict.resolve())
-                            ForEach(conflict.alternatives) { version in
-                                option("采用版本 \(version.id.prefix(8))",value:version.value,
-                                       choice:conflict.resolve(using:version))
-                            }
-                        }
-                    }
-                }.disabled(session.job != nil || consent.isEmpty)
-            }
+            account
+            status
+            conflicts
             Section {
                 Button("释放本机网页图片同步缓存") {
                     session.run(store,consent:consent,images:images,evict:true)
@@ -309,6 +225,100 @@ private enum SyncPreference {
             Button("取消",role:.cancel) {}
         } message: { _ in
             Text("所选版本会更新笔记、编辑、标签和文件夹，并传给其他设备。冲突分支的历史仍保留。")
+        }
+    }
+
+    private var account: some View {
+        Section {
+            Toggle("iCloud 云盘同步", isOn: Binding(
+                get: { !consent.isEmpty },
+                set: { value in
+                    if value { confirming = true }
+                    else { consent = ""; definitionConsent = ""; session.stop() }
+                }
+            )).disabled(checking || (consent.isEmpty && (!SyncPreference.configured || session.job != nil)))
+            Toggle("同步网页图片", isOn: $images)
+                .disabled(consent.isEmpty || session.job != nil)
+                .onChange(of: images) { _, value in
+                    session.run(store,consent:consent,images:value)
+                }
+            Toggle("同步分类定义和智能筛选",isOn:Binding(
+                get: { !consent.isEmpty && definitionConsent == consent },
+                set: { enabled in
+                    if enabled { confirmDefinitions = true } else { definitionConsent = "" }
+                }
+            ))
+            .disabled(consent.isEmpty || session.job != nil)
+            .confirmationDialog("同步分类定义到当前 iCloud 账号？",isPresented:$confirmDefinitions,titleVisibility:.visible) {
+                Button("同意同步分类定义及其删除记录") { definitionConsent = consent }
+                Button("取消",role:.cancel) {}
+            } message: {
+                Text("会交换固定文件夹、标签组、智能筛选的名称、条件、关键词和隐藏状态。已同步定义的删除可在此恢复，不删除任何收藏。关闭后保留已上传的定义。")
+            }
+            if !SyncPreference.configured {
+                Text("此构建尚未配置 iCloud Documents 容器。可在“文件连接”中手动另存副本。")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("当前 Apple 账号")
+        } footer: {
+            Text("启用后在进入前台及收藏、编辑后交换收藏版本及原评论、编辑、笔记、整理信息、识别文本、已导入的照片和文件。网页图片包括网络来源的封面、头像与评论图，默认关闭。仅双方都同步这些图片时才能接收完整版本。")
+        }
+    }
+
+    private var status: some View {
+        Section {
+            if checking || session.job != nil { ProgressView("处理中…") }
+            if !session.message.isEmpty { Text(session.message) }
+            if let result = session.report {
+                LabeledContent("写入容器文件", value: "\(result.published)")
+                LabeledContent("接收快照", value: "\(result.imported)")
+                LabeledContent("更新个人资料", value: "\(result.edits)")
+                if definitionConsent == consent && !consent.isEmpty {
+                    LabeledContent("更新本机分类定义",value:"\(result.definitionUpdates)")
+                }
+                LabeledContent("等待下载或关联版本", value: "\(result.pending)")
+                LabeledContent("系统尚未确认上传", value: "\(result.unconfirmed)")
+                if let issue = result.issues.first {
+                    Text("保留 \(result.issues.count) 个未处理问题。\(issue)").foregroundStyle(.secondary)
+                }
+            }
+            if let job = session.job {
+                Button("取消本次操作",role:.cancel) { session.cancel() }.disabled(job.isCancelled)
+            } else {
+                Button("立即同步或重试") { session.run(store,consent:consent,images:images) }
+                    .disabled(consent.isEmpty)
+            }
+        } header: {
+            Text("检查结果")
+        } footer: {
+            Text("文件写入后由系统安排网络传输。关闭同步不会删除已有云端副本。收藏的回收站和删除操作、规则、搜索索引、备份及 115 队列不参与同步。")
+        }
+    }
+
+    @ViewBuilder private var conflicts: some View {
+        if definitionConsent == consent && !consent.isEmpty,
+           let reviews = session.report?.definitions, !reviews.isEmpty {
+            Section("分类冲突与已删除定义") {
+                ForEach(reviews) { review in
+                    DefinitionReviewRow(review:review) { choice in
+                        session.run(store,consent:consent,images:images,definitionChoice:choice)
+                    }
+                }
+            }.disabled(session.job != nil)
+        }
+        if let conflicts = session.report?.conflicts, !conflicts.isEmpty {
+            Section("个人资料有不同版本") {
+                ForEach(conflicts) { conflict in
+                    DisclosureGroup(conflict.title) {
+                        option("保留本机", value:conflict.local, choice:conflict.resolve())
+                        ForEach(conflict.alternatives) { version in
+                            option("采用版本 \(version.id.prefix(8))",value:version.value,
+                                   choice:conflict.resolve(using:version))
+                        }
+                    }
+                }
+            }.disabled(session.job != nil || consent.isEmpty)
         }
     }
 
@@ -362,23 +372,7 @@ private struct DefinitionReviewRow: View {
                 Text("已有其他同名定义。请为传入的定义取一个不同的名称。").font(.footnote)
             }
             ForEach(review.versions) { version in
-                VStack(alignment:.leading,spacing:6) {
-                    if let entry = version.entry {
-                        Text("\(entry.kind.rawValue) · \(entry.name)").font(.headline)
-                        if !entry.query.isEmpty { Text("关键词 · \(entry.query)") }
-                        Text(entry.conditions.map(\.title).sorted().joined(separator:"、"))
-                        Text("\(entry.order.rawValue) · \(entry.any ? "任一条件" : "全部条件") · \(entry.hidden ? "隐藏" : "显示") · \(entry.includeArchived ? "含归档" : "不含归档")")
-                            .font(.caption)
-                    } else {
-                        Text("删除这项分类定义").foregroundStyle(.red)
-                    }
-                    if version.entry == review.local { Text("本机版本").font(.caption) }
-                    Button(review.reason == .deleted ? "恢复定义" : "选用这个版本") {
-                        selected = version
-                        confirming = true
-                    }
-                    .disabled(review.reason == .nameInUse && rename.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }
+                versionRow(version)
             }
         }
         .confirmationDialog("同步所选分类定义？",isPresented:$confirming,titleVisibility:.visible,presenting:selected) { choice in
@@ -389,6 +383,26 @@ private struct DefinitionReviewRow: View {
             Button("取消",role:.cancel) {}
         } message: { _ in
             Text("操作会影响开启了分类同步的设备。收藏、标签和个人笔记保持原样。")
+        }
+    }
+
+    private func versionRow(_ version: ICloudDefinitionVersion) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            if let entry = version.entry {
+                Text("\(entry.kind.rawValue) · \(entry.name)").font(.headline)
+                if !entry.query.isEmpty { Text("关键词 · \(entry.query)") }
+                Text(entry.conditions.map(\.title).sorted().joined(separator:"、"))
+                Text("\(entry.order.rawValue) · \(entry.any ? "任一条件" : "全部条件") · \(entry.hidden ? "隐藏" : "显示") · \(entry.includeArchived ? "含归档" : "不含归档")")
+                    .font(.caption)
+            } else {
+                Text("删除这项分类定义").foregroundStyle(.red)
+            }
+            if version.entry == review.local { Text("本机版本").font(.caption) }
+            Button(review.reason == .deleted ? "恢复定义" : "选用这个版本") {
+                selected = version
+                confirming = true
+            }
+            .disabled(review.reason == .nameInUse && rename.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         }
     }
 }

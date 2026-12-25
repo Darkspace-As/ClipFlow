@@ -46,7 +46,7 @@ import ClipCore
         .onAppear { now = Date() }
         .onReceive(store.$clips.dropFirst()) { _ in now = Date() }
         .onChange(of: includeArchived) { _, _ in suggestion = nil }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in now = Date() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in now = Date() }
     }
 }
 
@@ -130,7 +130,7 @@ import ClipCore
         .onChange(of: fullYear) { _, _ in date = nil }
         .onChange(of: target) { _, _ in date = nil }
         .onAppear { now = Date() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in now = Date() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in now = Date() }
     }
 
     private func metric(_ label: String, _ count: Int) -> some View {

@@ -2,6 +2,7 @@ import SwiftUI
 import WidgetKit
 import UniformTypeIdentifiers
 import ImageIO
+import CoreFoundation
 import Combine
 import ClipCore
 import Intake
@@ -190,12 +191,15 @@ private final class WidgetPublishing: ObservableObject {
                                          kCGImageSourceCreateThumbnailWithTransform as String: true,
                                          kCGImageSourceThumbnailMaxPixelSize as String: 420]
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, params as CFDictionary) else { continue }
-            let data = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+            guard let data = CFDataCreateMutable(nil, 0),
+                  let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
             else { continue }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
-            if CGImageDestinationFinalize(destination), data.length <= WidgetProjection.imageLimit {
-                return data as Data
+            let properties = [kCGImageDestinationLossyCompressionQuality as String: 0.78]
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { continue }
+            let count = CFDataGetLength(data)
+            if count > 0, count <= WidgetProjection.imageLimit, let bytes = CFDataGetBytePtr(data) {
+                return Data(bytes: bytes, count: count)
             }
         }
         return nil

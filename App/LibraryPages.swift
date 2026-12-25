@@ -86,6 +86,10 @@ struct Shelf:View {
         if type.isAccessibilitySize { return .list }
         return group == .images ? .grid : layout.wrappedValue
     }
+    @MainActor private func refreshLibrary() async {
+        do { try await store.refresh() }
+        catch { if !Task.isCancelled { store.alert = error.localizedDescription } }
+    }
     private func matchingRows(_ query:String) -> [Clip] {
         if var view = definition {
             view.order = order.wrappedValue
@@ -105,7 +109,7 @@ struct Shelf:View {
             .onChange(of:store.selected) { _,key in
                 if let key { position = key.uuidString; scroll.scrollTo(key.uuidString) }
             }
-            .refreshable { do { try await store.refresh() } catch { store.alert = error.localizedDescription } }
+            .refreshable { await refreshLibrary() }
             .safeAreaInset(edge:.bottom) {
                 if store.selecting { actions(rows:rows,selected:selection).padding(10).flowGlass().padding(6) }
             }
