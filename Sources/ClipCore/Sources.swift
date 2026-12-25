@@ -36,7 +36,8 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "腾讯新闻", "观察者网": return "breadth/1.1"
+        case "网易新闻", "观察者网", "腾讯视频": return "breadth/1.1"
+        case "腾讯新闻": return "breadth/1.2"
         case "Chiphell", "雪球": return "breadth/1.3"
         case "快手", "AllTrails": return "breadth/1.5"
         case "米游社": return "breadth/1.3"
@@ -94,6 +95,19 @@ struct PageAdapter: SourceAdapter {
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "lofter" where host == "www.lofter.com" && url.path == "/selection":
             return digits("id").map { "selection/" + $0 }
+        case "tencent-news" where url.path.hasPrefix("/omn/"):
+            // The first component of a legacy /omn/YYYYMMDD/article.html
+            // permalink is shared by every article that day.
+            if let legacy = url.path.wholeMatch(of:#//omn/([0-9]{8})/([A-Za-z0-9]{9,40})\.html/#) {
+                guard legacy.2.hasPrefix(legacy.1) else { return nil }
+                return String(legacy.2)
+            }
+            return url.path.wholeMatch(of:#//omn/([A-Za-z0-9]{9,40})/?/#).map { String($0.1) }
+        case "tencent-video" where host == "m.v.qq.com" && url.path == "/x/m/play":
+            let videos = items.filter { $0.name == "vid" }
+            guard videos.count == 1, let vid = videos.first?.value,
+                  vid.wholeMatch(of:#/[a-zA-Z0-9]{11}/#) != nil else { return nil }
+            return vid
         case "guancha" where host == "user.guancha.cn" && url.path == "/main/content":
             return digits("id").map { "column/" + $0 }
         case "nga" where url.path == "/read.php": return digits("tid")
@@ -220,6 +234,25 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if definition?.id == "tencent-video", let url, url.host == "m.v.qq.com", url.path == "/x/m/play" {
+                guard !restricted, try mobileTencent(doc,url:url,clip:&c), let id = c.sourceID else {
+                    c.title = url.host ?? name
+                    c.bodyResult = .failed
+                    c.warnings = ["无法确认分享中的视频，请从已打开的作品页分享。"]
+                    return c
+                }
+                if let raw = get("head meta[itemprop=image]","content"), let resolved = md.resolve(raw),
+                   let cover = URL(string:resolved), cover.scheme == "https", cover.host == "puui.qpic.cn",
+                   cover.port == nil, cover.path.hasPrefix("/vpic_cover/" + id + "/") {
+                    _ = md.add(resolved,.cover,nil)
+                }
+                _ = md.add(c.canonical,.video,nil)
+                c.assets = md.assets
+                c.coverage.mode = mode
+                c.coverage.limit = limit
+                if mode != .none { c.coverage.stop = "分享页未提供评论" }
+                return c
             }
             if definition?.id == "alltrails", let url, url.path.contains("/widget/trail/") {
                 if !restricted, try PublicTrailWidget.apply(doc,to:&c,mode:mode,limit:limit) { return c }

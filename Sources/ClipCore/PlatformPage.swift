@@ -312,6 +312,7 @@ extension PageAdapter {
         let heading = title.lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
         let path = url?.path.lowercased() ?? ""
         switch definition?.id {
+        case "tencent-video" where heading == "页面错误": return true
         case "fandom" where try !doc.select("#noarticletext,.noarticletext,.mw-noarticletext").isEmpty(): return true
         case "etsy" where try !doc.select("[data-buy-box-listing-unavailable],.listing-page-unavailable").isEmpty(): return true
         case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
@@ -569,6 +570,39 @@ extension PageAdapter {
         clip.warnings.append("保存页面可见的地点资料，未采集商家列表和评价。")
     }
 
+    /// Mobile shares have no playlist. Bind the visible byline to both
+    /// the selected video and its declared title before trusting the card.
+    func mobileTencent(_ doc:Document, url:URL, clip:inout Clip) throws -> Bool {
+        let canonicals = try doc.select("head link[rel=canonical]")
+        guard let id = contentID(url), canonicals.size() == 1,
+              let raw = canonicals.first()?.field("href"), let canonical = URL(string:raw),
+              canonical.web, canonical.host == url.host, canonical.path == url.path,
+              contentID(canonical) == id else { return false }
+        try doc.select("script,style,template,[hidden],[aria-hidden=true],.recommendations").remove()
+        let panels = try doc.select("#universal_video_desc")
+        guard panels.size() == 1, let panel = panels.first() else { return false }
+        let titles = try panel.select(".video-desc-title")
+        guard titles.size() == 1, let title = try titles.first()?.text().blankNil,
+              [title,"【腾讯视频】 " + title].contains(clip.title), title.count <= 300 else { return false }
+        let fields = try panel.select(".sub-title .desc").array().map { try $0.text() }
+        guard fields.count == 2, let uploader = fields[0].blankNil, uploader.count <= 100,
+              uploader != "undefined", uploader != "Tencent VFE Team",
+              let day = fields[1].firstMatch(of:#/([0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日)上传$/#) else { return false }
+        clip.title = title
+        clip.author = uploader
+        clip.uploadedText = String(day.1)
+        let label = uploader.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"[",with:"&#91;")
+        var details = ["上传者 · " + label, "上传日期 · " + String(day.1)]
+        if let raw = try doc.select("head meta[property=og:description]").first()?.field("content"),
+           let intro = cleanSummary(raw,title:title).blankNil {
+            details.append(intro.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"[",with:"&#91;"))
+        }
+        clip.markdown = details.joined(separator:"\n\n")
+        clip.bodyResult = .partial
+        clip.warnings.append("已保存作品页资料和原链接，未下载视频。")
+        return true
+    }
+
     /// Bind the highlighted playlist row to the work heading. Player error
     /// messages and recommendations are not a description of the work.
     func tencentDetails(_ doc: Document, url: URL?, clip: inout Clip) throws {
@@ -644,6 +678,7 @@ extension PageAdapter {
     func cleanSummary(_ text:String?,title:String) -> String {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
         if definition?.id == "alltrails", summary.range(of:#"(?i)^search over [0-9,.]+ trails\b"#,options:.regularExpression) != nil { return "" }
+        if definition?.id == "tencent-video", ["undefined","null"].contains(summary.lowercased()) { return "" }
         if definition?.id == "qqmusic", summary.hasPrefix("QQ音乐是腾讯公司") { return "" }
         if definition?.id == "tripadvisor", summary.contains("See reviews, articles, and photos of") { return "" }
         if definition?.id == "codepen", ["...", "…", "Untitled"].contains(summary) { return "" }

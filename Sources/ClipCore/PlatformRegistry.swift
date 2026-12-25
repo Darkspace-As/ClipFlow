@@ -112,7 +112,7 @@ public enum PlatformRegistry {
         .init(43, "36kr", "36氪", "36kr.com", "", "新闻", "^/(?:zh/)?p/([0-9]+)(?=/|$)", ".articleDetailContent, .common-width, .article-content"),
         .init(44, "thepaper", "澎湃新闻", "thepaper.cn", "", "新闻", "^/newsDetail_forward_([0-9]+)(?=/|$)", ".news_txt, .newscontent, [class*=index_cententWrap]"),
         .init(45, "netease-news", "网易新闻", "www.163.com news.163.com m.163.com 3g.163.com sports.163.com money.163.com ent.163.com tech.163.com", "", "新闻", "/article/([A-Z0-9]+)\\.html(?=/|$)", ".post_body, #endText"),
-        .init(46, "tencent-news", "腾讯新闻", "news.qq.com new.qq.com view.inews.qq.com", "", "新闻", "/(?:rain/a|omn|a|k)/([A-Za-z0-9]+)(?=/|$)", ".rich_media_content, .content-article, .article-content"),
+        .init(46, "tencent-news", "腾讯新闻", "news.qq.com new.qq.com view.inews.qq.com", "", "新闻", "^/(?:rain/a|a|k)/([A-Za-z0-9]+)(?=/|$)", ".rich_media_content, .content-article, .article-content"),
         .init(47, "sohu-news", "搜狐新闻", "sohu.com", "", "新闻", "^/a/([0-9]+_[0-9]+)(?=/|$)", "#mp-editor, .article"),
         .init(48, "ifeng", "凤凰新闻", "ifeng.com", "", "新闻", "^/c/([A-Za-z0-9]+)(?=/|$)", ".main_content, #main_content, .article-content"),
         .init(49, "guancha", "观察者网", "guancha.cn", "", "新闻", "_([0-9]+)\\.shtml$", ".content.all-txt, .all-txt"),

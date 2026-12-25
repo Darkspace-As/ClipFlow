@@ -443,7 +443,35 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(itinerary.markdown,"路线地点 · The Gorge")
     }
 
+    func testMobileVideoRequiresMatchingVisibleTitleAndVID() async throws {
+        let url = "m.v.qq.com/x/m/play?vid=p3353dbvy6v"
+        let sample = """
+        <link rel=canonical href="https://m.v.qq.com/x/m/play?cid=&amp;vid=p3353dbvy6v">
+        <meta property="og:title" content="【腾讯视频】 测试影片">
+        <meta property="og:description" content="undefined">
+        <meta itemprop="image" content="//puui.qpic.cn/vpic_cover/different/other.jpg">
+        <div id="universal_video_desc"><div class=video-desc-title>测试影片</div>
+        <div class=sub-title><div class=desc>测试账号</div><div class=desc>· 2024年5月1日上传</div></div></div>
+        """
+        let card = try await parse(url,sample)
+        XCTAssertEqual(card.author,"测试账号")
+        XCTAssertNil(card.published)
+        XCTAssertEqual(card.uploadedText,"2024年5月1日")
+        XCTAssertFalse(card.markdown.contains("undefined"))
+        XCTAssertEqual(card.assets.map(\.role),[.video])
+        for different in [sample.replacingOccurrences(of:"p3353dbvy6v",with:"p0026od7h45"),
+                          sample.replacingOccurrences(of:"】 测试影片",with:"】 其他影片"),
+                          sample.replacingOccurrences(of:"class=sub-title",with:"class=sub-title hidden")] {
+            let invalid = try await parse(url,different)
+            XCTAssertEqual(invalid.bodyResult,.failed)
+            XCTAssertTrue(invalid.assets.isEmpty)
+        }
+    }
+
     func testNewsPermalinksRespectArticleIdentityAcrossHosts() async throws {
+        let error = try await parse("m.v.qq.com/x/cover/x/j5ma1rs6x24v1ua/p0026od7h45.html","<title>页面错误</title><meta property='og:description' content='Promotion'>")
+        XCTAssertEqual(error.bodyResult,.failed)
+        XCTAssertTrue(error.markdown.isEmpty && error.assets.isEmpty)
         let story = "news.qq.com/rain/a/20261225A068WK00"
         let meta = "<meta property='og:url' content='https://view.inews.qq.com/k/20261225A068WK00'>"
         let body = "<article>A single news story</article>"

@@ -159,6 +159,13 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if c.platformID == "tencent-video", c.sourceID == "p3353dbvy6v", env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            try require(checked.title == "一分钟了解企业微信" && checked.author == "企业微信")
+            try require(checked.published == nil && checked.uploadedText == "2022年8月23日")
+            try require(checked.markdown.contains("2022年8月23日") && !checked.markdown.contains("undefined"))
+            try require(checked.assets.filter { $0.role == .cover }.count == 1)
+            try require(checked.assets.contains { $0.role == .video && $0.path == nil && $0.source == args[2] })
+        }
         if c.platformID == "alltrails", args[2].contains("/widget/trail/"), env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             let dunn = checked.sourceID == "canada/british-columbia/dunn-peak"
             if dunn || checked.sourceID == "canada/alberta/skyline-trail-jasper" {
