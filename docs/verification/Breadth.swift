@@ -161,9 +161,16 @@ private final class Probe: WebClient {
         }
         if ["rss","atom","offline-feed"].contains(probe.transport) {
             try require(checked.provenance == c.provenance && c.bodyResult == .partial)
-            try require(checked.author != nil && checked.published != nil && checked.sourceID != nil)
-            if probe.transport != "offline-feed" {
-                try require(checked.provenance.contains(number == 77 ? "RSS" : "Atom"))
+            try require(checked.author != nil && checked.sourceID != nil)
+            if number == 57 {
+                try require(checked.published == nil && checked.publishedText == nil && checked.sourceID?.hasPrefix("album/") == true)
+                try require(checked.assets.allSatisfy { $0.role == .cover })
+                if probe.transport == "rss" { try require(checked.provenance == "喜马拉雅公开 RSS 专辑简介") }
+            } else {
+                try require(checked.published != nil)
+                if probe.transport != "offline-feed" {
+                    try require(checked.provenance.contains(number == 77 ? "RSS" : "Atom"))
+                }
             }
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {

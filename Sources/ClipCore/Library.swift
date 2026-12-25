@@ -406,8 +406,9 @@ public actor Library {
                 }
                 if fetch.type == "application/json" {
                     origin = site.definition?.id == "stackoverflow" ? "Stack Exchange API 公开问题" : "官方 oEmbed 公开资料"
-                } else if fetch.type == "application/rss+xml" { origin = "Medium 公开 RSS 文章" }
-                else if fetch.type == "application/atom+xml" { origin = "Product Hunt 公开 Atom 发布说明" }
+                } else if fetch.type == "application/rss+xml" {
+                    origin = site.definition?.id == "ximalaya" ? "喜马拉雅公开 RSS 专辑简介" : "Medium 公开 RSS 文章"
+                } else if fetch.type == "application/atom+xml" { origin = "Product Hunt 公开 Atom 发布说明" }
                 else { origin = "公开链接" }
             }
             if let document, let link {

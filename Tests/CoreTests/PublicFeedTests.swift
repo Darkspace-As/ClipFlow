@@ -3,6 +3,38 @@ import XCTest
 @testable import ClipCore
 
 final class PublicFeedTests: XCTestCase {
+    func testPodcastChannelRequiresSelfLinkAndNeverUsesEpisodesOrOwnerEmail() async throws {
+        let url = try XCTUnwrap(URL(string:"https://www.ximalaya.com/album/33"))
+        XCTAssertEqual(PublicFeed.request(for:url)?.absoluteString,url.absoluteString+".xml")
+        for tail in ["album/33?token=abc","album/33#part","sound/33","album/33/44"] {
+            XCTAssertNil(PublicFeed.request(for:try XCTUnwrap(URL(string:"https://www.ximalaya.com/"+tail))))
+        }
+        let page = """
+        <rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+        <atom:link href="https://www.ximalaya.com/album/33.xml" type="application/rss+xml" rel="self"/>
+        <link>https://www.ximalaya.com/album/33</link><title>Nature talks</title>
+        <itunes:author>Ali</itunes:author><itunes:image href="https://fdfs.xmcdn.com/art.jpg"/>
+        <description><![CDATA[<p>A series on birds.</p><script>bad()</script>]]></description>
+        <itunes:owner><itunes:email>private@example.org</itunes:email></itunes:owner>
+        <item><title>Latest episode</title><pubDate>Tue, 17 Mar 2015 16:27:40 GMT</pubDate>
+        <enclosure url="https://example.org/test.mp3"/></item></channel></rss>
+        """
+        let result = try XCTUnwrap(PublicFeed.decode(Data(page.utf8),source:url))
+        let html = String(decoding:result.data,as:UTF8.self)
+        for unwanted in ["Latest episode","private@","mp3","bad()"] { XCTAssertFalse(html.contains(unwanted)) }
+        let clip = try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
+        XCTAssertEqual(clip.markdown,"A series on birds.")
+        XCTAssertEqual(clip.title,"Nature talks")
+        XCTAssertEqual(clip.author,"Ali")
+        XCTAssertEqual(clip.assets.map(\.role),[.cover])
+        XCTAssertNil(clip.publishedText)
+        for bad in [page.replacingOccurrences(of:"33.xml",with:"34.xml"),
+                    page.replacingOccurrences(of:"33</link>",with:"44</link>"),
+                    page.replacingOccurrences(of:"<title>Nature",with:"<title>Other</title><title>Nature")] {
+            XCTAssertNil(PublicFeed.decode(Data(bad.utf8),source:url))
+        }
+    }
+
     func testOnlySelectedMediumArticleAndNoPrivateKeys() async throws {
         let url = try XCTUnwrap(URL(string:"https://medium.com/@writer/public-story-123456abcdef"))
         XCTAssertEqual(PublicFeed.request(for:url)?.absoluteString,"https://medium.com/feed/@writer")

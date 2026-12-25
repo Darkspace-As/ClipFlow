@@ -35,6 +35,7 @@ struct PageAdapter: SourceAdapter {
     var version: String {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
+        case "喜马拉雅": return "rss/1"
         case "快手", "Chiphell", "雪球", "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
