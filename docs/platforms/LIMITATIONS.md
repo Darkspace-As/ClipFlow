@@ -1,6 +1,20 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **114/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 85 个，含 80 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、18 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **115/120** 个基础闭环，含 51 个简介、摘要或资料卡等部分结果。Swift 直连 87 个，含 82 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、18 份历史原站 HTML、3 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 bb6cbda 接续的 6 个缺口与 29 个回放来源
+
+[35 项记录](EMBED_CHECKS.jsonl)中 8 个平台进入 Swift 联网探针。下面的结果按实测输入限定。没有新增历史 HTML、DOM、网页文本回放或本人输入成功样本。
+
+|来源|结果与限制|
+|---|---|
+|AllTrails|根据[官方分享说明](https://support.alltrails.com/hc/en-gb/articles/360019246111-How-to-share-a-trail)和[公开行程中的嵌入链接](https://github.com/drewbranson/drewbranson.github.io/blob/852e561ad34ecee9025532c168d2747aa3678872/Adventures/index.html)，实测 [Dunn Peak](https://www.alltrails.com/widget/trail/canada/british-columbia/dunn-peak) 和 [Skyline Trail](https://www.alltrails.com/widget/trail/canada/alberta/skyline-trail-jasper)。两条路线分别保存 500、439 字符。核对公开可见性、地图对应的路线编号、路径、标题、概览、区域、路线类型与修改时间。未提取轨迹、照片或评论。未用创建时间推算发布时间。随后复测被公共地址检查中止。未把受限详情页转换成其他地址重试。|
+|腾讯视频|[公开移动链接示例](https://github.com/lz233/TarnhelmDocument/blob/cdf1fee3e6d47db4c8ec0aa64726ef51b8247422/docs/rules.md)中的[企业微信作品](https://m.v.qq.com/x/m/play?vid=p3353dbvy6v)实测标题、上传者、上传日期、封面和原链接。资料卡 29 字符，封面 1/1，未下载音视频。简介字段为 undefined，已拒收。桌面纪录片页仅加载外壳，另一移动链接的“页面错误”不得生成视频附件。上一份讲座 DOM 与其上传时间、时长继续独立保存。|
+|快手|[短链一](https://v.kuaishou.com/KyxWr5WH)和[短链二](https://v.kuaishou.com/JuuRuozy)均取得稳定作品编号。第二条只为实测主机新增 /fw/photo 路径，不接受任意同后缀站点。两页均明确提示作品未找到，未采集说明或视频。|
+|腾讯新闻、观察者网|[旧体育报道](https://new.qq.com/omn/20210625/20210625A02WJ800.html)按完整稿件编号通过跳转检查，随后服务错误。观察者网旧版移动报道亦遇服务错误。保留原页回放。|
+|微信公众号、百度知道、QQ 音乐|微信文章返回验证或不可用页，问答未核实跳转，专辑分享页仅返回 8 字节。两个专辑移动地址的 ID 规则可离线验证，未取歌词和音频。|
+
+首轮地址检查中止 8 个平台，另 15 个平台沿用此前限制或缺少可核实新样本，详情见矩阵末列。视频号、朋友圈、QQ 空间和 Discord 仍无本人授权输入。临时网页、重定向参数及用户数据均未提交。
 
 ## 从 7ce5d76 接续的 6 个缺口与 30 个回放来源
 

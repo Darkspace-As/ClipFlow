@@ -167,7 +167,7 @@ python3 Scripts/platforms.py --check-works "$dir"
 
 ## 移动页、分享附文和路线文件
 
-[本轮记录](MOBILE_CHECKS.jsonl)从 `7ce5d76` 接续。30 个回放来源中网易新闻换为移动页直连，保留 previous 和同次 HTML 摘要校验。其余 29 项延续已有证据。6 个缺口未因新附文或 KML 而升级。文件来源见[限制与降级](LIMITATIONS.md)。
+[移动页记录](MOBILE_CHECKS.jsonl)从 `7ce5d76` 接续。30 个回放来源中网易新闻换为移动页直连，保留 previous 和同次 HTML 摘要校验。其余 29 项延续已有证据。6 个缺口未因新附文或 KML 而升级。文件来源见[限制与降级](LIMITATIONS.md)。
 
 ```sh
 # 只请求这一篇公开文章并验证正文、作者与图片路径
@@ -179,4 +179,19 @@ python3 Scripts/platforms.py --check-mobile "$dir"
 
 - `--mobile` 在隔离网络中按 SHA256 复核四份输入。分别为同次移动页 `45.html`、分享附文 `3-share.txt`、文件 `120.kml` 和用作错页对照的 `120-negative.html`。分享附文取来源 Markdown 中含 eGfVhy 的可见原行，将链接还原为显示文字，UTF-8 保存，不加换行。KML 测试中的站点首页参数仅用于选择探针，未写为原址。
 - `--check-mobile` 还需要对应的 `45-pic.json`、`45-raw.json`、`3-share.json`、`120-kml.json`、`120-negative.json` 和 11 份按 probes 中的 key 加 `-live.json` 保存的报告。不同日期重抓的 HTML 可能不同，不可代替原始字节。没有私有输入目录时用 `python3 Scripts/platforms.py --check` 做登记与证据一致性检查。
-- 下轮先看条件有变化的公开短视频与路线，轮换 29 个回放来源。仅有跳转、分享者文字、首页、接口错误、引用或文件时，保留对应分类，不补写作品内容。
+
+## 公开路线嵌入页和视频资料卡
+
+[本轮记录](EMBED_CHECKS.jsonl)从 `bb6cbda` 接续。腾讯视频由 DOM 回放转为新移动分享页直连，AllTrails 首次验证两条公开嵌入路线。原样本保存在 previous，原讲座仍由 ROUND_CHECKS.jsonl 独立复核。详情见[输入与限制](LIMITATIONS.md)。
+
+```sh
+# 每个报告指定一个尚不存在的文件。网络条件和目标内容都可能变化。
+dir=$(mktemp -d)
+CLIPFLOW_REPORT_FILE="$dir/17-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 17
+CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 120
+```
+
+- `CLIPFLOW_REPORT_FILE` 只保存探针输出的 JSON。已有文件会返回 9，不用 shell 重定向覆盖先前记录。直连样本无法访问时记录阻塞，保留先前证据。原始响应应留在仓库外，嵌入页可能含站点配置和位置。
+- 具有同次输入时运行 `python3 docs/verification/direct.py "$archive" "$probe" --embed`。隔离网络复核 `17.html`、`17-negative.html`、`120.html` 和 `120x.html`。第二条路线仅作交叉核对。路线关键词匹配概览，另在探针中逐字比较标题。腾讯视频的关键词包括标题与上传日，上传日不填入发布时间。
+- `python3 Scripts/platforms.py --check-embed "$archive"` 另比对 17、120、120x 各自的 -pic.json 和 -raw.json、17-negative.json、17b-live.json 以及 probes 中 8 份报告。仅有仓库时运行 `python3 Scripts/platforms.py --check`，只验证证据内部一致性。
+- 下轮从快手、4 个待本人提供的来源和 28 个回放来源继续。不重复请求已知限制页。

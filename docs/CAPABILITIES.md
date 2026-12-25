@@ -1,6 +1,8 @@
 # 采集能力与样本
 
-当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。[本轮移动页与输入](platforms/MOBILE_CHECKS.jsonl)新增网易新闻移动文章直连，正文图片实存与 ZIP 恢复 3/3。腾讯新闻和观察者网补充作品身份校验，三站为 breadth/1.1。快手分享附文和 AllTrails 首页拒收为 breadth/1.4，路线文件为 kml/1。累计 114 项核心闭环，85 项 Swift 直连，29 项仅回放。
+当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。[嵌入页与作品分享](platforms/EMBED_CHECKS.jsonl)新增 AllTrails 公开路线简介与腾讯视频移动作品资料直连，累计 115 项核心闭环，87 项 Swift 直连，28 项仅回放。快手与 AllTrails 为 breadth/1.5，腾讯新闻为 breadth/1.2，腾讯视频与 QQ 音乐为 breadth/1.1。两条快手短链仅得到作品 ID，QQ 音乐仅补充分享链接识别。
+
+[移动页与输入](platforms/MOBILE_CHECKS.jsonl)新增网易新闻移动文章直连，正文图片实存与 ZIP 恢复 3/3。腾讯新闻和观察者网补充作品身份校验，三站为 breadth/1.1。快手分享附文和 AllTrails 首页拒收为 breadth/1.4，路线文件为 kml/1。当时累计 114 项核心闭环，85 项 Swift 直连，29 项仅回放。
 
 [上轮 36 项复核](platforms/WORK_CHECKS.jsonl)新增 Chiphell 首楼和雪球单帖历史 HTML 恢复，快手新增两个分享路径，AllTrails 和米游社补充路线及移动端作品 ID。当时快手、Chiphell、雪球、米游社与 AllTrails 网页为 breadth/1.3。
 

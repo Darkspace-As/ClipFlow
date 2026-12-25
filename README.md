@@ -6,7 +6,9 @@
 
 ## 120 个目标来源
 
-粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。114 项通过样本解析与核心库归档。其中 85 项由 Swift 直连取得，另有 6 项原页 HTML、18 项历史 HTML、4 项浏览器 DOM 和 1 项官方 JSON 回放。50 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。剩余快手短视频和 AllTrails 路线部分可用，微信视频号、朋友圈、QQ 空间和 Discord 仅接收本人提供的内容。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。115 项通过样本解析与核心库归档。其中 87 项由 Swift 直连取得，另有 6 项原页 HTML、18 项历史 HTML、3 项浏览器 DOM 和 1 项官方 JSON 回放。51 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。快手短视频部分可用，微信视频号、朋友圈、QQ 空间和 Discord 仅接收本人提供的内容。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+
+可以粘贴 [AllTrails 公开嵌入链接](https://www.alltrails.com/widget/trail/canada/british-columbia/dunn-peak)或含该地址的分享代码，保存可核实的路线简介、区域与类型。普通路线详情页仍受限，嵌入页也可能因地址检查失败而暂不可用。路线轨迹需另行导入。[腾讯视频移动分享页](https://m.v.qq.com/x/m/play?vid=p3353dbvy6v)可保存标题、上传者、上传日期、封面与作品链接。样本没有可用的作品简介，未下载视频。
 
 如果已有合法保存的原站 HTML，可直接导入文件。应用会识别文件声明的来源，保留原件，无法判断时可从已有条目的来源页补充 HTML。仅需离线导入时关闭图片下载。公开订阅支持按作品匹配 Product Hunt 发布说明与 Medium 作者文章。喜马拉雅可粘贴公开播客的专辑地址，例如[毛朋友电台](https://www.ximalaya.com/album/53996048)，自动核对 RSS 频道后保存专辑简介、作者和可用封面，不下载音频。单集链接仍按具体页面处理。LOFTER 可从公开专题提取导语、分节和作品链接，个人帖可能需要登录。微博公开头条文章和网易号移动文章已验证正文与多图直连。TikTok 样本可直接收录作品说明、作者、时间、原链接和封面，没有下载音视频。快手短链实测可跳转并取得作品 ID。样本提示作品未找到时，单链接的有效分享附文可保留为预览标题，正文状态单独标明。Chiphell 和雪球新增历史首楼及单帖 HTML 导入验证。仅当来源提供真实图片文件后才能离线看图。Behance 项目、贴吧、QQ 音乐专辑、CodePen 作品说明与 TripAdvisor 景点地址已验证对应历史 HTML 文件导入，网页直连仍未通过。
 
