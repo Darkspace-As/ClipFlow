@@ -88,6 +88,8 @@ struct Preview:View {
                 Text([clip.platform,clip.author,clip.publishedText].compactMap { $0 }.joined(separator:" · "))
                     .foregroundStyle(.secondary)
                 if let edited = clip.modifiedText { Text(edited).foregroundStyle(.secondary) }
+                Label(clip.localContentLabel,systemImage:"internaldrive")
+                if let method = clip.contentSourceLabel { LabeledContent("内容来源",value:method) }
                 Text(clip.summary)
                 Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
                 if !cloud.configured { Text("115 待配置，可直接保存到本机。").font(.caption) }
@@ -597,6 +599,8 @@ private struct ReadingPage: View {
                 if let date = clip.personal.editedAt { LabeledContent("个人修改", value: date.formatted()) }
                 LabeledContent("采集", value: clip.captured.formatted())
                 if let date = clip.parsedAt { LabeledContent("解析", value: date.formatted()) }
+                LabeledContent("本机内容", value: clip.localContentLabel)
+                if let method = clip.contentSourceLabel { LabeledContent("内容来源",value:method) }
                 LabeledContent("正文", value: clip.bodyResult.rawValue)
                 Text(clip.summary)
                 Text(clip.provenance + " · " + clip.adapter).font(.caption).foregroundStyle(.secondary)

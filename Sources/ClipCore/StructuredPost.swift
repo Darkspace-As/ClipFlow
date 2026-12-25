@@ -6,6 +6,7 @@ import Intake
 struct StructuredPost {
     var data:JSON = [:]
     private var hasWorkAddress = false
+    private(set) var boundPostRule:String?
     init(_ document:Document, source:URL? = nil) throws {
         let types = Set(["Article","NewsArticle","BlogPosting","SocialMediaPosting","DiscussionForumPosting","VideoObject","TechArticle",
                          "ReportageNewsArticle","Question","Answer","Review","Book","Movie","TVSeries","TVEpisode","TVSeason",
@@ -76,6 +77,21 @@ struct StructuredPost {
                                 return
                             }
                             hasWorkAddress = !declared.isEmpty && expected != nil
+                        }
+                        if let source, let site = PlatformRegistry.match(source),
+                           ["taptap","bluesky","linkedin"].contains(site.id),
+                           ["DiscussionForumPosting","SocialMediaPosting"].contains(type) {
+                            let raw = post.str("url").blankNil ?? post.str("@id").blankNil
+                            if let raw {
+                                guard let page = URL(string:raw,relativeTo:source)?.absoluteURL,
+                                      PlatformRegistry.match(page)?.id == site.id,
+                                      page.host == source.host, page.path == source.path else { continue }
+                                if site.id == "bluesky" {
+                                    let uri = post.str("identifier")
+                                    guard uri.hasPrefix("at://did:"), uri.hasSuffix("/app.bsky.feed.post/" + source.lastPathComponent) else { continue }
+                                }
+                                boundPostRule = "work:" + site.id
+                            }
                         }
                         data = post
                         return

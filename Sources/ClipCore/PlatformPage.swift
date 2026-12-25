@@ -193,7 +193,7 @@ extension PageAdapter {
 
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.
-    func platformRoot(_ doc:Document, url:URL?) throws -> Element? {
+    func platformRoot(_ doc:Document, url:URL?, matched:inout String?) throws -> Element? {
         try doc.select(".related-posts,.recommended-posts,.recommend-list,.recommendations,.recommend-container,.post-recommend,.related-articles,.advertisement,.ad-container,.sidebar,.comment-list,.comments,#comments,[role=banner],[role=navigation],ins.adsbygoogle").remove()
         if definition?.id == "zhidao", let link = url, let id = contentID(link)?.components(separatedBy:"/answer/").last,
            id.wholeMatch(of:#/[0-9]+/#) != nil {
@@ -217,6 +217,16 @@ extension PageAdapter {
                 if body.size() == 1 { return body.first() }
             }
             return nil
+        }
+        if definition?.id == "zhihu", let url, let id = contentID(url), id.contains("answer/") {
+            // An English answer permalink exposes one visible rich text block.
+            // Do not promote suggested answers or parse the page's account state.
+            let answers = try doc.select(".RichText.ztext")
+            if url.path.hasPrefix("/en/answer/"), answers.size() == 1, let answer = answers.first(),
+               try !answer.select("p[data-pid]").isEmpty() {
+                matched = "site:.RichText.ztext"
+                return answer
+            }
         }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
@@ -320,6 +330,21 @@ extension PageAdapter {
         if definition?.id == "dribbble" {
             try doc.select(".more-by-shot-thumbnail,.shot-actions,.user-details-section").remove()
         }
+        if definition?.id == "xiachufang" {
+            let steps = try doc.select(".recipe-show .steps")
+            guard steps.size() == 1, let directions = steps.first() else { return nil }
+            let ingredients = try doc.select(".recipe-show .ings")
+            guard ingredients.size() == 1, let list = ingredients.first() else { return nil }
+            let recipe = try SwiftSoup.parseBodyFragment(try list.outerHtml() + directions.outerHtml())
+            matched = "site:.recipe-show .ings + .steps"
+            return recipe.body()
+        }
+        if definition?.id == "bandcamp" {
+            try doc.select(".lyricsText, .tralbum-lyrics, .inline_player").remove()
+        }
+        if ["gamersky","ali213"].contains(definition?.id ?? "") {
+            try doc.select(".gs_bot_author, .gs_bot_recommend, .newstag_r, .related, .game_list").remove()
+        }
         var selectors = body.components(separatedBy:", ")
         selectors.append("[itemprop=articleBody]")
         if definition?.id != "linkedin", ["文章","新闻","图文","百科","问答","帖子","讨论","代码"].contains(definition?.category(url)) {
@@ -329,7 +354,10 @@ extension PageAdapter {
             let candidates = try doc.select(selector)
             guard let first = candidates.first() else { continue }
             if candidates.size() > 1 && !firstPost { continue }
-            if try first.hasText() || !first.select("img").isEmpty() { return first }
+            if try first.hasText() || !first.select("img").isEmpty() {
+                matched = ["article","main","[itemprop=articleBody]"].contains(selector) ? "article" : "site:" + selector
+                return first
+            }
         }
         return nil
     }
@@ -637,6 +665,10 @@ extension PageAdapter {
             selector = ".mhy-user-card__link .mhy-account-title__name"
         case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
+        case "caixin": selector = "#author_baidu"
+        case "ithome": selector = "#author_baidu strong, #author_baidu"
+        case "xiachufang": selector = ".recipe-show .author .name"
+        case "bandcamp": selector = "#name-section [itemprop=byArtist] a"
         case "nga": selector = "#postauthor0"
         case "lofter": selector = ".post-ctc .post-author, .post-header .author"
         case "qqmusic": selector = ".data__singer a, a.data__singer"

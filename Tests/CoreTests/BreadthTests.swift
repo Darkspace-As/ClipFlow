@@ -8,13 +8,13 @@ final class BreadthTests:XCTestCase {
 
     func testRoutesAndPublicSampleInventory() throws {
         let all = PlatformRegistry.all
-        XCTAssertEqual(all.map(\.number), Array(1...120))
+        XCTAssertEqual(all.map(\.number), Array(1...129))
         XCTAssertEqual(Set(all.map(\.id)).count, all.count)
         XCTAssertEqual(Set(all.map(\.name)).count, all.count)
         let base = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("docs/platforms/samples")
         var checked = Set<Int>()
-        for file in ["01-40","41-80","81-120"] {
+        for file in ["01-40","41-80","81-120","../PRODUCT_INPUTS"] {
             let input = try String(contentsOf:base.appendingPathComponent(file+".tsv"),encoding:.utf8)
             for row in input.split(whereSeparator:\.isNewline) {
                 let fields = row.split(separator:"\t").map(String.init)

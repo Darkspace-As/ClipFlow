@@ -145,7 +145,7 @@ private final class Probe: WebClient {
         options.pictures = env["CLIPFLOW_IMAGES"] == "1"
         options.mode = .first
         options.commentPageBudget = 1
-        let c = try await lib.prepare(incoming,options:options)
+        let c = try await lib.processReceipt(incoming,options:options)
         if loaded != nil {
             try require(incoming.forceVersion == true && incoming.renderedURL == args[2])
             try require(c.provenance == "用户确认的已加载网页" && c.sourceID == incoming.resolvedPostID)
@@ -509,6 +509,8 @@ private final class Probe: WebClient {
             report["attachments"] = checked.assets.count
             report["localBytes"] = checked.assets.reduce(0) { $0 + ($1.size ?? 0) }
         }
+        try require(checked.contentRule == c.contentRule)
+        if env["CLIPFLOW_TRACE_RULE"] == "1" { report["rule"] = checked.contentRule ?? "unrecorded" }
         var encoded = try JSONSerialization.data(withJSONObject:report,options:.sortedKeys)
         encoded.append(0x0a)
         if let reportURL {

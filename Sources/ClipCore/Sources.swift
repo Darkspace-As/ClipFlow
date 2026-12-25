@@ -196,7 +196,7 @@ struct PageAdapter: SourceAdapter {
         let id = String(url.path[range])
         guard id.utf8.count <= 512, !id.isEmpty else { return nil }
         // Paths repeat across independently hosted communities and language editions.
-        if ["mastodon","wordpress","blogger","substack","itch","wikipedia","fandom","douban","amazon","smzdm","lofter"].contains(definition.id) {
+        if ["bandcamp","mastodon","wordpress","blogger","substack","itch","wikipedia","fandom","douban","amazon","smzdm","lofter"].contains(definition.id) {
             return host + "/" + id
         }
         return id
@@ -309,7 +309,7 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt"].contains(site),
+            if let site = definition?.id, (definition?.number ?? 0) > 120 || ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -631,6 +631,9 @@ struct PageAdapter: SourceAdapter {
         c.handle = c.handle ?? get("[data-author-id]","data-author-id") ?? schema.author.str("identifier").blankNil
         c.profile = c.profile ?? md.resolve(get("a[rel=author], .author a","href"))
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
+        if ["ithome","caixin"].contains(definition?.id ?? "") {
+            c.publishedText = c.publishedText ?? get("#pubtime_baidu")
+        }
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
         let vimeoCard = definition?.id == "vimeo" && c.sourceID != nil && meta("clipflow:vimeo") == c.sourceID
         if vimeoCard {
@@ -860,6 +863,7 @@ struct PageAdapter: SourceAdapter {
             }
         }
         if let details = try publicDetails(doc,clip:&c) {
+            c.contentRule = "work:" + name
             artwork = details.cover
             c.markdown = details.text.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = details.result
@@ -1005,6 +1009,7 @@ struct PageAdapter: SourceAdapter {
         let candidates = try doc.select(body)
         let articles = try doc.select("article")
         var root = candidates.first()
+        var matched:String?
         if domestic {
             if name == "小黑盒" {
                 try scope.select(".related-post, .recommended-posts, .post__recommend, .article-expand-button[aria-expanded=true]").remove()
@@ -1013,7 +1018,7 @@ struct PageAdapter: SourceAdapter {
         } else if name == "网页" {
             root = articles.first() ?? root ?? doc.body()
         } else if broad {
-            root = try fragment ?? platformRoot(doc,url:url)
+            root = try fragment ?? platformRoot(doc,url:url,matched:&matched)
         } else if candidates.size() > 1 {
             root = nil
             if name == "X", let id = c.sourceID {
@@ -1113,7 +1118,18 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = .saved
         } else if let root, c.markdown.isEmpty {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
-            if !c.markdown.isEmpty { c.bodyResult = .saved }
+            if !c.markdown.isEmpty {
+                c.bodyResult = .saved
+                c.contentRule = matched ?? (definition == nil ? "article" : nil)
+                if definition?.id == "caixin" {
+                    c.bodyResult = .partial
+                    c.warnings.append("仅保存财新公开可见段落，全文可能需要订阅。")
+                } else if ["gamersky","ali213"].contains(definition?.id ?? ""),
+                          try !doc.select(".page_css, .page_fenye, .page_f, .page_nav").isEmpty() {
+                    c.bodyResult = .partial
+                    c.warnings.append("仅保存当前分页，可从原文继续阅读。")
+                }
+            }
         }
         if c.markdown.isEmpty, definition?.id == "zhidao", let url,
            let answer = schema.acceptedAnswer(for:url) {
@@ -1122,6 +1138,11 @@ struct PageAdapter: SourceAdapter {
             c.warnings.append("仅取得问题页公开标注的采纳回答，未采集其他回答。")
         }
         if c.markdown.isEmpty, let body = schema.text {
+            c.contentRule = schema.boundPostRule ?? "schema"
+            if c.contentRule == "work:bluesky",
+               let handle = schema.author.str("alternateName").blankNil, handle.hasPrefix("@"), handle.count <= 255 {
+                c.handle = handle
+            }
             c.markdown = body.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
         }
@@ -1130,6 +1151,17 @@ struct PageAdapter: SourceAdapter {
         }
         if broad, root == nil, c.markdown.isEmpty {
             try visibleSection(doc,url:url,clip:&c)
+        }
+        if c.markdown.isEmpty, let url, let id = c.sourceID,
+           ["dailymotion","niconico"].contains(definition?.id ?? ""),
+           schema.data.str("@type") == "VideoObject",
+           let page = URL(string:schema.data.str("url")), contentID(page) == id,
+           let description = schema.data.str("description").blankNil, description.count <= 20_000,
+           description != c.title, !description.contains("<") {
+            c.contentRule = "work:VideoObject"
+            c.markdown = Clip.sharedLiteral(description)
+            c.bodyResult = .partial
+            c.warnings.append("已收录视频说明，未下载音视频。")
         }
         if c.markdown.isEmpty {
             let card = meta("og:description") ?? meta("twitter:description") ?? schema.data.str("description").blankNil
@@ -1152,6 +1184,7 @@ struct PageAdapter: SourceAdapter {
                     .replacingOccurrences(of:"<",with:"&lt;")
             } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
+            if !c.markdown.isEmpty { c.contentRule = "summary" }
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
         if definition?.id == "trakt", url?.host == "app.trakt.tv",

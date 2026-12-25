@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux SwiftPM. One explicitly selected public sample at a time. Never echo HTML or response URLs.
 set -euo pipefail
-[[ $# == 1 && $1 =~ ^[1-9][0-9]{0,2}$ && $1 -le 120 ]] || { echo 'usage: bash docs/verification/breadth.sh 1..120' >&2; exit 2; }
+[[ $# == 1 && $1 =~ ^[1-9][0-9]{0,2}$ && $1 -le 129 ]] || { echo 'usage: bash docs/verification/breadth.sh 1..129' >&2; exit 2; }
 if [[ ${CLIPFLOW_FORMAT:-0} == 1 ]]; then
     [[ -z ${CLIPFLOW_EXCERPT_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} && -z ${CLIPFLOW_SHARE_FILE:-} &&
        ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 && ${CLIPFLOW_FILING:-} != 1 ]] || exit 2
@@ -40,7 +40,7 @@ elif [[ -n ${CLIPFLOW_EXCERPT_FILE:-} || ${CLIPFLOW_LOCAL_LINK:-} == 1 ]]; then
         [[ -n ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 ]] || exit 2
     fi
 else
-    IFS=$'\t' read -r number address expected < <(cat docs/platforms/samples/*.tsv | tr -d '\r' | grep -E "^0?$1[[:space:]]")
+    IFS=$'\t' read -r number address expected < <(cat docs/platforms/samples/*.tsv docs/platforms/PRODUCT_INPUTS.tsv | tr -d '\r' | grep -E "^0?$1[[:space:]]")
 fi
 [[ $address == https://* || ( $address == http://* && ( -n ${CLIPFLOW_DOCUMENT_FILE:-} || -n ${CLIPFLOW_EXCERPT_FILE:-} || ( ${CLIPFLOW_HTML_FILE:-} == *.html && ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 ) ) ) ]] || { echo '此项仅测试主动提供的内容，无公开链接。' >&2; exit 2; }
 if [[ -z ${CLIPFLOW_DOCUMENT_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} && -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_LIVE:-} != 1 ]]; then
