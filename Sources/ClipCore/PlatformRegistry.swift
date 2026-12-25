@@ -44,6 +44,7 @@ public struct PlatformDefinition {
              "gcores" where path.hasPrefix("/radios/"): return "播客"
         case "douban" where path.contains("/review/"), "smzdm" where url?.host == "post.smzdm.com",
              "zhihu" where url?.host == "zhuanlan.zhihu.com": return "文章"
+        case "toutiao" where url?.host == "baike.toutiao.com" && path.hasPrefix("/detail/"): return "文章"
         case "douban" where path.contains("/group/"): return "讨论"
         case "douban" where url?.host == "book.douban.com": return "图书"
         default: return kind
@@ -56,7 +57,7 @@ public enum PlatformRegistry {
     public static let all: [PlatformDefinition] = [
         .init(1, "rednote", "小红书", "xiaohongshu.com", "xhslink.com", "图文", "/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)", "#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content"),
         .init(2, "douyin", "抖音", "douyin.com iesdouyin.com", "v.douyin.com", "视频", "^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)", "[data-e2e=video-desc], .message-con__content, .video-info .desc"),
-        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption"),
+        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption, .video-detail .video-desc"),
         .init(4, "bilibili", "哔哩哔哩", "bilibili.com", "b23.tv bili2233.cn", "视频", "^/((?:video/(?:BV[A-Za-z0-9]+|av[0-9]+)|read/cv[0-9]+|bangumi/play/ep[0-9]+))(?=/|$)", "#v_desc .desc-info-text, #v_desc, .article-holder, .opus-module-content"),
         .init(5, "weibo", "微博", "weibo.com weibo.cn", "", "帖子", "^/(?:detail|status|[0-9]+)/([a-zA-Z0-9]+)(?=/|$)", ".weibo-text, .WB_text, .detail_wbtext"),
         .init(6, "zhihu", "知乎", "zhihu.com", "", "问答", "^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?|p/[0-9]+|answer/[0-9]+)(?=/|$)", ".Post-RichText, .AnswerItem .RichText, .QuestionRichText"),
@@ -68,7 +69,7 @@ public enum PlatformRegistry {
         .init(12, "channels", "微信视频号", "channels.weixin.qq.com finder.video.qq.com", "", "视频", "", ".finder-desc"),
         .init(13, "moments", "微信朋友圈", "", "", "帖子", "", ""),
         .init(14, "qzone", "QQ空间", "qzone.qq.com", "", "帖子", "^/([0-9]+/(?:mood|blog)/[A-Za-z0-9_-]+)(?=/|$)", ".f-info, .blog-content"),
-        .init(15, "toutiao", "今日头条", "toutiao.com toutiao.cn", "", "新闻", "^/(?:article|i|group)/?([0-9]+)(?=/|$)", ".article-content, .tt-article-content"),
+        .init(15, "toutiao", "今日头条", "toutiao.com toutiao.cn", "", "新闻", "^/(?:article|i|group)/?([0-9]+)(?=/|$)", ".article-content, .tt-article-content, .xgbk-markdown-body"),
         .init(16, "ixigua", "西瓜视频", "ixigua.com", "v.ixigua.com", "视频", "^/(?:video/)?([0-9]+)(?=/|$)", ".videoDesc, .video-info-desc"),
         .init(17, "tencent-video", "腾讯视频", "v.qq.com film.qq.com", "", "视频", "/([A-Za-z0-9]+)\\.html$", ".video_desc, .video_summary"),
         .init(18, "iqiyi", "爱奇艺", "iqiyi.com", "iqiyi.cn", "视频", "^/([va]_[a-zA-Z0-9]+)\\.html$", ".album-intro, .video-desc"),
@@ -89,7 +90,7 @@ public enum PlatformRegistry {
         .init(33, "v2ex", "V2EX", "v2ex.com", "", "讨论", "^/t/([0-9]+)(?=/|$)", ".topic_content"),
         .init(34, "csdn", "CSDN", "csdn.net", "", "文章", "/article/details/([0-9]+)(?=/|$)", "#content_views, #article_content"),
         .init(35, "juejin", "掘金", "juejin.cn juejin.im", "", "文章", "^/post/([a-zA-Z0-9]+)(?=/|$)", "#article-root, .article-content"),
-        .init(36, "oschina", "开源中国", "oschina.net", "osc.cn", "文章", "/(blog/[0-9]+|news/[0-9]+)(?=/|$)", ".article-detail, #articleContent, .blog-content"),
+        .init(36, "oschina", "开源中国", "oschina.net", "osc.cn", "文章", "/(blog/[0-9]+|news/[0-9]+)(?=/|$)", ".article-detail, #articleContent, .blog-content, .plan-text"),
         .init(37, "cnblogs", "博客园", "cnblogs.com", "", "文章", "^/([^/]+/p/[^/]+)\\.html$", "#cnblogs_post_body"),
         .init(38, "52pojie", "吾爱破解", "52pojie.cn", "", "讨论", "^/thread-([0-9]+)-1-1\\.html$", ".t_f"),
         .init(39, "chiphell", "Chiphell", "chiphell.com", "", "讨论", "^/thread-([0-9]+)-1-1\\.html$", ".t_f"),

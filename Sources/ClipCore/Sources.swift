@@ -57,6 +57,8 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "toutiao" where host == "baike.toutiao.com":
+            return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "twitch" where host == "clips.twitch.tv" && url.pathComponents.count == 2 && url.path != "/embed":
             return "clip/" + url.lastPathComponent
@@ -178,6 +180,12 @@ struct PageAdapter: SourceAdapter {
             case "amazon":
                 c.title = get("#productTitle") ?? heading ?? c.title
                 artwork = get("#landingImage, #imgBlkFront","src")
+            case "toutiao" where url?.host == "baike.toutiao.com":
+                c.title = get(".xgbk-markdown-container-title") ?? c.title
+                if let stamp = get(".xgbk-markdown-container-time"), stamp.hasSuffix("更新") {
+                    c.modifiedText = stamp
+                    c.modified = Self.localTime(String(stamp.dropLast(2)))
+                }
             case "meituan": c.title = get(".shop-name") ?? c.title
             case "dianping": c.title = get(".shop-info .shop-name") ?? c.title
             default: break
@@ -224,7 +232,7 @@ struct PageAdapter: SourceAdapter {
         }
         var caption: String?
         var displayedCount:Int?
-        c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil)
+        c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil) ?? c.modified
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var lockedThread = name == "小黑盒" && doc.body()?.field("data-clipflow-restricted") == "comments"
         if name == "小黑盒" {
@@ -245,6 +253,8 @@ struct PageAdapter: SourceAdapter {
         func unavailable() -> Clip {
             var failure = Clip()
             failure.platform = name
+            failure.platformID = c.platformID
+            failure.sourceKind = c.sourceKind
             failure.adapter = c.adapter
             failure.sourceID = c.sourceID
             failure.original = original
@@ -431,7 +441,7 @@ struct PageAdapter: SourceAdapter {
                 var preferred = summary
                 switch definition?.id {
                 case "pixiv": preferred = meta("twitter:description") ?? summary
-                case "iqiyi","soundcloud": preferred = meta("description") ?? summary
+                case "iqiyi","soundcloud","mgtv": preferred = meta("description") ?? summary
                 case "xiaoyuzhou","dailymotion": preferred = schema.data.str("description").blankNil ?? summary
                 default: break
                 }
@@ -483,7 +493,9 @@ struct PageAdapter: SourceAdapter {
         if name == "即刻" {
             for image in try doc.select(".image-item .image-wrap img") { _ = md.add(image.pictureSource,.image,nil) }
         }
-        let poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
+        var poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
+        if definition?.id == "mgtv", poster?.hasPrefix("https://static.hitv.com/pc/icons/") == true { poster = nil }
+        if definition?.id == "imgur", fragment != nil { poster = nil }
         if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }
         if broad, c.sourceKind == "视频", !c.markdown.isEmpty || poster != nil || (c.sourceID != nil && c.title != url?.host && c.title != name) {
             _ = md.add(c.canonical,.video,nil)

@@ -2,18 +2,18 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 81 项，其中 Swift 直接联网 64 项，真实输入回放 17 项。部分可用 2 项，受限阻塞 33 项。实存正文图、封面或缩略图的来源 25 项，共 69 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 86 项，其中 Swift 直接联网 69 项，真实输入回放 17 项。部分可用 0 项，受限阻塞 30 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 ## 批次
 
 |批次|平台|通过数|
 |---|---|---|
-|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|6/12|
+|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|7/12|
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|8/12|
-|03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|8/12|
+|03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|10/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|9/12|
 |05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|9/12|
-|06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|9/12|
+|06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|11/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|8/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|10/12|
 |09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|9/12|
@@ -28,7 +28,7 @@
 |01|小红书 |rednote|xiaohongshu.com|xhslink.com|图文|基础适配已验证|`/(?:explore\|discovery/item)/([a-zA-Z0-9]+)(?:/\|$)`|
 |02|抖音 |douyin|douyin.com iesdouyin.com|v.douyin.com|视频|基础适配已验证|`^/(?:share/)?(?:video\|note)/([0-9]+)(?:/\|$)`|
 |03|快手 |kuaishou|kuaishou.com gifshow.com|v.kuaishou.com|视频|受限阻塞|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
-|04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|受限阻塞|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
+|04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
 |05|微博 |weibo|weibo.com weibo.cn|—|帖子|受限阻塞|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
 |07|百度贴吧 |tieba|tieba.baidu.com tieba.com|—|讨论|受限阻塞|`^/p/([0-9]+)(?=/\|$)`|
@@ -39,12 +39,12 @@
 |12|微信视频号 |channels|channels.weixin.qq.com finder.video.qq.com|—|视频|需授权|`查询参数或保留网址`|
 |13|微信朋友圈 |moments|手动指定|—|帖子|需授权|`查询参数或保留网址`|
 |14|QQ空间 |qzone|qzone.qq.com|—|帖子|需授权|`^/([0-9]+/(?:mood\|blog)/[A-Za-z0-9_-]+)(?=/\|$)`|
-|15|今日头条 |toutiao|toutiao.com toutiao.cn|—|新闻|受限阻塞|`^/(?:article\|i\|group)/?([0-9]+)(?=/\|$)`|
+|15|今日头条 |toutiao|toutiao.com toutiao.cn|—|新闻|基础适配已验证|`^/(?:article\|i\|group)/?([0-9]+)(?=/\|$)`|
 |16|西瓜视频 |ixigua|ixigua.com|v.ixigua.com|视频|基础适配已验证|`^/(?:video/)?([0-9]+)(?=/\|$)`|
 |17|腾讯视频 |tencent-video|v.qq.com film.qq.com|—|视频|受限阻塞|`/([A-Za-z0-9]+)\.html$`|
 |18|爱奇艺 |iqiyi|iqiyi.com|iqiyi.cn|视频|基础适配已验证|`^/([va]_[a-zA-Z0-9]+)\.html$`|
 |19|优酷 |youku|youku.com|—|视频|基础适配已验证|`/id_([A-Za-z0-9=]+)\.html$`|
-|20|芒果TV |mgtv|mgtv.com hunantv.com|—|视频|部分可用|`^/b/([0-9]+/[0-9]+)\.html$`|
+|20|芒果TV |mgtv|mgtv.com hunantv.com|—|视频|基础适配已验证|`^/b/([0-9]+/[0-9]+)\.html$`|
 |21|搜狐视频 |sohu-video|tv.sohu.com my.tv.sohu.com|—|视频|基础适配已验证|`^/v/([A-Za-z0-9=_-]+)\.html$`|
 |22|AcFun |acfun|acfun.cn|—|视频|基础适配已验证|`^/v/(ac[0-9]+)(?=/\|$)`|
 |23|虎扑 |hupu|hupu.com|—|讨论|基础适配已验证|`^/([0-9]+)\.html$`|
@@ -60,7 +60,7 @@
 |33|V2EX |v2ex|v2ex.com|—|讨论|基础适配已验证|`^/t/([0-9]+)(?=/\|$)`|
 |34|CSDN |csdn|csdn.net|—|文章|基础适配已验证|`/article/details/([0-9]+)(?=/\|$)`|
 |35|掘金 |juejin|juejin.cn juejin.im|—|文章|基础适配已验证|`^/post/([a-zA-Z0-9]+)(?=/\|$)`|
-|36|开源中国 |oschina|oschina.net|osc.cn|文章|受限阻塞|`/(blog/[0-9]+\|news/[0-9]+)(?=/\|$)`|
+|36|开源中国 |oschina|oschina.net|osc.cn|文章|基础适配已验证|`/(blog/[0-9]+\|news/[0-9]+)(?=/\|$)`|
 |37|博客园 |cnblogs|cnblogs.com|—|文章|基础适配已验证|`^/([^/]+/p/[^/]+)\.html$`|
 |38|吾爱破解 |52pojie|52pojie.cn|—|讨论|基础适配已验证|`^/thread-([0-9]+)-1-1\.html$`|
 |39|Chiphell |chiphell|chiphell.com|—|讨论|受限阻塞|`^/thread-([0-9]+)-1-1\.html$`|
@@ -115,7 +115,7 @@
 |88|Behance |behance|behance.net|be.net|图片|受限阻塞|`^/gallery/([0-9]+)(?=/\|$)`|
 |89|Dribbble |dribbble|dribbble.com|drbl.in|图片|受限阻塞|`^/shots/([0-9]+)(?:-\|$)`|
 |90|Flickr |flickr|flickr.com|flic.kr|图片|基础适配已验证|`^/photos/[^/]+/([0-9]+)(?=/\|$)`|
-|91|Imgur |imgur|imgur.com|—|图片|部分可用|`^/((?:a/\|gallery/)?[A-Za-z0-9_-]+)(?=/\|$)`|
+|91|Imgur |imgur|imgur.com|—|图片|基础适配已验证|`^/((?:a/\|gallery/)?[A-Za-z0-9_-]+)(?=/\|$)`|
 |92|Spotify |spotify|open.spotify.com|spotify.link spoti.fi|音乐|基础适配已验证|`^/(?:intl-[a-z-]+/)?((?:episode\|show\|track\|album\|playlist)/[A-Za-z0-9]+)(?=/\|$)`|
 |93|SoundCloud |soundcloud|soundcloud.com|on.soundcloud.com snd.sc|音乐|基础适配已验证|`查询参数或保留网址`|
 |94|Apple Podcasts |apple-podcasts|podcasts.apple.com|—|播客|基础适配已验证|`/id([0-9]+)(?=/\|$)`|

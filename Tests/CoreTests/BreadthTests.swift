@@ -129,6 +129,56 @@ final class BreadthTests:XCTestCase {
         XCTAssertEqual(WebAccess.decode(raw),"<meta charset=gbk>中文")
     }
 
+    func testBoundVideoDataAndEmptyShell() async throws {
+        let state = """
+        <script>window.__INITIAL_STATE__={"videoData":{"bvid":"BV123","state":0,"title":"轨道",
+        "desc":"科学短片","owner":{"mid":99,"name":"发布者"},"pubdate":1700000000}};(function(){})()</script>
+        """
+        func read(_ path:String, _ html:String) async throws -> Clip {
+            let url = URL(string:"https://" + path)!
+            return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
+        }
+        let post = try await read("www.bilibili.com/video/BV123/",state)
+        XCTAssertEqual(post.markdown,"科学短片")
+        XCTAssertEqual(post.profile,"https://space.bilibili.com/99")
+        XCTAssertEqual(post.published?.timeIntervalSince1970,1700000000)
+        for link in ["BV124","BV123?p=2"] {
+            let other = try await read("www.bilibili.com/video/" + link,state)
+            XCTAssertTrue(other.markdown.isEmpty)
+            XCTAssertNil(other.author)
+        }
+        let shell = try await read("www.kuaishou.com/short-video/abc",
+            "<title>短视频-快手</title><meta name=description content=快手是一款国民级短视频App><main>热门推荐</main>")
+        XCTAssertEqual(shell.bodyResult,.failed)
+        XCTAssertTrue(shell.markdown.isEmpty && shell.assets.isEmpty)
+        let guide = try await read("baike.toutiao.com/detail/1/2/3",
+            "<div class=xgbk-markdown-container-time>2025-02-19 17:14:35更新</div><div class=xgbk-markdown-body>指南</div>")
+        XCTAssertNotNil(guide.modified)
+        XCTAssertNil(guide.publishedText)
+        XCTAssertEqual(guide.sourceKind,"文章")
+    }
+
+    func testOnlyPublicAlbumStaticImagesInOrder() async throws {
+        let page = URL(string:"https://imgur.com/gallery/sample-a1")!
+        let media = ["X","Y","Z"].map { key in
+            ["id":key,"type":"image","mime_type":"image/jpeg","url":"https://i.imgur.com/\(key).jpg",
+             "metadata":["description":"<img src='bad'> \(key)","is_animated":key == "Y","has_sound":false]] as JSON
+        }
+        func read(_ id:String,_ shared:Bool) async throws -> Clip {
+            let data = try JSONSerialization.data(withJSONObject:["media":media,"id":id,"privacy":"public",
+                "shared_with_community":shared,"is_mature":false,"is_ad":false,"title":"图集"] as JSON)
+            let encoded = try JSONEncoder().encode(String(decoding:data,as:UTF8.self))
+            let html = "<script>window.postDataJSON=" + String(decoding:encoded,as:UTF8.self) + "</script>"
+            return try await PageAdapter.forURL(page).parse(html:html,url:page,original:page.absoluteString,mode:.none,limit:0)
+        }
+        let album = try await read("a1",true)
+        XCTAssertEqual(album.assets.compactMap(\.source),["https://i.imgur.com/X.jpg","https://i.imgur.com/Z.jpg"])
+        XCTAssertTrue(album.markdown.contains("&lt;img"))
+        let unshared = try await read("a1",false)
+        let other = try await read("a2",true)
+        XCTAssertTrue(unshared.assets.isEmpty && other.assets.isEmpty)
+    }
+
     func testEmbedAndJSONBoundaries() async throws {
         let source = URL(string:"https://vimeo.com/12345")!
         let data = Data(#"{"provider_name":"Vimeo","video_id":12345,"type":"video","title":"A & B","description":"Real summary","html":"<script>bad</script>","thumbnail_url":"https://cdn.example.org/a.jpg"}"#.utf8)

@@ -38,6 +38,7 @@ extension PageAdapter {
     func byline(_ doc:Document) throws -> String? {
         let selector:String
         switch definition?.id {
+        case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
         case "3839": selector = ".artInfo .sp3"
         case "bilibili": selector = ".up-name, .username"
@@ -63,15 +64,19 @@ extension PageAdapter {
 extension PageAdapter {
     func looksLikeHome(_ title:String) -> Bool {
         let value = title.lowercased()
+        if definition?.id == "kuaishou", ["短视频-快手","快手短视频"].contains(value) { return true }
         return value == name.lowercased() || ["google maps","喜马拉雅-国内专业","oschina - 开源","lofter（乐乎）","tiktok - make your day","腾讯视频 - 首页"].contains(where:value.hasPrefix)
     }
 
     func cleanSummary(_ text:String?,title:String) -> String {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
-        let boilerplate = ["AcFun是国内首家","芒果TV-大家都在看","即刻App，享受探索","米游社是米哈游",
+        let boilerplate = ["快手是一款国民级短视频","AcFun是国内首家","芒果TV-大家都在看","即刻App，享受探索","米游社是米哈游",
                            "国内专业音频分享平台","Discover the magic of the internet at Imgur",
                            "Find local businesses, view maps","View Ride segment | Strava","Insights from Googlers into"]
         if boilerplate.contains(where:summary.hasPrefix) || summary.lowercased() == name.lowercased() { return "" }
+        if definition?.id == "bilibili", let stats = summary.range(of:", 视频播放量") {
+            return String(summary[..<stats.lowerBound]).blankNil ?? ""
+        }
         return summary
     }
 
@@ -80,6 +85,8 @@ extension PageAdapter {
         guard broad else { return nil }
         var raw:String?, cover:String?
         switch definition?.id {
+        case "imgur":
+            if let album = try publicAlbum(doc,clip:&clip) { return (album,nil) }
         case "blogger":
             let nodes = try doc.select(".post-body [itemprop=articleBody] script[type='text/template']")
             if nodes.size() == 1 { raw = try nodes.first()?.html() }
@@ -124,6 +131,26 @@ extension PageAdapter {
             return try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? JSON
         }
         switch definition?.id {
+        case "bilibili":
+            guard id.hasPrefix("video/"), !id.contains("?"),
+                  let data = try assignment(doc,prefix:"window.__INITIAL_STATE__="),
+                  let item = data["videoData"] as? JSON, item.int("state") == 0,
+                  ["video/" + item.str("bvid"),"video/av" + item.str("aid")].contains(id),
+                  let title = item.str("title").blankNil else { return nil }
+            clip.title = title
+            if let user = item["owner"] as? JSON {
+                clip.author = user.str("name").blankNil ?? clip.author
+                if let mid = user.int("mid"), mid > 0 {
+                    clip.handle = String(mid)
+                    clip.profile = "https://space.bilibili.com/\(mid)"
+                }
+            }
+            if let seconds = item.int("pubdate"), seconds > 0 {
+                clip.publishedText = ISO8601DateFormatter().string(from:Date(timeIntervalSince1970:Double(seconds)))
+            }
+            guard let text = item.str("desc").blankNil else { return nil }
+            let image = item.str("pic")
+            return (text,image.hasPrefix("https://") ? image : nil,.saved)
         case "tiktok":
             guard let json = try state("__UNIVERSAL_DATA_FOR_REHYDRATION__"),
                   let scope = json["__DEFAULT_SCOPE__"] as? JSON,
@@ -151,5 +178,55 @@ extension PageAdapter {
             return ("路段类型 · " + activity + "\n\n起点 · " + place,nil,.partial)
         default: return nil
         }
+    }
+}
+
+private extension PageAdapter {
+    // Parse only the data literal of a known assignment. Do not evaluate the script.
+    func assignment(_ doc:Document,prefix:String) throws -> JSON? {
+        for node in try doc.select("script:not([src])") {
+            let script = try node.html().trimmingCharacters(in:.whitespacesAndNewlines)
+            guard script.hasPrefix(prefix), script.utf8.count <= 2 << 20 else { continue }
+            var payload = script.dropFirst(prefix.count)
+            if payload.first == "\"" {
+                if payload.last == ";" { payload = payload.dropLast() }
+                guard let text = try? JSONDecoder().decode(String.self,from:Data(payload.utf8)) else { continue }
+                payload = text[...]
+            } else if let end = payload.range(of:"};") {
+                payload = payload[..<end.upperBound].dropLast()
+            }
+            if let row = try? JSONSerialization.jsonObject(with:Data(payload.utf8)) as? JSON { return row }
+        }
+        return nil
+    }
+
+    func publicAlbum(_ doc:Document,clip:inout Clip) throws -> Element? {
+        guard let id = clip.sourceID, id.hasPrefix("gallery/"),
+              let row = try assignment(doc,prefix:"window.postDataJSON="),
+              let key = row.str("id").blankNil, id == "gallery/" + key || id.hasSuffix("-" + key),
+              row.str("privacy") == "public", row["shared_with_community"] as? Bool == true,
+              row["is_ad"] as? Bool == false, row["is_mature"] as? Bool == false,
+              let media = row["media"] as? [JSON], media.count <= 100,
+              let body = try SwiftSoup.parseBodyFragment("").body() else { return nil }
+        var kept = 0
+        for item in media {
+            guard item.str("type") == "image", ["image/jpeg","image/png","image/webp"].contains(item.str("mime_type")),
+                  let meta = item["metadata"] as? JSON, meta["is_animated"] as? Bool == false,
+                  meta["has_sound"] as? Bool == false,
+                  let match = item.str("url").wholeMatch(of:#/https://i\.imgur\.com/([a-zA-Z0-9]+)\.(?:jpe?g|png|webp)/#),
+                  String(match.1) == item.str("id") else { continue }
+            let figure = try body.appendElement("figure")
+            try figure.appendElement("img").attr("src",item.str("url"))
+            for field in ["title","description"] {
+                if let caption = meta.str(field).blankNil { try figure.appendElement("figcaption").text(caption) }
+            }
+            kept += 1
+        }
+        guard kept > 0 else { return nil }
+        clip.title = row.str("title").blankNil ?? clip.title
+        clip.author = (row["account"] as? JSON)?.str("username").blankNil ?? clip.author
+        clip.publishedText = row.str("created_at").blankNil ?? clip.publishedText
+        if kept < media.count { clip.warnings.append("图集仅提取可识别的静态图片与图注。") }
+        return body
     }
 }
