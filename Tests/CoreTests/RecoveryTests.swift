@@ -64,6 +64,69 @@ final class RecoveryTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
     }
 
+    func testUnavailablePicturesExportAsLinksWithoutChangingSourceMarkdown() throws {
+        var clip = Clip()
+        let url = "https://example.org/img(2).png"
+        let inline = "![第二张](\(url))"
+        clip.assets = [Asset(role:.image,order:0,source:url,result:.skipped)]
+        clip.markdown = inline + "\n\n[原图](\(url))\n\n``\(inline)``"
+        let exported = try BundleIO.article(clip)
+        XCTAssertTrue(exported.contains("[远程图片 · 第二张](\(url))"))
+        XCTAssertTrue(exported.contains("[原图](\(url))"))
+        XCTAssertTrue(exported.contains("``\(inline)``"))
+        XCTAssertEqual(exported.components(separatedBy:inline).count,2)
+        XCTAssertTrue(clip.markdown.hasPrefix(inline))
+    }
+
+    func testRepairRequiresExactBytesAndNeverOverwritesExistingFiles() async throws {
+        let store = Library(inbox:inbox,web:RecoveryWeb())
+        let receipt = try inbox.start()
+        receipt.input.link = "https://example.org/gallery"
+        receipt.input.html = "<article><p>两张图片</p><img src='/a.png'><img src='/b.png'></article>"
+        try receipt.commit()
+        let preview = try await store.processReceipt(receipt.input,options:Options())
+        let clip = try await store.save(preview)
+        let zip = try await store.export(clip,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let folder = store.saved(clip.id)
+        let first = folder.at(try XCTUnwrap(clip.assets.first?.path))
+        let last = folder.at(try XCTUnwrap(clip.assets.last?.path))
+        XCTAssertNotEqual(first,last)
+        let bytes = try Data(contentsOf:first)
+        let article = try Data(contentsOf:folder.at("article.md"))
+        let bad = root.at("wrong.zip")
+        var wrong = clip
+        wrong.assets[0].size = bytes.count + 1
+        let clone = root.at("clone")
+        try fm.copyItem(at:folder,to:clone)
+        try (bytes + Data([0])).write(to:clone.at("assets").at(first.lastPathComponent))
+        try BundleIO.write(wrong,files:clone,to:root.at("other"))
+        try BundleIO.zip(root.at("other"),to:bad)
+
+        try await store.updatePersonal(clip.item) { $0.notes = "保留新的笔记"; $0.starred = true }
+        try fm.removeItem(at:first)
+        do { _ = try await store.restoreMissingAssets(clip.id,from:bad); XCTFail("mismatched bytes") } catch {}
+        XCTAssertFalse(fm.fileExists(atPath:first.path))
+        let intact = try Data(contentsOf:last)
+        let damaged = Data(repeating:1,count:intact.count)
+        try damaged.write(to:last)
+        do { _ = try await store.restoreMissingAssets(clip.id,from:zip); XCTFail("overwrote damage") } catch {}
+        XCTAssertEqual(try Data(contentsOf:last),damaged)
+        XCTAssertFalse(fm.fileExists(atPath:first.path))
+        try intact.write(to:last)
+        let count = try await store.restoreMissingAssets(clip.id,from:zip)
+        let again = try await store.restoreMissingAssets(clip.id,from:zip)
+        XCTAssertEqual(count,1)
+        XCTAssertEqual(again,0)
+        let report = try await store.verifyOffline(clip.id)
+        XCTAssertEqual(report.files,2)
+        XCTAssertEqual(try Data(contentsOf:first),bytes)
+        XCTAssertEqual(try Data(contentsOf:folder.at("article.md")),article)
+        let row = try await store.entries().first
+        XCTAssertEqual(row?.personal.notes,"保留新的笔记")
+        XCTAssertTrue(row?.isStarred == true)
+    }
+
     func testDirectImageUsesResponseTypeAndRespectsDownloadChoice() async throws {
         let web = RecoveryWeb()
         let store = Library(inbox:inbox,web:web)

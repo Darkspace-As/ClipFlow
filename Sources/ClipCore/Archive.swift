@@ -149,8 +149,21 @@ public enum BundleIO {
                 lines.append("摘录出处 · <\(address.absoluteString)>")
             }
         }
-        lines.append(c.displayBody)
-        if c.displayBody != c.markdown { lines.append((c.excerptOnly == true ? "## 来源选文\n\n" : "## 来源原文\n\n") + c.markdown) }
+        // An external Markdown viewer must not silently contact a site for
+        // pictures that were skipped or unavailable. Keep their links usable
+        // and keep the original, retryable syntax in metadata.json.
+        var paths = [String:String](), remote = Set<String>()
+        for picture in c.pictures where picture.role != .comment {
+            guard let source = picture.source else { continue }
+            if let path = picture.path {
+                if paths[source] == nil || picture.role == .image { paths[source] = path }
+            } else { remote.insert(source) }
+        }
+        let body = ReadingDocument.localizeImages(c.displayBody,paths:paths,linkOnly:remote)
+        let original = c.displayBody == c.markdown ? body :
+            ReadingDocument.localizeImages(c.markdown,paths:paths,linkOnly:remote)
+        lines.append(body)
+        if c.displayBody != c.markdown { lines.append((c.excerptOnly == true ? "## 来源选文\n\n" : "## 来源原文\n\n") + original) }
         if let correction = c.correction, !correction.isEmpty { lines.append("## 用户补充\n\n" + correction) }
         if let selection = c.separateSelection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
         if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
@@ -162,7 +175,7 @@ public enum BundleIO {
                 lines.append("- \(a.role.rawValue) · \(a.result.rawValue) \(a.source ?? "")")
                 continue
             }
-            if !c.markdown.contains("](\(path))") {
+            if !original.contains("](\(path))") && !body.contains("](\(path))") {
                 let prefix = a.role.picture ? "!" : ""
                 lines.append("\(prefix)[\(imageLabel(a.caption ?? a.role.rawValue))](\(path))")
             }

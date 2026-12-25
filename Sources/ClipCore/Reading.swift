@@ -98,8 +98,8 @@ public struct ReadingDocument: Sendable {
         }.sorted { $0.order < $1.order }
     }
 
-    static func localizeImages(_ markdown:String,paths:[String:String]) -> String {
-        guard !paths.isEmpty && markdown.contains("![") else { return markdown }
+    static func localizeImages(_ markdown:String,paths:[String:String], linkOnly:Set<String> = []) -> String {
+        guard (!paths.isEmpty || !linkOnly.isEmpty) && markdown.contains("![") else { return markdown }
         var fence:String?
         return markdown.components(separatedBy:"\n").map { line in
             let stripped = line.trimmingCharacters(in:.whitespaces)
@@ -116,17 +116,29 @@ public struct ReadingDocument: Sendable {
             for match in line.matches(of:#/!\[[^\]\n]*\]\(/#) {
                 guard match.range.lowerBound >= start else { continue }
                 let before = line[start..<match.range.lowerBound]
-                ticks += before.filter { $0 == "`" }.count
+                var run = 0
+                for character in before {
+                    if character == "`" { run += 1; continue }
+                    if run > 0 && (ticks == 0 || ticks == run) { ticks = ticks == 0 ? run : 0 }
+                    run = 0
+                }
+                if run > 0 && (ticks == 0 || ticks == run) { ticks = ticks == 0 ? run : 0 }
                 result += before
                 start = match.range.lowerBound
-                guard !before.hasSuffix("\\"), ticks.isMultiple(of:2) else { continue }
+                guard !before.hasSuffix("\\"), ticks == 0 else { continue }
                 var depth = 0
                 for pos in line[match.range.upperBound...].indices {
                     if line[pos] == "(" { depth += 1 }
                     if line[pos] == ")" {
                         if depth == 0 {
-                            if let path = paths[String(line[match.range.upperBound..<pos])] {
+                            let address = String(line[match.range.upperBound..<pos])
+                            if let path = paths[address] {
                                 result += line[match.range] + path
+                                start = pos
+                            } else if linkOnly.contains(address) {
+                                let label = line[match.range].dropFirst(2).dropLast(2)
+                                let suffix = label.isEmpty ? "" : " · \(label)"
+                                result += "[远程图片\(suffix)](" + address
                                 start = pos
                             }
                             break

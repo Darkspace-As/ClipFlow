@@ -59,6 +59,13 @@ import ClipCore
             precondition(repeated.existing == 1 && repeated.added == 0)
             let pending = try await restored.captureQueue()
             precondition(pending.inputs.isEmpty)
+            // This is the fresh disposable test library. Never change the source.
+            let copy = try await restored.entries()[0]
+            guard let path = copy.assets.compactMap(\.path).first else { fatalError("missing fixture image") }
+            try FileManager.default.removeItem(at:restored.saved(copy.id).appendingPathComponent(path))
+            let count = try await restored.restoreMissingAssets(copy.id,from:zip)
+            precondition(count == 1)
+            print("Repaired one missing attachment from the single ZIP")
             try FileManager.default.removeItem(at:zip)
         default:
             let items = try await restored.entries()

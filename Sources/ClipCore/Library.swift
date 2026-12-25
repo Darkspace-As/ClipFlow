@@ -777,6 +777,54 @@ public actor Library {
                              comments:item.comments.count,hasBody:item.displayBody.blankNil != nil)
     }
 
+    /// Missing local files only. A single-article ZIP supplies candidate bytes,
+    /// while the installed snapshot's manifest remains the source of truth.
+    /// Validate everything before the first move. Each rename adds a previously
+    /// absent file, so relaunching after an interruption can safely finish the rest.
+    public func restoreMissingAssets(_ id:UUID, from zip:URL) throws -> Int {
+        guard zip.isFileURL, zip.pathExtension.lowercased() == "zip" else { throw BundleIO.invalid }
+        try recoverPendingBackup()
+        let destination = saved(id)
+        let local = Set(try BundleIO.inventory(destination))
+        let stage = root.at("." + UUID().uuidString)
+        try stage.mkdir()
+        defer { try? fm.removeItem(at:stage) }
+        let donor = stage.at("donor"), proof = stage.at("check")
+        let incoming = try BundleIO.unpack(zip,to:donor)
+        guard incoming.id == id else { throw Problem("版本不匹配，请选择此快照导出的单篇 ZIP。") }
+
+        // Use original local Markdown, metadata, comments and checksums in a
+        // private scratch directory. User annotations never leave Personal/.
+        try proof.mkdir()
+        try fm.moveItem(at:donor.at("assets"),to:proof.at("assets"))
+        for path in local.intersection(BundleIO.fixed) {
+            try Task.checkCancellation()
+            try fm.copyItem(at:destination.at(path),to:proof.at(path))
+        }
+        let current = try BundleIO.validated(proof,cancellable:true)
+        guard current.id == id, current.item == incoming.item, current.identity == incoming.identity else {
+            throw BundleIO.invalid
+        }
+        let paths = Set(current.assets.compactMap(\.path))
+        let present = local.subtracting(BundleIO.fixed)
+        guard present.isSubset(of:paths) else { throw BundleIO.invalid }
+        let manifest = try proof.at("manifest.json").read(Manifest.self)
+        for record in manifest.files where present.contains(record.path) {
+            guard try Record(record.path,in:destination,cancellable:true) == record else {
+                throw Problem("本机已有附件校验失败，未覆盖或补写文件。请先保留原件并核对备份。")
+            }
+        }
+        let missing = paths.subtracting(present)
+        try Task.checkCancellation()
+        guard !missing.isEmpty else { return 0 }
+        try destination.at("assets").mkdir()
+        for path in missing.sorted() {
+            try Task.checkCancellation()
+            try fm.moveItem(at:proof.at(path),to:destination.at(path))
+        }
+        return missing.count
+    }
+
     public func export(_ clip:Clip, zipped:Bool) throws -> URL {
         let temp = fm.temporaryDirectory.at(UUID().uuidString)
         let folder = temp.at("ClipFlow-" + clip.id.uuidString)

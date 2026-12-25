@@ -205,19 +205,26 @@ private enum ReaderPanel: String, Identifiable {
 }
 
 private struct OfflineCheck:View {
+    enum Request:Equatable { case verify, restore(URL) }
     let snapshot:UUID
+    let restored:() -> Void
     @EnvironmentObject private var store:Store
     @State private var report:OfflineReport?
     @State private var message:String?
-    @State private var checking = false
+    @State private var request:Request?
+    @State private var choosing = false
+    @State private var needsRepair = false
 
     var body:some View {
         Section("离线文件校验") {
-            if checking {
+            if let request {
                 HStack {
-                    ProgressView("正在核对清单与文件…")
+                    ProgressView(request == .verify ? "正在核对清单与文件…" : "正在校验并补回附件…")
                     Spacer()
-                    Button("取消") { checking = false; message = "已取消校验" }
+                    Button("取消") {
+                        self.request = nil
+                        message = "已停止，可重新校验。已补回的文件会保留。"
+                    }
                 }
             } else {
                 if let report {
@@ -234,21 +241,46 @@ private struct OfflineCheck:View {
                 Button("校验离线内容",systemImage:"checkmark.shield") {
                     message = nil
                     report = nil
-                    checking = true
+                    request = .verify
                 }.accessibilityIdentifier("reader.verifyOffline")
+                if needsRepair {
+                    Button("从单篇 ZIP 补回缺失附件",systemImage:"archivebox") { choosing = true }
+                        .accessibilityIdentifier("reader.restoreMissing")
+                    Text("只补回同一快照中缺失且校验一致的文件。已有附件、正文和笔记保持原样。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
-        .task(id:checking) {
-            guard checking else { return }
+        .fileImporter(isPresented:$choosing,allowedContentTypes:[.zip]) { selection in
             do {
+                let url = try selection.get()
+                message = nil
+                request = .restore(url)
+            } catch {
+                if (error as NSError).code != NSUserCancelledError { message = "无法打开文件，请重新选择。" }
+            }
+        }
+        .task(id:request) {
+            guard let action = request else { return }
+            do {
+                if case .restore(let url) = action {
+                    let scope = url.startAccessingSecurityScopedResource()
+                    defer { if scope { url.stopAccessingSecurityScopedResource() } }
+                    let count = try await store.library.restoreMissingAssets(snapshot,from:url)
+                    try Task.checkCancellation()
+                    restored()
+                    message = "已补回 \(count) 个附件"
+                }
                 let value = try await store.library.verifyOffline(snapshot)
                 guard !Task.isCancelled else { return }
                 report = value
+                needsRepair = false
             } catch {
                 guard !Task.isCancelled else { return }
-                message = "校验未通过。请确认设备已解锁后重试，或检查其他版本和备份。原件未改动。"
+                needsRepair = true
+                message = (error as? Problem)?.message ?? "请确认设备已解锁、空间足够后重新校验，或核对备份。"
             }
-            checking = false
+            request = nil
         }
     }
 }
@@ -280,6 +312,7 @@ private struct ReadingPage: View {
     @State private var document = ReadingDocument("")
     @State private var renderedBody:String?
     @State private var supplemental:[Asset] = []
+    @State private var mediaRevision = UUID()
     @State private var position: Int?
     @State private var endVisible = false
     private var progress: Double { endVisible && !document.blocks.isEmpty ? 1 : document.progress(at: position) }
@@ -459,7 +492,7 @@ private struct ReadingPage: View {
     private func picture(_ asset: Asset, path: String) -> some View {
         Button { gallery = asset } label: {
             VStack(spacing: 8) {
-                Photo(url: root.appending(path: path), maxPixel: 1500).frame(maxHeight: 560)
+                Photo(url: root.appending(path: path), maxPixel: 1500).id(mediaRevision).frame(maxHeight: 560)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 if let caption = asset.caption {
                     Text(verbatim: caption).font(.caption).foregroundStyle(.secondary)
@@ -678,7 +711,7 @@ private struct ReadingPage: View {
                 Text(clip.provenance + " · " + clip.adapter).font(.caption).foregroundStyle(.secondary)
                 ForEach(clip.warnings.indices, id: \.self) { Text(clip.warnings[$0]).foregroundStyle(.orange) }
             }
-            OfflineCheck(snapshot:clip.id).id(clip.id)
+            OfflineCheck(snapshot:clip.id) { mediaRevision = UUID() }.id(clip.id)
             let versions = store.clips.filter { $0.item == clip.item }
             if versions.count > 1 {
                 Section("切换版本") {
