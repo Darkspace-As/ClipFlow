@@ -2,13 +2,13 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 115 项，其中 Swift 直接联网 87 项，真实输入回放 28 项。部分可用 1 项，受限阻塞 0 项。实存正文图、封面或缩略图的来源 32 项，共 113 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 116 项，其中 Swift 直接联网 87 项，真实输入回放 29 项。部分可用 0 项，受限阻塞 0 项。实存正文图、封面或缩略图的来源 32 项，共 113 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-回放主证据分为原页 HTML 6 项、第三方测试库历史原站 HTML 18 项、实页 DOM 3 项和官方 JSON 1 项。基础闭环中的 51 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+回放主证据分为原页 HTML 6 项、第三方测试库历史原站 HTML 19 项、实页 DOM 3 项和官方 JSON 1 项。基础闭环中的 52 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
-[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 19 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 22 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
 [48 项直连复核](DIRECT_CHECKS.jsonl)覆盖前轮 14 个缺口与 34 个回放来源，新增 9 项 Swift 直连，另有 1 项历史原站 HTML 和 1 项可见文本投影。文本不计入通过。主证据以各自的样本为准，先前图片实存结果不转记到新的直连报告。另测了一份不同的贴吧首楼 HTML，独立文件导入及原件恢复通过。
 
@@ -24,11 +24,13 @@
 
 [35 项嵌入与分享页复核](EMBED_CHECKS.jsonl)从 6 项缺口和 29 项回放继续。腾讯视频移动分享页和 AllTrails 公开路线嵌入页新增直连资料卡。两条路线只计一个平台，复测时地址检查中止。快手两条短链仍未取得作品。微信视频号、朋友圈、QQ 空间、Discord 仍需本人提供。
 
+[33 项作品与署名复核](CAPTION_CHECKS.jsonl)从 5 项缺口和 28 项回放继续。快手新增历史原站 HTML 回放，当前直连未通过。观察者网、百度知道和 Reddit 原页补充署名或时间，原有联网与图片实存记录不变。四个仅主动提供的来源仍缺本人授权材料。
+
 ## 批次
 
 |批次|平台|通过数|
 |---|---|---|
-|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|11/12|
+|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|12/12|
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|9/12|
 |03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|11/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|12/12|
@@ -47,7 +49,7 @@
 |---|---|---|---|---|---|---|---|
 |01|小红书 |rednote|xiaohongshu.com|xhslink.com|图文|基础适配已验证|`/(?:explore\|discovery/item)/([a-zA-Z0-9]+)(?:/\|$)`|
 |02|抖音 |douyin|douyin.com iesdouyin.com|v.douyin.com|视频|基础适配已验证|`^/(?:share/)?(?:video\|note)/([0-9]+)(?:/\|$)`|
-|03|快手 |kuaishou|kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video kphm5nf3.m.chenzhongtech.com/fw/photo|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
+|03|快手 |kuaishou|kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video kphm5nf3.m.chenzhongtech.com/fw/photo|v.kuaishou.com|视频|基础适配已验证|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
 |05|微博 |weibo|weibo.com weibo.cn|—|帖子|基础适配已验证|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
@@ -94,7 +96,7 @@
 |47|搜狐新闻 |sohu-news|sohu.com|—|新闻|基础适配已验证|`^/a/([0-9]+_[0-9]+)(?=/\|$)`|
 |48|凤凰新闻 |ifeng|ifeng.com|—|新闻|基础适配已验证|`^/c/([A-Za-z0-9]+)(?=/\|$)`|
 |49|观察者网 |guancha|guancha.cn|—|新闻|基础适配已验证|`_([0-9]+)\.shtml$`|
-|50|百度知道 |zhidao|zhidao.baidu.com|—|问答|基础适配已验证|`^/question/([0-9]+/answer/[0-9]+\|[0-9]+\.html)$`|
+|50|百度知道 |zhidao|zhidao.baidu.com|—|问答|基础适配已验证|`^/question/([0-9]+/answer/[0-9]+(?=(?:\.html)?$)\|[0-9]+\.html$)`|
 |51|大众点评 |dianping|dianping.com|—|地点|基础适配已验证|`^/((?:shop\|review)/[A-Za-z0-9]+)(?=/\|$)`|
 |52|美团 |meituan|meituan.com|dpurl.cn|地点|基础适配已验证|`^/(?:i/)?(?:meishi\|poi)/(?:album/)?([0-9]+)(?=/\|$)`|
 |53|携程旅行 |ctrip|ctrip.com|t.ctrip.cn|旅行|基础适配已验证|`^/(sight/[^/]+/[0-9]+)\.html$`|

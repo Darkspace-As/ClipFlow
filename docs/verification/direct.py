@@ -9,7 +9,7 @@ import subprocess
 DIRECTORY = Path(__file__).resolve().parents[1] / "platforms"
 
 
-def check(folder, probe, distro, cycle=False, access=False, paths=False, works=False, mobile=False, embed=False):
+def check(folder, probe, distro, cycle=False, access=False, paths=False, works=False, mobile=False, embed=False, caption=False):
     prefix = ["wsl.exe", "-d", distro, "--exec"] if distro else []
     binary = str(probe) if distro else str(Path(probe).resolve())
     if distro:
@@ -35,7 +35,7 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
             raise SystemExit(f"Replay mismatch: {file.name} {kind}")
 
     tested = 0
-    name = "EMBED" if embed else "MOBILE" if mobile else "WORK" if works else "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
+    name = "CAPTION" if caption else "EMBED" if embed else "MOBILE" if mobile else "WORK" if works else "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
     receipts = DIRECTORY / f"{name}_CHECKS.jsonl"
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
@@ -59,6 +59,17 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
                 part = record[key]
                 run(folder / f"{n}-{key}.html", part, "HTML", part["report"], body=True)
                 tested += 1
+        if "derivedDOM" in record:
+            dom = record["derivedDOM"]
+            run(folder / f"{n}-rendered.html", dom, "HTML", dom["report"], body=True)
+            tested += 1
+        if "refresh" in record:
+            source = record["refresh"]
+            file = folder / f"{n}.html"
+            run(file, source, "HTML", source["report"], body=True)
+            run(file, dict(source, sample=record["sample"]), "DOCUMENT", record["document"])
+            tested += 2
+            continue
         if route not in {"direct", "archive", "text"}:
             continue
         mode, suffix = "HTML", "html"
@@ -68,7 +79,7 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
             suffix = "xml"
         file = folder / f"{n}.{suffix}"
         source = dict(record.get("archive") or record["source"], sample=record["sample"], expected=record["expected"])
-        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths or works or mobile or embed)
+        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths or works or mobile or embed or caption)
         tested += 1
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
@@ -82,6 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument('--caption', action='store_true', help='Verify Kuaishou captions and refreshed post metadata')
     group.add_argument('--embed', action='store_true', help='Use the public trail widgets and mobile video review')
     group.add_argument('--mobile', action='store_true', help='Use the mobile article, share caption and KML review')
     group.add_argument('--works', action='store_true', help='Use the 36-source review and the two unavailable-page controls')
@@ -89,4 +101,4 @@ if __name__ == "__main__":
     group.add_argument('--access', action='store_true', help='Use the 38-source review including the separate news and excerpt inputs')
     group.add_argument('--cycle', action='store_true', help='Use the 39-source rotation and rejection samples')
     args = parser.parse_args()
-    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths, args.works, args.mobile, args.embed)
+    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths, args.works, args.mobile, args.embed, args.caption)

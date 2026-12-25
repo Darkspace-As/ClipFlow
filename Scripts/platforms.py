@@ -23,7 +23,8 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "37项日期 37项前主证据 37项路径 37项地址 37项附加验证 37项附加出处 37项回放文件SHA256 37项直连与限制 "
           "作品复核日期 作品复核前主证据 作品复核路径 作品复核地址 作品回放SHA256 作品历史HTML出处 作品独立导入 作品直连与限制 "
           "移动复核日期 移动复核前主证据 移动复核路径 移动复核地址 移动回放SHA256 移动附加验证 移动附加出处 移动直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 补充实测地址 补充回放SHA256 本轮直连与限制").split()
+          "嵌入复核日期 嵌入复核前主证据 嵌入复核路径 嵌入复核地址 嵌入回放SHA256 补充实测地址 补充回放SHA256 嵌入直连与限制 "
+          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
 assert len(set(HEADER)) == len(HEADER)
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
@@ -162,8 +163,13 @@ SUPPLEMENTS = {
 }
 
 
+def caption_reports(folder=None):
+    return review_rotation("CAPTION", read()[2], 33, 115, folder)
+
+
 def embed_reports(folder=None):
-    return review_rotation("EMBED", read()[2], 35, 114, folder)
+    _, previous = caption_reports()
+    return review_rotation("EMBED", previous, 35, 114, folder)
 
 
 def mobile_reports(folder=None):
@@ -233,6 +239,47 @@ def review_rotation(name, checks, total, reviewed, folder):
             else:
                 # A keyword may match the hostname in a failed preview (e.g. "trail").
                 assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "CAPTION":
+            assert (route == "archive") == (n == 3) and route != "direct"
+            assert ("refresh" in row) == (n in {49, 50, 67})
+            if n == 3:
+                assert not prior.get("review") and primary["note"] == row["note"]
+                assert primary["author"] and primary["time"] and primary["video"] and primary["id"]
+                assert primary["length"] == 56 and primary["result"] == "部分取得"
+                assert primary["images"] == 1 and not primary["saved"]
+                assert any(p["sample"] == row["sample"] for p in row["probes"])
+                derived = row["derivedDOM"]
+                assert derived["parent"] == row["archive"]["sha256"]
+                assert derived["network"] is False and derived["pageScripts"] is False
+                assert (derived["sample"], derived["expected"]) == samples[n]
+                verify_source("3-rendered", derived)
+                view = derived["report"]
+                compare("3-rendered", view)
+                assert view["transport"] == "rendered" and view["length"] == 52
+                assert view["body"] and view["author"] and view["video"] and view["id"]
+                assert not view["time"] and not view["images"] and not view["attempted"]
+            if "refresh" in row:
+                # Same public HTML, better metadata. Preserve earlier asset receipts
+                # and the original evidence class without relabelling a live failure.
+                source, doc = row["refresh"], row["document"]
+                result = source["report"]
+                assert samples[n] == (source["sample"], source["expected"])
+                assert row["sample"] == source["sample"] + (".html" if n == 50 else "")
+                assert row["expected"] == source["expected"]
+                verify_source(str(n), source)
+                compare(str(n) + "-raw", result)
+                compare(str(n) + "-doc", doc)
+                assert result["transport"] == prior["transport"] == "offline" and prior["review"]
+                assert not result["saved"] and not result["attempted"] and result["body"]
+                assert result["length"] == prior.get("replayLength", prior["length"])
+                assert primary == dict(prior, author=result["author"], time=result["time"],
+                                       date=row["date"], note=row["note"])
+                assert result["author"] == (n != 67) and result["time"]
+                assert all(primary[k] == v for k,v in result.items() if k not in {"attempted","saved","length"})
+                assert doc == dict(result, transport="html-file", network=False, sha256=source["sha256"])
+                if n == 50:
+                    assert [p["report"]["id"] for p in row["probes"]] == [False, True]
+                continue
         if name == "EMBED":
             assert (route == "direct") == (n in {17, 120}) and route != "archive"
             assert ("negative" in row) == (n == 17) and ("second" in row) == (n == 120)
@@ -583,9 +630,9 @@ def review_fields(review):
     if historical_page:
         link = f"https://github.com/{historical_page['repository']}/blob/{historical_page['commit']}/{quote(historical_page['path'])}"
     attempts = [review["sample"]] if review.get("sample") else []
-    attempts.extend(p["sample"] for p in review.get("probes",[]))
+    attempts.extend(p["sample"] for p in review.get("probes",[]) if p["sample"] not in attempts)
     attempts.extend(review[k]["sample"] for k in ("article","excerpt") if k in review)
-    source = historical_page or review.get("source", {})
+    source = historical_page or review.get("refresh") or review.get("source", {})
     return [review.get("date",""),review.get("before",""),CYCLE_ROUTES.get(review.get("route"),""),
             " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if review.get("document") else "",
             review.get("note","")]
@@ -605,6 +652,7 @@ def render():
     works, _ = work_reports()
     mobile, _ = mobile_reports()
     embedded, _ = embed_reports()
+    captions, _ = caption_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -644,7 +692,7 @@ def render():
         feed = rotation.get("feed",{})
         # One entry per platform, keeping the existing independent file cases
         # stable even if a newer direct result replaces the main sample.
-        for document in (rotation, event, latest, access.get(n, {}), works.get(n, {})):
+        for document in (rotation, event, latest, access.get(n, {}), works.get(n, {}), captions.get(n, {})):
             if "document" in document:
                 documents.append("\t".join([str(n),document["sample"],document["expected"]]))
                 break
@@ -655,7 +703,7 @@ def render():
         historical = event.get("archive")
         audit = access.get(n,{})
         current_work = works.get(n,{})
-        archival = latest.get("archive") or audit.get("archive") or current_work.get("archive")
+        archival = latest.get("archive") or audit.get("archive") or current_work.get("archive") or captions.get(n,{}).get("archive")
         if latest:
             stats["新批" + latest["route"]] += 1
         historical_link = ""
@@ -695,14 +743,18 @@ def render():
             # The search keywords target the overview. The strict offline
             # archive check separately compares each title with its literal value.
             observed = "同次 HTML 恢复后逐字核对"
-        receipt = "文字模拟" if private else "链接收件"
+        if n == 3 and captions.get(n, {}).get("archive"):
+            observed = "由可见说明生成"
+        receipt = "文字与附件模拟" if private else "链接收件"
         line = [f"{n:02}", name, platform, domains or "无", short or "未单列", kind, row.get("kind","—"),
                 entry, receipt if row else "待测", "手动标明" if n == 13 else "规则已测", yn("id"),
                 observed if real else "未测", f'{row["result"]} {row["length"]} 字符' if real else "未测",
                 yn("author"), yn("time"), row.get("images","未测"),
                 row["saved"] if row.get("attempted") else "未测", yn("video"), row.get("comments","未测"),
-                "恢复核对通过" if row.get("zip") else "未单测", url, key, row.get("date","—"), batch,
-                transport, sample if ok else ("输入已保留" if row else "待实测"), status, "" if ok else sample, retry, row.get("followup", "")]
+                "合成材料断网恢复通过" if private else "恢复核对通过" if row.get("zip") else "未单测", url, key, row.get("date","—"), batch,
+                transport, sample if ok else ("输入已保留" if row else "待实测"), status,
+                (captions.get(n, {}).get("note","") if not direct else "") if ok else sample,
+                retry, row.get("followup", "")]
         line.extend([route_name + " · 断网恢复通过" if report else ("缺真实材料" if shared else ""),
                      shared.get("sample",""), shared.get("via") or "", shared.get("expected",""),
                      report.get("length",""), report.get("attachments",""), report.get("localBytes",""),
@@ -761,6 +813,7 @@ def render():
         control = entry.get("second") or entry.get("negative", {})
         fields[5:7] = [control.get("sample",""),control.get("sha256","")]
         line.extend(fields)
+        line.extend(review_fields(captions.get(n, {})))
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -790,6 +843,8 @@ def render():
 [移动页与文件复核](MOBILE_CHECKS.jsonl)覆盖 6 项缺口和 30 个回放来源。网易新闻移动文章新增 Swift 直连，恢复 3 张图片。快手附文与 AllTrails KML 只计主动输入，历史首页只作拒收对照。其余来源的请求失败、地址检查和未重试分别列出。
 
 [35 项嵌入与分享页复核](EMBED_CHECKS.jsonl)从 6 项缺口和 29 项回放继续。腾讯视频移动分享页和 AllTrails 公开路线嵌入页新增直连资料卡。两条路线只计一个平台，复测时地址检查中止。快手两条短链仍未取得作品。微信视频号、朋友圈、QQ 空间、Discord 仍需本人提供。
+
+[33 项作品与署名复核](CAPTION_CHECKS.jsonl)从 5 项缺口和 28 项回放继续。快手新增历史原站 HTML 回放，当前直连未通过。观察者网、百度知道和 Reddit 原页补充署名或时间，原有联网与图片实存记录不变。四个仅主动提供的来源仍缺本人授权材料。
 
 ## 批次
 
@@ -824,7 +879,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-works", type=Path, metavar="DIR", help="verify the 36-source review with historical pages and unsuccessful live probes")
     parser.add_argument("--check-mobile", type=Path, metavar="DIR", help="verify mobile probes, shares and route files")
     parser.add_argument("--check-embed", type=Path, metavar="DIR", help="verify mobile video and public trail card evidence")
+    parser.add_argument("--check-caption", type=Path, metavar="DIR", help="verify work captions and article metadata receipts")
     args = parser.parse_args()
+    if args.check_caption:
+        caption_reports(args.check_caption)
+        args.check = True
     if args.check_embed:
         embed_reports(args.check_embed)
         args.check = True
