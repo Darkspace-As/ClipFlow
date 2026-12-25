@@ -1154,6 +1154,12 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
+        if definition?.id == "trakt", url?.host == "app.trakt.tv",
+           c.title.lowercased() == "trakt web: track your shows & movies" {
+            // The loaded view may still retain the generic head of the original shell.
+            guard !c.markdown.isEmpty else { return unavailable() }
+            c.title = get("h1") ?? schema.data.str("name").blankNil ?? name
+        }
         if definition?.id == "behance", c.sourceID != nil, let root,
            root.id() == "project-modules" || root.hasClass("project-modules") {
             let summary = cleanSummary(meta("og:description"),title:c.title)

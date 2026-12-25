@@ -77,6 +77,10 @@ final class ProviderTests: XCTestCase {
             "<title>\(slogan)</title><meta name='description' content='\(slogan)'>")
         XCTAssertEqual(item.bodyResult,.failed)
         XCTAssertTrue(item.markdown.isEmpty)
+        let loaded = try await capture("app.trakt.tv/shows/example",
+            "<title>\(slogan)</title><h1>Work title</h1><div id='overview' itemprop='description'>A real synopsis</div>")
+        XCTAssertEqual(loaded.title,"Work title")
+        XCTAssertEqual(loaded.markdown,"A real synopsis")
     }
 
     func testMobileMissingArticleDoesNotCaptureNextRecommendation() async throws {

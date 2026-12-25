@@ -483,8 +483,6 @@ extension PageAdapter {
                    heading == "alltrails" || heading.hasPrefix("alltrails:") { return true }
             }
         case "zhidao" where heading == "百度知道 - 信息提示": return true
-        case "trakt" where heading == "trakt web: track your shows & movies" && url?.host == "app.trakt.tv":
-            return true
         case "imdb","dribbble":
             if try !doc.select("#challenge-container, #aws-waf-captcha-container").isEmpty() { return true }
         default: break
@@ -997,6 +995,7 @@ extension PageAdapter {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
         if definition?.id == "alltrails", summary.range(of:#"(?i)^search over [0-9,.]+ trails\b"#,options:.regularExpression) != nil { return "" }
         if definition?.id == "tencent-video", ["undefined","null"].contains(summary.lowercased()) { return "" }
+        if definition?.id == "trakt", summary.lowercased() == "trakt web: track your shows & movies" { return "" }
         if definition?.id == "qqmusic", summary.hasPrefix("QQ音乐是腾讯公司") { return "" }
         if definition?.id == "tripadvisor", summary.contains("See reviews, articles, and photos of") ||
             summary.contains("猫途鹰为你提供") || summary.contains("猫途鹰Tripadvisor有旅游客人分享") { return "" }
