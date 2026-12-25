@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import ClipCore
 
@@ -36,6 +39,18 @@ final class RotationTests: XCTestCase {
         XCTAssertFalse(ambiguous.markdown.contains("Editorial introduction"))
         let shell = try await parse("www.lofter.com/selection?id=102","<title>Collection</title><meta name=description content=LOFTER品质生活内容专题>")
         XCTAssertTrue(shell.markdown.isEmpty)
+    }
+
+    func testPublicFailuresAreActionableWithoutLeakingResponseData() throws {
+        let url = try XCTUnwrap(URL(string:"https://example.org/post?token=private"))
+        for (status,hint) in [(302,"跳转"),(403,"阅读权限"),(404,"检查链接"),(429,"稍后"),(503,"服务")] {
+            let response = try XCTUnwrap(HTTPURLResponse(url:url,statusCode:status,httpVersion:nil,
+                                                        headerFields:["Location":"https://example.org/private"]))
+            XCTAssertThrowsError(try PublicWeb.requireSuccess(response)) { error in
+                XCTAssertTrue(error.localizedDescription.contains(hint))
+                XCTAssertFalse(error.localizedDescription.contains("private"))
+            }
+        }
     }
 
     func testTiebaFloorScope() async throws {

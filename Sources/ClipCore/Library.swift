@@ -128,6 +128,22 @@ public struct PublicWeb: WebClient {
         request.setValue("ClipFlow/1.0 (iOS) Mobile",forHTTPHeaderField:"User-Agent")
         return request
     }
+    /// Keep response bodies, credentials and URLs out of user-facing failures.
+    /// The caller can retain the share text and original link for a later retry.
+    static func requireSuccess(_ response:URLResponse) throws -> HTTPURLResponse {
+        guard let http = response as? HTTPURLResponse else { throw Problem("未收到网页响应，请稍后重试。") }
+        switch http.statusCode {
+        case 200...299: return http
+        case 300...399: throw Problem("无法确认跳转后的作品，请从 Safari 分享最终打开的原页。")
+        case 401,403: throw Problem("来源限制访问。如有阅读权限，请从 Safari 分享可见内容。")
+        case 404,410: throw Problem("来源未找到这条内容，请检查链接或补充已保存的网页。")
+        case 429: throw Problem("来源暂时限制请求频率，请稍后重试。")
+        case 451: throw Problem("此来源当前无法提供该内容，已保留原始链接。")
+        case 500...599: throw Problem("来源服务暂时不可用，请稍后重试。")
+        default: throw Problem("来源未接受请求，请检查链接或分享可见内容。")
+        }
+    }
+
     private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false, feed:Bool = false) async throws -> Fetch {
         var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
         guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
@@ -149,8 +165,10 @@ public struct PublicWeb: WebClient {
         let limit = feed ? PublicFeed.limit : metadata ? 256 << 10 : image ? 20 << 20 : 5 << 20
         #if os(Linux)
         let (data,response) = try await session.data(for:request)
+        let http = try Self.requireSuccess(response)
         #else
         let (stream,response) = try await session.bytes(for:request)
+        let http = try Self.requireSuccess(response)
         guard response.expectedContentLength <= limit else { throw Problem("资源过大，请手动导入。") }
         var data = Data()
         for try await byte in stream {
@@ -158,12 +176,13 @@ public struct PublicWeb: WebClient {
             data.append(byte)
         }
         #endif
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
+        guard data.count <= limit else { throw Problem("资源过大，请手动导入。") }
+        guard !data.isEmpty else { throw Problem("来源没有返回内容，请从 Safari 分享可见页面。") }
+        guard let final = response.url, Self.allowed(final),
               let mime = response.mimeType, feed ? (http.statusCode == 200 && PublicFeed.types.contains(mime) && final == url) :
                 metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
                 filing ? (http.statusCode == 200 && mime == "application/pdf" && final == url) : ["text/html","application/xhtml+xml"].contains(mime)
-        else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
+        else { throw Problem("来源响应的地址或文件类型不符合预期，请用 Safari 分享已打开的页面。") }
         return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
     }
 }
