@@ -6,7 +6,50 @@ public struct RenderedPage {
     public let html: String
     public let selection: String?
 
+    // Public permalinks only. Keep the existing cross-host short link handling
+    // for the three established adapters separate from the exact-host policy.
+    private static let manualSites:Set<String> = [
+        "kuaishou","weibo","tieba","wechat","tencent-video","nga","lofter","chiphell","xueqiu",
+        "miyoushe","ximalaya","qqmusic","reddit","medium","behance","dribbble","imdb","trakt",
+        "producthunt","google-maps","tripadvisor","yelp","ebay","etsy","fandom","alltrails"
+    ]
+
+    static func manual(_ clip:Clip) -> Bool {
+        guard let site = PlatformRegistry.byName[clip.platform] else { return false }
+        return manualSites.contains(site.id)
+    }
+
+    static func matches(_ url:URL, clip:Clip) -> Bool {
+        guard let raw = clip.original, let entry = URL(string:raw),
+              entry.web, entry.scheme == "https", entry.port == nil, url.web, url.scheme == "https", url.port == nil,
+              let host = entry.host?.lowercased(), host == url.host?.lowercased(),
+              let site = PlatformRegistry.match(entry), site.name == clip.platform, manualSites.contains(site.id),
+              PlatformRegistry.match(url)?.id == site.id, site.acceptsNetwork(url),
+              PublicWeb.allowed(url) else { return false }
+        let adapter = PageAdapter.forURL(entry)
+        guard let id = adapter.contentID(entry), id == adapter.contentID(url),
+              clip.sourceID == nil || clip.sourceID == id else { return false }
+        if site.id == "reddit" {
+            // A permalink without its optional slug often redirects to the same thread.
+            func thread(_ link:URL) -> String? {
+                link.path.wholeMatch(of:#//r/([A-Za-z0-9_]+)/comments/[a-z0-9]+(?:/[a-zA-Z0-9_-]+)?/?/#)
+                    .map { $0.1.lowercased() }
+            }
+            guard let subreddit = thread(entry), thread(url) == subreddit else { return false }
+        } else if entry.path != url.path { return false }
+        if ["tieba","nga","chiphell"].contains(site.id) {
+            let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
+            if query.contains(where:{ ["page","pn"].contains($0.name) && $0.value != "1" }) { return false }
+            if site.id == "tieba" && !url.path.hasPrefix("/p/") { return false }
+        }
+        return true
+    }
+
     public static func canOpen(_ clip: Clip) -> Bool {
+        if manual(clip) {
+            guard let url = clip.original.flatMap(URL.init(string:)) else { return false }
+            return matches(url,clip:clip)
+        }
         guard let raw = clip.original, let url = URL(string:raw), let host = url.host?.lowercased(),
               url.web, url.port == nil,
               ["www.xiaoheihe.cn","xiaoheihe.cn","api.xiaoheihe.cn","www.heybox.cn",
@@ -16,6 +59,7 @@ public struct RenderedPage {
     }
 
     func validate(for clip: Clip) throws {
+        if Self.manual(clip), !Self.matches(url,clip:clip) { throw PostFailure.wrongPost }
         let site = PageAdapter.forURL(url)
         guard Self.canOpen(clip), url.web, url.scheme == "https", url.port == nil, site.name == clip.platform,
               let id = site.contentID(url), clip.sourceID == nil || id == clip.sourceID else {
@@ -25,11 +69,22 @@ public struct RenderedPage {
 }
 
 extension Library {
+    @discardableResult public func enqueueSelection(_ page:RenderedPage,for clip:Clip) throws -> UUID {
+        try page.validate(for:clip)
+        guard let source = clip.original, let words = page.selection?.blankNil else {
+            throw Problem("请先在原帖中选中文字，再点保存选文。")
+        }
+        let title = clip.title == page.url.host || clip.title == clip.platform || clip.excerptOnly == true ? "" : clip.title
+        return try inbox.enqueueExcerpt(source:source,title:String(title.prefix(300)),text:words)
+    }
+
     @discardableResult public func enqueuePage(_ page: RenderedPage, for clip: Clip) async throws -> UUID {
         try page.validate(for:clip)
         guard page.html.utf8.count <= 5 << 20 else { throw Problem("网页过大，请在 Safari 分享选中文字。") }
         let site = PageAdapter.forURL(page.url)
         let preview = try await site.parse(html:page.html,url:page.url,original:clip.original,mode:.none,limit:0)
+        if RenderedPage.manual(clip), let declared = try PageAdapter.importedPostURL(page.html),
+           !RenderedPage.matches(declared,clip:clip) { throw PostFailure.wrongPost }
         guard !preview.markdown.isEmpty, preview.bodyResult != .failed else {
             throw Problem("尚未识别到正文，请等页面加载、展开原文后再试。也可以用 Safari 分享选区。")
         }
@@ -165,6 +220,12 @@ import WebKit
               url.web, url.scheme == "https", url.port == nil, PageAdapter.forURL(url).name == original.platform else {
             return .cancel
         }
+        if RenderedPage.manual(original) {
+            guard RenderedPage.matches(url,clip:original), await WebAccess.publicHost(url) else {
+                navigationIssue = .wrongPost
+                return .cancel
+            }
+        }
         if let expected = original.sourceID, let id = PageAdapter.forURL(url).contentID(url), id != expected {
             return .cancel
         }
@@ -202,11 +263,11 @@ import WebKit
         return result
     }
 
-    public func snapshot() async throws -> RenderedPage {
-        try await readPage(timeout:.seconds(5))
+    public func snapshot(selectionOnly:Bool = false) async throws -> RenderedPage {
+        try await readPage(timeout:.seconds(5),selectionOnly:selectionOnly)
     }
 
-    private func readPage(timeout:Duration) async throws -> RenderedPage {
+    private func readPage(timeout:Duration,selectionOnly:Bool = false) async throws -> RenderedPage {
         try Task.checkCancellation()
         guard timeout > .zero else { throw PostFailure.timedOut }
         if stopped { throw CancellationError() }
@@ -219,11 +280,11 @@ import WebKit
         let body = script + """
 
         let result;
-        ExtensionPreprocessingJS.run({checkArticle:checkArticle, completionFunction: value => { result = value }});
+        ExtensionPreprocessingJS.run({checkArticle:checkArticle, selectionOnly:selectionOnly, completionFunction: value => { result = value }});
         return result;
         """
         let values = try await request.read(timeout:timeout) { reply in
-            view.callAsyncJavaScript(body,arguments:["checkArticle": original.platform == "小黑盒"],
+            view.callAsyncJavaScript(body,arguments:["checkArticle": original.platform == "小黑盒", "selectionOnly": selectionOnly],
                                      in:nil,in:.defaultClient) { result in
                 guard case .success(let value) = result, let fields = value as? [String:String] else {
                     reply(.failure(.unreadable))
@@ -236,7 +297,7 @@ import WebKit
         if stopped { throw CancellationError() }
         if let navigationIssue { throw navigationIssue }
         guard !awaitingCommit, generation == document else { throw PostFailure.moved }
-        return try RenderedPage.checked(values,before:current,after:view.url,clip:original)
+        return try RenderedPage.checked(values,before:current,after:view.url,clip:original,selectionOnly:selectionOnly)
     }
 }
 #endif

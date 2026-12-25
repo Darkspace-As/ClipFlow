@@ -57,6 +57,12 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "kuaishou" where host == "www.kuaishou.com" && url.path.hasPrefix("/help/feedback/"):
+            return url.path.wholeMatch(of:#//help/feedback/([0-9]+)/#).map { "guide/" + $0.1 }
+        case "xueqiu" where host == "stockn.xueqiu.com":
+            return url.path.wholeMatch(of:#//[A-Z0-9]+/[0-9]+\.pdf/#).map { "document" + $0.0 }
+        case "trakt" where host == "forums.trakt.tv":
+            return url.path.wholeMatch(of:#//t/[^/]+/([0-9]+)/#).map { "forum/" + $0.1 }
         case "wechat" where url.path == "/s":
             let account = items.filter { $0.name == "__biz" }
             guard account.count == 1, let key = account[0].value,

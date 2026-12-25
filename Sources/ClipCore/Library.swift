@@ -317,6 +317,13 @@ public actor Library {
             c.adapter = adapter.name + "/" + adapter.version
             c.sourceID = adapter.contentID(link)
         }
+        let excerpt = input.localExcerpt == true
+        let selectedOnly = input.selection?.blankNil != nil && input.html == nil && link != nil
+        if excerpt || selectedOnly {
+            options.sourceOnly = true
+            options.pictures = false
+        }
+        let pin = !options.sourceOnly && input.html == nil && input.files.isEmpty ? link.flatMap(PageAdapter.sharedPin) : nil
         var html = input.html
         var final = input.renderedURL.flatMap { URL(string:$0) } ?? link
         var redirectID: String?
@@ -339,7 +346,7 @@ public actor Library {
                 options.sourceOnly = true
                 c.warnings.append("此来源仅接收你主动提供的内容。可附上已打开的页面、文字或截图。")
             }
-            if html == nil, let link, !options.sourceOnly {
+            if html == nil, let link, !options.sourceOnly, pin == nil {
                 let fetch = try await web.get(PageAdapter.pageRequest(link),image:false)
                 let site = PageAdapter.forURL(link)
                 if site.definition != nil {
@@ -370,6 +377,12 @@ public actor Library {
                 }
                 c.sourceID = c.sourceID ?? input.resolvedPostID
                 c.provenance = origin
+            } else if let pin {
+                c.title = pin.label
+                c.markdown = pin.body
+                c.provenance = "Google Maps 分享网址"
+                c.bodyResult = .partial
+                c.warnings.append("坐标和地点 ID 来自链接，没有向地图服务查询或核实地址。")
             } else if link == nil {
                 c.markdown = input.text
                 if !input.text.isEmpty { c.bodyResult = .saved }
@@ -405,9 +418,25 @@ public actor Library {
         c.receivedAt = input.received
         if !options.sourceOnly { c.parsedAt = Date() }
         c.selection = input.selection
-        if let link, let text = input.text.blankNil, text != input.link {
+        if !excerpt, let link, let text = input.text.blankNil, text != input.link {
             c.sharedText = text
             if !options.sourceOnly { PageAdapter.forURL(link).applyShareText(text,to:&c) }
+        }
+        if let link, let selection = input.selection?.blankNil, c.markdown.isEmpty,
+           excerpt || selectedOnly || (!options.sourceOnly && c.bodyResult != .saved) {
+            c.excerptOnly = true
+            c.excerptSource = excerpt ? input.excerptSource : nil
+            c.provenance = c.excerptSource != nil ? "转载或介绍页选文" : excerpt ? "主动摘录" : "页面选中文字"
+            if excerpt || c.title == link.host || c.title == c.platform {
+                let first = selection.split(whereSeparator:\.isNewline).first.map { String($0.prefix(90)) }
+                c.title = (excerpt ? input.text.blankNil : nil) ?? first ?? c.title
+            }
+            // The selection is plain text, never a request to embed resources.
+            c.markdown = selection.replacingOccurrences(of:"&",with:"&amp;")
+                .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+            c.bodyResult = .partial
+            c.warnings.append(c.excerptSource == nil ? "只保存了主动提供的选文，未取得完整原文。" : "选文来自你指定的另一网页，未向原帖核实内容。")
+            if c.coverage.fetched == 0 { c.coverage.stop = "选文未包含可核对的评论" }
         }
         if let link, c.bodyResult == .failed, c.markdown.isEmpty, c.sharedText == nil || c.title == link.host,
            let label = PageAdapter.mapLabel(link) {

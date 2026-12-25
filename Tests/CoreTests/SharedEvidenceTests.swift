@@ -1,0 +1,154 @@
+import Foundation
+import Intake
+import XCTest
+@testable import ClipCore
+
+final class SharedEvidenceTests:XCTestCase {
+    private struct Offline:WebClient {
+        func get(_ url:URL,image:Bool) async throws -> Fetch {
+            XCTFail("Local input must not request a page or attachment")
+            throw URLError(.notConnectedToInternet)
+        }
+    }
+
+    func testExplicitExcerptAndOriginalSurviveReceiptRestartAndArchive() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        try root.mkdir()
+        let url = "https://weibo.com/123/abc"
+        let via = "https://example.org/reprint"
+        let quote = "一段原话\nhttps://example.org/another\n![不要请求](https://example.org/test.png)"
+        let file = root.at("校园截图.jpg")
+        let bytes = Data([255,216,255,217])
+        try bytes.write(to:file)
+        let inbox = Inbox(root:root)
+        let id = try inbox.enqueueExcerpt(source:url,title:"校园",text:quote,destination:"收藏",attachments:[file],via:via,screenshots:true)
+        try fm.removeItem(at:file)
+        let reopened = Inbox(root:root)
+        let tasks = try reopened.list()
+        XCTAssertEqual(tasks.map(\.id),[id])
+        let lib = Library(inbox:reopened,web:Offline())
+        let clip = try await lib.prepare(tasks[0])
+        XCTAssertEqual(clip.platformID,"weibo")
+        XCTAssertEqual(clip.sourceID,"abc")
+        XCTAssertEqual(clip.bodyResult,.partial)
+        XCTAssertEqual(clip.selection,quote)
+        XCTAssertNil(clip.separateSelection)
+        XCTAssertNil(clip.sharedText)
+        XCTAssertEqual(clip.personal.collection,"收藏")
+        XCTAssertEqual(clip.assets.map(\.role),[.screenshot])
+        let saved = try await lib.save(clip)
+        let zip = try await lib.export(saved,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let fresh = Library(inbox:Inbox(root:root.at("new")),web:Offline())
+        let restored = try await fresh.restore(zip)
+        XCTAssertEqual(restored.original,url)
+        XCTAssertEqual(restored.excerptSource,via)
+        XCTAssertEqual(restored.selection,quote)
+        let folder = fresh.saved(restored.id)
+        let md = try String(contentsOf:folder.at("article.md"),encoding:.utf8)
+        XCTAssertTrue(md.contains("选文（非全文）") && md.contains(via))
+        XCTAssertEqual(md.components(separatedBy:"一段原话").count,2)
+        XCTAssertFalse(md.contains("![不要请求]"))
+        XCTAssertEqual(try Data(contentsOf:folder.at(XCTUnwrap(restored.assets.first?.path))),bytes)
+        XCTAssertThrowsError(try inbox.enqueueExcerpt(source:url,text:" ",via:via))
+        XCTAssertThrowsError(try inbox.enqueueExcerpt(source:url,text:quote,via:"file:///secret"))
+        XCTAssertThrowsError(try inbox.enqueueExcerpt(source:url,text:quote,attachments:[file]))
+        XCTAssertTrue(try inbox.list().isEmpty)
+    }
+
+    func testSafariOnlySelectionAndUnusablePage() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let inbox = Inbox(root:root)
+        let library = Library(inbox:inbox,web:Offline())
+        let address = "https://mp.weixin.qq.com/s/article"
+        for html in [nil,"<title>未加载</title>","<div id=js_content>原文内容</div>"] as [String?] {
+            let receipt = try inbox.start()
+            receipt.input.link = address
+            receipt.input.selection = "已选择段落"
+            receipt.input.html = html
+            let id = try receipt.commit()
+            let c = try await library.prepare(inbox.list()[0])
+            if html?.contains("js_content") == true {
+                XCTAssertEqual(c.separateSelection,"已选择段落")
+                XCTAssertEqual(c.markdown,"原文内容")
+            } else {
+                XCTAssertEqual(c.excerptOnly,true)
+                XCTAssertEqual(c.markdown,"已选择段落")
+                XCTAssertEqual(c.provenance,"页面选中文字")
+            }
+            try await library.discard(id)
+        }
+    }
+
+    func testUserOpenedPageBoundToIdentityAndVisibleSelection() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let inbox = Inbox(root:root)
+        let library = Library(inbox:inbox,web:Offline())
+        func source(_ url:String) -> Clip {
+            var clip = Clip()
+            clip.original = "https://" + url
+            let link = URL(string:clip.original!)!
+            let adapter = PageAdapter.forURL(link)
+            clip.platform = adapter.name
+            clip.sourceID = adapter.contentID(link)
+            return clip
+        }
+        for path in ["www.kuaishou.com/short-video/abc","weibo.com/123/test","tieba.baidu.com/p/123","mp.weixin.qq.com/s/abc"] {
+            XCTAssertTrue(RenderedPage.canOpen(source(path)),path)
+        }
+        for path in ["tieba.baidu.com/p/123?pn=2","mp.weixin.qq.com/mp/wappoc_appmsgcaptcha","www.reddit.com/login",
+                     "discord.com/channels/1/2/3","user.qzone.qq.com/123","weibo.com.example.org/123/abc"] {
+            XCTAssertFalse(RenderedPage.canOpen(source(path)),path)
+        }
+        let clip = source("www.reddit.com/r/swift/comments/post")
+        let page = RenderedPage(url:URL(string:clip.original! + "/sample/")!,
+            html:"<shreddit-post id=t3_post><div slot=text-body>原帖</div></shreddit-post>",selection:"选区")
+        let selection = try RenderedPage.checked(["url":page.url.absoluteString,"selection":"选区"],
+            before:page.url,after:page.url,clip:clip,selectionOnly:true)
+        XCTAssertTrue(selection.html.isEmpty)
+        XCTAssertThrowsError(try RenderedPage.checked(["url":page.url.absoluteString],
+            before:page.url,after:page.url,clip:clip,selectionOnly:true))
+        try await library.enqueuePage(page,for:clip)
+        let full = try await library.prepare(inbox.list()[0])
+        XCTAssertEqual(full.markdown,"原帖")
+        XCTAssertEqual(full.sourceID,"post")
+        let first = try await library.save(full)
+        try await library.enqueueSelection(selection,for:first)
+        let selected = try await library.prepare(inbox.list()[0])
+        XCTAssertEqual(selected.markdown,"选区")
+        XCTAssertEqual(selected.item,first.item)
+        XCTAssertEqual(Clip.preferred([selected,first])?.id,first.id)
+        do {
+            _ = try await library.save(selected,duplicates:.touch)
+            XCTFail("A different excerpt must not be discarded by duplicate handling")
+        } catch is Problem {}
+        for path in ["www.reddit.com/r/swift/comments/post2","www.reddit.com/r/other/comments/post",
+                     "other.reddit.com/r/swift/comments/post","www.reddit.com/r/swift/comments/post/slug/reply"] {
+            let wrong = RenderedPage(url:URL(string:"https://"+path)!,html:page.html,selection:"选区")
+            XCTAssertThrowsError(try wrong.validate(for:clip))
+        }
+        let other = RenderedPage(url:page.url,html:"<link rel=canonical href='https://www.reddit.com/r/swift/comments/post2'>" + page.html,selection:nil)
+        do {
+            _ = try await library.enqueuePage(other,for:clip)
+            XCTFail("Accepted another article's canonical")
+        } catch PostFailure.wrongPost {}
+    }
+
+    func testShareCoordinatesDoNotUseViewportOrAmbiguousQuery() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let inbox = Inbox(root:root)
+        let path = "https://www.google.com/maps/search/?api=1&query_place_id=sample123&query="
+        try inbox.enqueue(path+"47.5%2C-122.3")
+        let clip = try await Library(inbox:inbox,web:Offline()).prepare(inbox.list()[0])
+        XCTAssertTrue(clip.markdown.contains("经度 · -122.3"))
+        XCTAssertEqual(clip.sourceID,"place/sample123")
+        XCTAssertEqual(clip.provenance,"Google Maps 分享网址")
+        for value in ["91,1","11,-181","1,2&query=1,2","1,2&query_place_id=another","@30,90,10z"] {
+            XCTAssertNil(PageAdapter.sharedPin(URL(string:path + value)!))
+        }
+    }
+}

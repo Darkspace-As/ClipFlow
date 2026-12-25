@@ -34,6 +34,9 @@ public struct PlatformDefinition {
     func category(_ url:URL?) -> String {
         let path = url?.path ?? ""
         switch id {
+        case "kuaishou" where path.hasPrefix("/help/feedback/"): return "文章"
+        case "xueqiu" where url?.host == "stockn.xueqiu.com" && path.hasSuffix(".pdf"): return "文档"
+        case "trakt" where url?.host == "forums.trakt.tv" && path.hasPrefix("/t/"): return "讨论"
         case "bilibili" where path.hasPrefix("/read/"), "acfun" where path.hasPrefix("/a/"): return "文章"
         case "bilibili" where path.hasPrefix("/opus/") || url?.host == "t.bilibili.com",
              "douyin" where path.contains("/note/"), "tiktok" where path.contains("/photo/"): return "图文"
@@ -57,7 +60,7 @@ public enum PlatformRegistry {
     public static let all: [PlatformDefinition] = [
         .init(1, "rednote", "小红书", "xiaohongshu.com", "xhslink.com", "图文", "/(?:explore|discovery/item)/([a-zA-Z0-9]+)(?:/|$)", "#detail-desc, .author-desc-content, .note-content .desc, .note-desc, .note-content"),
         .init(2, "douyin", "抖音", "douyin.com iesdouyin.com", "v.douyin.com", "视频", "^/(?:share/)?(?:video|note)/([0-9]+)(?:/|$)", "[data-e2e=video-desc], .message-con__content, .video-info .desc"),
-        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption, .video-detail .video-desc"),
+        .init(3, "kuaishou", "快手", "kuaishou.com gifshow.com", "v.kuaishou.com", "视频", "^/(?:short-video|photo)/([A-Za-z0-9_-]+)(?=/|$)", ".video-info-title, .photo-desc, .video-detail .caption, .video-detail .video-desc, .js-question-detail .detail"),
         .init(4, "bilibili", "哔哩哔哩", "bilibili.com", "b23.tv bili2233.cn", "视频", "^/((?:video/(?:BV[A-Za-z0-9]+|av[0-9]+)|read/cv[0-9]+|bangumi/play/ep[0-9]+))(?=/|$)", "#v_desc .desc-info-text, #v_desc, .article-holder, .opus-module-content"),
         .init(5, "weibo", "微博", "weibo.com weibo.cn", "", "帖子", "^/(?:detail|status|[0-9]+)/([a-zA-Z0-9]+)(?=/|$)", ".weibo-text, .WB_text, .detail_wbtext"),
         .init(6, "zhihu", "知乎", "zhihu.com", "", "问答", "^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?|p/[0-9]+|answer/[0-9]+)(?=/|$)", ".Post-RichText, .AnswerItem .RichText, .QuestionRichText"),

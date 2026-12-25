@@ -1,8 +1,11 @@
 // Runs on the active Safari page or in an isolated WebKit client world. Never on imported files.
 var ExtensionPreprocessingJS = {
   run: function (args) {
-    const result = { url: location.href, selection: String(window.getSelection() || "").slice(0, 100000) }
+    const result = { url: location.href, selection: String(window.getSelection() || "") }
     try {
+      // Selection-only capture never clones the page or serializes its media.
+      // The native receipt enforces the byte budget instead of silently truncating.
+      if (args.selectionOnly === true) return
       const live = document.documentElement
       // Only the app's explicit article capture polls. Safari's one-shot
       // operation keeps the URL and selected text even before the body exists.

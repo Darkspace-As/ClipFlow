@@ -15,16 +15,32 @@ struct CaptureList:View {
     @State private var camera = false
     @State private var discard:Input?
     @State private var onlyLink = false
+    @State private var excerpt = false
+    @State private var addingEvidence = false
+    @State private var copyingEvidence = false
+    @State private var address = ""
+    @State private var headline = ""
+    @State private var via = ""
+    @State private var excerptScreenshots = false
     @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
     var body: some View {
         List {
             if store.localOnly { Text("主应用使用独立资料区。请为各目标配置相同的 App Group 后使用分享。").foregroundStyle(.orange) }
             Section {
-                TextField("粘贴网址、分享文本或灵感",text:$text,axis:.vertical).lineLimit(2...6)
+                if excerpt {
+                    TextField("原文网址",text:$address)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("capture.excerpt.source")
+                    TextField("原文标题（选填）",text:$headline)
+                    TextField("如来自转载，填写摘录出处网址",text:$via)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                TextField(excerpt ? "粘贴你有权保存的文字" : "粘贴网址、分享文本或灵感",text:$text,axis:.vertical).lineLimit(2...6)
                     .focused($typing).accessibilityIdentifier("capture.input")
                 HStack {
                     PasteButton(payloadType:String.self) { text = $0.joined(separator:"\n") }
                     Menu("导入",systemImage:"paperclip") {
+                        Button(excerpt ? "返回普通收录" : "原文网址与选文",systemImage:"text.quote") { excerpt.toggle() }
                         Button("照片、文件或本地视频") { choose() }
                         Button("截图与文字识别") { choose(ocr:true) }
                         Button("HTML 书签或链接列表") { choose(links:true) }
@@ -39,20 +55,34 @@ struct CaptureList:View {
                     }.disabled(store.busy)
                     Spacer()
                     Button("收录",systemImage:"arrow.up.circle.fill") {
-                        do { try submit(); text = ""; typing = false }
+                        do {
+                            try submit()
+                            if excerpt { clearExcerpt() }
+                            text = ""; typing = false
+                        }
                         catch { store.alert = error.localizedDescription }
                     }.buttonStyle(.borderedProminent)
                         .disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("capture.add")
                 }
-                if text.hasPrefix("/") {
+                if excerpt {
+                    Toggle("附带的图片是截图",isOn:$excerptScreenshots)
+                    Button("附上 PDF 或图片并收录",systemImage:"paperclip") { addingEvidence = true }
+                        .disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || address.isEmpty)
+                        .fileImporter(isPresented:$addingEvidence,allowedContentTypes:[.pdf,.image],allowsMultipleSelection:true) { result in
+                            do { try submitFiles(result.get()) }
+                            catch { if (error as NSError).code != NSUserCancelledError { store.alert = error.localizedDescription } }
+                        }
+                    if copyingEvidence { ProgressView("正在保存选文和原件…") }
+                    Button("返回普通收录") { excerpt = false }
+                } else if text.hasPrefix("/") {
                     Text("可用命令　/搜索 关键词　/星标　/回顾　/随机　/任务　/设置　/链接 网址").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("存入 · " + folder) {
                     TextField("默认文件夹",text:$folder)
-                    Toggle("只存网址，不请求网页",isOn:$onlyLink)
+                    if !excerpt { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
-            } footer: { Text("链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
+            } footer: { Text(excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
             if store.busy { ProgressView("正在复制或校验…") }
             Section {
                 if store.queue.isEmpty {
@@ -75,6 +105,7 @@ struct CaptureList:View {
                 }
             }
         }
+        .disabled(copyingEvidence)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of:store.pendingDrop,initial:true) { _,raw in
             if let raw {
@@ -111,7 +142,34 @@ struct CaptureList:View {
             }.ignoresSafeArea()
         }
     }
+    private func clearExcerpt() {
+        address = ""; headline = ""; via = ""; excerptScreenshots = false; excerpt = false
+    }
+    private func submitFiles(_ files:[URL]) throws {
+        guard !files.isEmpty else { throw Problem("未选择附件。") }
+        let root = store.library.inbox.root
+        let source = address, title = headline, words = text, target = folder
+        let reference = via, areScreenshots = excerptScreenshots
+        copyingEvidence = true
+        Task { @MainActor in
+            defer { copyingEvidence = false }
+            do {
+                _ = try await Task.detached(priority:.userInitiated) {
+                    let secured = files.filter { $0.startAccessingSecurityScopedResource() }
+                    defer { secured.forEach { $0.stopAccessingSecurityScopedResource() } }
+                    return try Inbox(root:root).enqueueExcerpt(source:source,title:title,text:words,destination:target,attachments:files,via:reference,screenshots:areScreenshots)
+                }.value
+                clearExcerpt(); text = ""; typing = false
+                store.resume()
+            } catch { store.alert = error.localizedDescription }
+        }
+    }
     private func submit() throws {
+        if excerpt {
+            try store.library.inbox.enqueueExcerpt(source:address,title:headline,text:text,destination:folder,via:via)
+            store.resume()
+            return
+        }
         let parts = text.split(maxSplits:1,whereSeparator:\.isWhitespace)
         let argument = parts.count == 2 ? String(parts[1]).trimmingCharacters(in:.whitespacesAndNewlines) : ""
         switch parts.first {

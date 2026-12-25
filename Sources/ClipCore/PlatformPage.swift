@@ -111,6 +111,18 @@ extension PageAdapter {
         return label
     }
 
+    /// Only the explicit Maps search query can represent the pin. Never take
+    /// coordinates from the viewport, transit route or undocumented data blob.
+    static func sharedPin(_ url:URL) -> (label:String, body:String)? {
+        guard url.path == "/maps/search", let value = mapLabel(url),
+              let match = value.wholeMatch(of:#/(-?[0-9]{1,2}(?:\.[0-9]{1,15})?),\s*(-?[0-9]{1,3}(?:\.[0-9]{1,15})?)/#),
+              let latitude = Double(match.1), let longitude = Double(match.2),
+              abs(latitude) <= 90, abs(longitude) <= 180,
+              let identity = forURL(url).contentID(url), identity.hasPrefix("place/") else { return nil }
+        let body = "纬度 · \(match.1)\n\n经度 · \(match.2)\n\nGoogle 地点 ID · \(identity.dropFirst(6))"
+        return ("地图位置 · " + value, body)
+    }
+
     func looksLikeHome(_ title:String) -> Bool {
         let value = title.lowercased()
         if definition?.id == "kuaishou", ["短视频-快手","快手短视频"].contains(value) { return true }

@@ -31,7 +31,10 @@ const range = document.createRange()
 range.selectNodeContents(document.getElementById("selected"))
 window.getSelection().addRange(range)
 ExtensionPreprocessingJS.run({completionFunction: result => {
+  let selectionOnly
+  ExtensionPreprocessingJS.run({selectionOnly:true, completionFunction: value => { selectionOnly = value }})
   const checks = [
+    selectionOnly.selection === "选中文本" && selectionOnly.url === location.href && !selectionOnly.html,
     result.url === location.href,
     result.selection === "选中文本",
     result.html.includes("预处理样本"),

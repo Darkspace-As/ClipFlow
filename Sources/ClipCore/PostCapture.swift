@@ -63,7 +63,7 @@ public enum PostFailure: String, LocalizedError {
 extension RenderedPage {
     /// A client-side redirect may change the route or fragment before WebKit
     /// updates its URL. Only tolerate it if every address identifies this post.
-    static func checked(_ fields:[String:String],before:URL,after:URL?,clip:Clip) throws -> Self {
+    static func checked(_ fields:[String:String],before:URL,after:URL?,clip:Clip,selectionOnly:Bool = false) throws -> Self {
         guard let raw = fields["url"], let url = URL(string:raw), let after else { throw PostFailure.moved }
         if [before,url,after].contains(where:{ $0.absoluteString == "about:blank" }) { throw PostFailure.stillLoading }
         let site = PageAdapter.forURL(url)
@@ -80,8 +80,14 @@ extension RenderedPage {
                   [before,url,after].allSatisfy({ site.contentID($0) == id }) else { throw PostFailure.moved }
         }
         guard site.contentID(url) != nil else { throw PostFailure.stillLoading }
+        if manual(clip), !matches(url,clip:clip) { throw PostFailure.wrongPost }
         if fields["phase"] == "gate" { throw PostFailure.gate }
         if fields["phase"] == "loading" { throw PostFailure.stillLoading }
+        if selectionOnly {
+            guard let text = fields["selection"]?.blankNil else { throw Problem("请先在原帖中选中文字。") }
+            guard text.utf8.count <= 2 << 20 else { throw PostFailure.tooLarge }
+            return Self(url:url,html:"",selection:text)
+        }
         guard let html = fields["html"], html.utf8.count <= 5_000_000 else { throw PostFailure.tooLarge }
         guard !html.isEmpty else { throw PostFailure.stillLoading }
         return Self(url:url,html:html,selection:fields["selection"]?.blankNil)

@@ -20,6 +20,8 @@ public struct Input: Codable, Identifiable {
     public var renderedURL: String?
     public var resolvedPostID: String?
     public var selection: String?
+    public var localExcerpt: Bool?
+    public var excerptSource: String?
     public var files: [String] = []
     public var screenshots = false
     public var destination: String?
@@ -90,6 +92,44 @@ public struct Inbox {
         let receipt = try start()
         receipt.input.text = text
         receipt.input.link = link ?? Self.links(text).first
+        return try receipt.commit()
+    }
+
+    /// An explicit excerpt is one local receipt, even when the quoted words
+    /// contain several other URLs. Never treat those links as new jobs.
+    @discardableResult public func enqueueExcerpt(source:String, title:String = "", text:String,
+                                                   destination:String? = nil, attachments:[URL] = [],
+                                                   via:String? = nil, screenshots:Bool = false) throws -> UUID {
+        let address = source.trimmingCharacters(in:.whitespacesAndNewlines)
+        let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard address.utf8.count <= 8192, address.rangeOfCharacter(from:.whitespacesAndNewlines) == nil,
+              let url = URL(string:address), url.web, url.host?.isEmpty == false else {
+            throw Problem("请单独填写这段文字对应的 http 或 https 原文网址。")
+        }
+        guard name.count <= 300, name.rangeOfCharacter(from:.newlines) == nil else {
+            throw Problem("请填写 300 字以内的单行标题。")
+        }
+        guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw Problem("请先粘贴选中文字。") }
+        let receipt = try start()
+        if let page = via?.trimmingCharacters(in:.whitespacesAndNewlines), !page.isEmpty {
+            guard page.utf8.count <= 8192, page.rangeOfCharacter(from:.whitespacesAndNewlines) == nil,
+                  let source = URL(string:page), source.web, source.host?.isEmpty == false else {
+                throw Problem("摘录出处应为单独的网页地址，不要包含登录信息。")
+            }
+            if page != address { receipt.input.excerptSource = page }
+        }
+        receipt.input.localExcerpt = true
+        receipt.input.screenshots = screenshots
+        receipt.input.link = address
+        receipt.input.text = name
+        receipt.input.selection = text
+        receipt.input.destination = destination
+        for file in attachments {
+            guard ["pdf","png","jpg","jpeg","heic","heif","webp","gif","avif","bmp","tiff","tif"].contains(file.pathExtension.lowercased()) else {
+                throw Problem("选文仅可附带 PDF 或图片。")
+            }
+            try receipt.copy(file)
+        }
         return try receipt.commit()
     }
 
@@ -172,7 +212,7 @@ public final class Receipt {
 
     @discardableResult public func commit(freeze: ((URL) throws -> Void)? = nil) throws -> UUID {
         guard !committed, !input.files.isEmpty || !input.text.isEmpty || input.link != nil || input.html != nil,
-              input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
+              (input.selection?.utf8.count ?? 0) <= 2 << 20, input.text.utf8.count <= 2 << 20, (input.html?.utf8.count ?? 0) <= 5 << 20,
               input.link.map({ URL(string: $0)?.web == true }) ?? true
         else { throw Problem("未收到可用内容或网页过大，请分享链接或选中文字。") }
         let files = try FileManager.default.contentsOfDirectory(atPath:staging.path).filter { $0 != "input.json" }

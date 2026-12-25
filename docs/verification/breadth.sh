@@ -3,8 +3,8 @@
 set -euo pipefail
 [[ $# == 1 && $1 =~ ^[1-9][0-9]{0,2}$ && $1 -le 120 ]] || { echo 'usage: bash docs/verification/breadth.sh 1..120' >&2; exit 2; }
 IFS=$'\t' read -r number address expected < <(cat docs/platforms/samples/*.tsv | tr -d '\r' | grep -E "^0?$1[[:space:]]")
-[[ $address == https://* ]] || { echo '此项仅测试主动提供的内容，无公开链接。' >&2; exit 2; }
-if [[ -z ${CLIPFLOW_HTML_FILE:-} && ${CLIPFLOW_LIVE:-} != 1 ]]; then
+[[ $address == https://* || ( $address == http://* && -n ${CLIPFLOW_EXCERPT_FILE:-} ) ]] || { echo '此项仅测试主动提供的内容，无公开链接。' >&2; exit 2; }
+if [[ -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_LIVE:-} != 1 ]]; then
     echo 'Set CLIPFLOW_LIVE=1 for a live page, or CLIPFLOW_HTML_FILE for a saved page.' >&2
     exit 2
 fi

@@ -118,16 +118,25 @@ public enum BundleIO {
         if let source = c.original { head.append("source: " + (try scalar(source))) }
         if let published = c.published { head.append("published: " + (try scalar(iso.string(from:published)))) }
         head.append("---")
-        var lines = [head.joined(separator:"\n"), "# " + c.displayTitle]
+        let heading = c.excerptOnly == true
+            ? c.displayTitle.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+            : c.displayTitle
+        var lines = [head.joined(separator:"\n"), "# " + heading]
         if let author = c.displayAuthor { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }
         if let date = c.modifiedText { lines.append("编辑信息 · \(date)") }
         if let date = c.uploadedText { lines.append("来源上传时间 · " + date) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
+        if c.excerptOnly == true {
+            lines.append("## 选文（非全文）")
+            if let via = c.excerptSource, let address = URL(string:via), address.web {
+                lines.append("摘录出处 · <\(address.absoluteString)>")
+            }
+        }
         lines.append(c.displayBody)
-        if c.displayBody != c.markdown { lines.append("## 来源原文\n\n" + c.markdown) }
+        if c.displayBody != c.markdown { lines.append((c.excerptOnly == true ? "## 来源选文\n\n" : "## 来源原文\n\n") + c.markdown) }
         if let correction = c.correction, !correction.isEmpty { lines.append("## 用户补充\n\n" + correction) }
-        if let selection = c.selection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
+        if let selection = c.separateSelection, !selection.isEmpty { lines.append("## 选中文字\n\n" + selection) }
         if let text = c.sharedText, !text.isEmpty { lines.append("## 分享附文\n\n" + text) }
         if !c.ocr.isEmpty { lines.append("## 图片文字识别（可校订）\n\n" + c.ocr) }
         let replyAssets = Set(c.comments.flatMap(\.assets))

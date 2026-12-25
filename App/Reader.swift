@@ -52,11 +52,14 @@ struct Preview:View {
                 else if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
                 if let url = clip.original.flatMap({ URL(string:$0) }), url.web { Link("打开原文",destination:url) }
+                if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
             }
             Section {
-                Button(input.repair == nil ? "按当前设置重新采集" : "重新执行本次补采") { retry(false) }
+                if input.localExcerpt != true {
+                    Button(input.repair == nil ? "按当前设置重新采集" : "重新执行本次补采") { retry(false) }
+                }
                 if input.link != nil && input.repair == nil {
-                    Button("仅保留来源与用户附件") { retry(true) }
+                    if input.localExcerpt != true { Button("仅保留来源与用户附件") { retry(true) } }
                     if clip.bodyResult != .saved {
                         Button("为此链接补充 HTML，另建预览") { addingPage = true }.disabled(changed)
                     }
@@ -64,10 +67,10 @@ struct Preview:View {
             } footer: { Text(changed ? "请先保存校订，再从阅读页补采。重新采集会丢弃本次修改。" : "重新采集会重新生成本次预览。") }
             .disabled(store.current != nil || saving)
             RepairControls(clip:clip).disabled(saving || changed)
-            Section("本次正文") {
+            Section(clip.excerptOnly == true ? "选文（非全文）" : "本次正文") {
                 Article(text:clip.markdown)
                 TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
-                if let s = clip.selection { Text("选中 · "+s) }
+                if let s = clip.separateSelection { Text("选中 · "+s) }
                 if let s = clip.sharedText { Text("分享附文\n" + s).foregroundStyle(.secondary) }
             }
             Media(clip:clip,root:store.library.draft(clip.id),preview:true)
@@ -301,7 +304,9 @@ private struct ReadingPage: View {
             if let url = clip.original.flatMap({ URL(string: $0) }), url.web {
                 Link(destination: url) { Label("查看原网页", systemImage: "safari") }
             }
-            if let selection = clip.selection, !selection.isEmpty { insetText("选中文字", selection) }
+            if clip.excerptOnly == true { Label(clip.provenance + " · 非全文",systemImage:"text.quote").font(.caption) }
+            if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
+            if let selection = clip.separateSelection, !selection.isEmpty { insetText("选中文字", selection) }
             if let shared = clip.sharedText, !shared.isEmpty { insetText("分享附文", shared) }
             if !clip.failedPictures.isEmpty || !clip.warnings.isEmpty ||
                 (clip.original != nil && clip.bodyResult != .saved) {
@@ -1083,7 +1088,7 @@ private struct PostView: UIViewRepresentable {
                     }.disabled(busy && loadingStatus == nil)
                 }
                 ToolbarItem(placement:.confirmationAction) {
-                    Button("提取全文") { capture() }.disabled(busy || browser == nil || batch != nil)
+                    Button("提取正文") { capture() }.disabled(busy || browser == nil || batch != nil)
                 }
             }
             .confirmationDialog("丢弃未提交的评论？",isPresented:$discarding,titleVisibility:.visible) {
@@ -1149,6 +1154,7 @@ private struct PostView: UIViewRepresentable {
                     }
                 }
             }
+            Button("保存选中文字",systemImage:"text.quote") { capture(selection:true) }.disabled(batch != nil)
             if !clip.failedPictures.isEmpty {
                 Button("用本页更新失效图片") { capture(images:true) }.disabled(batch != nil)
             }
@@ -1198,22 +1204,24 @@ private struct PostView: UIViewRepresentable {
             } catch { issue = error.localizedDescription }
         }
     }
-    private func capture(images:Bool = false) {
+    private func capture(images:Bool = false,selection:Bool = false) {
         guard let browser, !busy else { return }
         busy = true
         issue = nil
-        loadingStatus = images ? "正在读取图片引用…" : "正在等候原帖正文…"
+        loadingStatus = selection ? "正在读取选区…" : images ? "正在读取图片引用…" : "正在等候原帖正文…"
         captureTask = Task {
             defer { busy = false; loadingStatus = nil }
             do {
                 let page:RenderedPage
-                if images {
-                    page = try await browser.snapshot()
+                if images || selection {
+                    page = try await browser.snapshot(selectionOnly:selection)
                 } else {
                     page = try await browser.articleSnapshot { loadingStatus = $0 }
                 }
                 try Task.checkCancellation()
-                if images {
+                if selection {
+                    try await store.library.enqueueSelection(page,for:clip)
+                } else if images {
                     try await store.library.enqueueRepair(clip,kind:.images,page:page)
                 } else {
                     try await store.library.enqueuePage(page,for:clip)

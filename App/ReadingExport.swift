@@ -167,7 +167,7 @@ enum ReadingExport {
                 if let captionText = asset.caption { try layout.append(captionText, font: caption, spacing: 6) }
             }
         }
-        for (label, content) in [("被选文字", clip.selection), ("分享附文", clip.sharedText),
+        for (label, content) in [("摘录出处", clip.excerptSource), ("被选文字", clip.separateSelection), ("分享附文", clip.sharedText),
                                   ("用户补充", clip.correction), ("本机图片识别文字", clip.ocr)] {
             if let text = content, !text.isEmpty {
                 try layout.append(label, font: caption, spacing: 5)

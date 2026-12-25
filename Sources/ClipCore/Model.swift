@@ -149,6 +149,9 @@ public struct Clip: Codable, Identifiable {
     public var adapter = "local/1"
     public var markdown = ""
     public var selection: String?
+    public var excerptOnly: Bool?
+    public var excerptSource: String?
+    public var separateSelection:String? { excerptOnly == true ? nil : selection }
     public var sharedText: String?
     public var ocr = ""
     public var assets: [Asset] = []
@@ -229,7 +232,7 @@ public struct Clip: Codable, Identifiable {
         guard !search.isEmpty else { return true }
         if personal.cardDescription?.localizedCaseInsensitiveContains(search) == true { return true }
         let fields = [title, displayTitle, displayBody, markdown, correction ?? "", author ?? "", displayAuthor ?? "",
-                      original ?? "", ocr, selection ?? "", sharedText ?? "", platform, personal.space ?? "",
+                      original ?? "", excerptSource ?? "", ocr, selection ?? "", sharedText ?? "", platform, personal.space ?? "",
                       personal.notes, personal.tags, personal.highlights, personal.collection]
         if fields.contains(where:{ $0.localizedCaseInsensitiveContains(search) }) { return true }
         return comments.contains { $0.content.localizedCaseInsensitiveContains(search) }
