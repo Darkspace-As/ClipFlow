@@ -27,6 +27,66 @@ final class RecoveryTests: XCTestCase {
         if fm.fileExists(atPath:root.path) { try fm.removeItem(at:root) }
     }
     let original = "https://www.coolapk.com/feed/42?s=private"
+    func testOfflineMediaPreservesSourceLinksNotesAndFileIntegrity() async throws {
+        let web = RecoveryWeb()
+        let store = Library(inbox:inbox,web:web)
+        let receipt = try inbox.start()
+        receipt.input.link = "https://example.org/story"
+        receipt.input.html = """
+        <article><p>开场</p><a href="/a(1).png"><img alt="风景[一]" src="/a(1).png"></a>
+        <p><a href="/a(1).png">网站上的图</a></p><pre>![代码](https://example.org/a(1).png)</pre></article>
+        """
+        try receipt.commit()
+        let preview = try await store.processReceipt(receipt.input,options:Options())
+        let clip = try await store.save(preview)
+        let path = try XCTUnwrap(clip.pictures.first?.path)
+        XCTAssertEqual(ReadingDocument(clip.markdown).blocks.compactMap(\.imagePath),[path])
+        XCTAssertTrue(clip.markdown.contains("[网站上的图](https://example.org/a(1).png)"))
+        XCTAssertTrue(clip.markdown.contains("![代码](https://example.org/a(1).png)"))
+        try await store.updatePersonal(clip.item) { $0.notes = "更新后笔记" }
+        let zip = try await store.export(clip,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let offline = RecoveryWeb(fail:true)
+        let restored = Library(inbox:Inbox(root:root.at("independent")),web:offline)
+        let copy = try await restored.restore(zip)
+        XCTAssertEqual(copy.personal.notes,"更新后笔记")
+        let report = try await restored.verifyOffline(copy.id)
+        XCTAssertTrue(report.hasBody)
+        XCTAssertEqual(report.files,1)
+        XCTAssertEqual(report.unavailable,0)
+        let file = restored.saved(copy.id).at(path)
+        var data = try Data(contentsOf:file)
+        XCTAssertEqual(report.bytes,Int64(data.count))
+        data[data.startIndex] ^= 1
+        try data.write(to:file)
+        do { _ = try await restored.verifyOffline(copy.id); XCTFail("undetected same-size damage") } catch is Problem {}
+        let requests = await offline.visited
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    func testPassiveVectorRejectsActiveContentAtDownloadAndRestore() throws {
+        let start = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'>"
+        let shape = "<path d='M0 1 L5 4 Z' style='fill:#005599'/>"
+        let svg = Data((start + shape + "</svg>").utf8)
+        XCTAssertTrue(Library.isPicture(svg,"svg"))
+        for item in ["<script/>","<foreignObject/>","<style/>","<image href='a.png'/>",
+                     "<path onload='a()'/>","<path style='fill:url(https://example.org/o)'/>",
+                     "<?xml-stylesheet href='a.css'?>","<use/>","<path d='&ref;'/>"] {
+            XCTAssertFalse(Library.isPicture(Data((start + shape + item + "</svg>").utf8),"svg"))
+        }
+        let file = root.at("assets/0.svg")
+        try file.deletingLastPathComponent().mkdir()
+        try svg.write(to:file)
+        var clip = Clip()
+        clip.assets = [Asset(role:.image,order:0,path:"assets/0.svg",size:svg.count,type:"image/svg+xml",result:.saved)]
+        try BundleIO.write(clip,files:root,to:root.at("valid"))
+        let bad = Data((start + shape + "<script/></svg>").utf8)
+        try bad.write(to:file)
+        clip.assets[0].size = bad.count
+        // An otherwise self-consistent manifest must not make active content valid.
+        XCTAssertThrowsError(try BundleIO.write(clip,files:root,to:root.at("invalid")))
+    }
+
     func testPictureRequestUsesOnlyMatchingOrigin() throws {
         let page = URL(string:original)!
         let image = URL(string:"http://image.coolapk.com/photo.jpg?size=2")!

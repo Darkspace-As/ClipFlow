@@ -2,8 +2,24 @@ import Foundation
 import CoreText
 import UIKit
 import ImageIO
+import QuickLookThumbnailing
 import ClipCore
 import Intake
+
+/// System-generated preview only. Markdown archives keep the original bytes.
+enum VectorPreview {
+    static func image(_ file:URL, limit:Int) async throws -> UIImage {
+        let unavailable = Problem("系统无法预览此矢量图，可用 Markdown ZIP 保留原件。")
+        guard BundleIO.isStaticVector(file) else { throw unavailable }
+        let size = CGFloat(min(2400,max(limit,64)))
+        let request = QLThumbnailGenerator.Request(fileAt:file,size:CGSize(width:size,height:size),
+                                                   scale:1,representationTypes:.thumbnail)
+        let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request)
+        try Task.checkCancellation()
+        guard let result, result.type == .thumbnail else { throw unavailable }
+        return result.uiImage
+    }
+}
 
 /// Printable article, distinct from an archive. Images must match saved
 /// attachment paths. No renderer fetches anything, including remote images.
@@ -139,6 +155,18 @@ enum ReadingExport {
     }
 
     static func make(_ clip: Clip, root: URL, format: Format) async throws -> URL {
+        let temporary = FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:temporary) }
+        func printable(_ asset:Asset) async throws -> URL {
+            let source = try pictureURL(asset,root:root)
+            guard source.pathExtension == "svg" else { return source }
+            let bitmap = try await VectorPreview.image(source,limit:2000)
+            guard let data = bitmap.pngData() else { throw Problem("矢量图转换失败，请使用 Markdown ZIP。") }
+            try FileManager.default.createDirectory(at:temporary,withIntermediateDirectories:true)
+            let file = temporary.appending(path:asset.id.uuidString + ".png")
+            try data.write(to:file,options:.atomic)
+            return file
+        }
         let pictures = clip.pictures.filter { $0.path != nil && $0.role != .comment && $0.role != .icon && $0.role != .avatar }
         let image = format == .image
         var layout = Layout(image: image)
@@ -153,7 +181,8 @@ enum ReadingExport {
         for block in ReadingDocument(clip.displayBody).blocks {
             try Task.checkCancellation()
             if let path = block.imagePath, let asset = pictures.first(where: { $0.path == path }) {
-                try layout.append(pictureURL(asset, root: root))
+                let file = try await printable(asset)
+                try layout.append(file)
                 try layout.append(asset.caption ?? block.plain(links: false), font: caption, spacing: 6)
                 printed.insert(path)
             } else {
@@ -163,7 +192,8 @@ enum ReadingExport {
         }
         for asset in pictures.sorted(by: { $0.order < $1.order }) {
             if let path = asset.path, printed.insert(path).inserted {
-                try layout.append(pictureURL(asset, root: root))
+                let file = try await printable(asset)
+                try layout.append(file)
                 if let captionText = asset.caption { try layout.append(captionText, font: caption, spacing: 6) }
             }
         }

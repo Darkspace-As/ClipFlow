@@ -162,7 +162,9 @@ extension Library {
 
     func downloadPictures(_ input: Clip,to folder: URL,startingAt bytes: Int,failedOnly: Bool, replacements: [UUID:String]? = nil,from first:Int = 0) async throws -> Clip {
         var c = input, total = bytes
-        let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","image/heic":"heic","image/avif":"avif"]
+        var local = [String:String]()
+        let types = ["image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp",
+                     "image/heic":"heic","image/avif":"avif","image/svg+xml":"svg"]
         let page = c.canonical.flatMap { URL(string:$0) }
         // Keep a long gallery from holding the entire inbox behind slow URLs.
         // Each network fetch also has an independent resource deadline.
@@ -185,8 +187,13 @@ extension Library {
             }
             do {
                 let fetch = try await web.picture(url,page:page)
-                guard let ext = types[fetch.type], fetch.data.count <= 20 << 20, Self.isPicture(fetch.data,ext)
-                else { throw Problem("地址未返回可用图片，可重新采集原文以更新链接。") }
+                guard let ext = types[fetch.type], fetch.data.count <= 20 << 20, Self.isPicture(fetch.data,ext) else {
+                    c.assets[i].result = .failed
+                    c.assets[i].failure = fetch.type == "image/svg+xml"
+                        ? "此矢量图超出静态图形支持范围，已保留来源链接。"
+                        : "地址未返回可用图片，可重新采集原文以更新链接。"
+                    continue
+                }
                 var index = i
                 while fm.fileExists(atPath:folder.at("assets/\(index).\(ext)").path) { index += 1 }
                 let path = "assets/\(index).\(ext)"
@@ -198,8 +205,8 @@ extension Library {
                 c.assets[i].path = path
                 c.assets[i].type = fetch.type
                 c.assets[i].size = fetch.data.count
-                if asset.role != .comment {
-                    c.markdown = c.markdown.replacingOccurrences(of:"](\(str))",with:"](\(path))")
+                if asset.role != .comment, local[str] == nil || asset.role == .image {
+                    local[str] = path
                 }
             } catch {
                 try Task.checkCancellation()
@@ -213,6 +220,7 @@ extension Library {
                 }
             }
         }
+        c.markdown = ReadingDocument.localizeImages(c.markdown,paths:local)
         return c
     }
 }

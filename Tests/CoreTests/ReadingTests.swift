@@ -35,6 +35,15 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(mixed.blocks[3].text,"结尾")
     }
 
+    func testMixedMediaLayoutDoesNotRepeatInlineOrDecorativeImages() async throws {
+        let article = try await ReadingDocument.layout("一段说明\n\n![插图](assets/0.png)")
+        let assets = [Role.image,.screenshot,.icon,.video,.comment,.image].enumerated().map { offset,role in
+            Asset(role:role,order:offset,path:offset == 5 ? nil : "assets/\(offset)." + (role == .video ? "mp4" : "png"),
+                  result:offset == 5 ? .remote : .saved)
+        }
+        XCTAssertEqual(article.extraMedia(in:assets).map(\.role),[.screenshot,.video])
+    }
+
     func testEditorMergesUnrelatedChangesAndRejectsStaleEditsAtomically() throws {
         var clip = Clip()
         clip.title = "原题"

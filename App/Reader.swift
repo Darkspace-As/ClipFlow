@@ -204,6 +204,55 @@ private enum ReaderPanel: String, Identifiable {
     var editing: Bool { self == .notes || self == .edit }
 }
 
+private struct OfflineCheck:View {
+    let snapshot:UUID
+    @EnvironmentObject private var store:Store
+    @State private var report:OfflineReport?
+    @State private var message:String?
+    @State private var checking = false
+
+    var body:some View {
+        Section("离线文件校验") {
+            if checking {
+                HStack {
+                    ProgressView("正在核对清单与文件…")
+                    Spacer()
+                    Button("取消") { checking = false; message = "已取消校验" }
+                }
+            } else {
+                if let report {
+                    Label("本机快照校验通过",systemImage:"checkmark.shield")
+                        .accessibilityIdentifier("reader.offlineOK")
+                    Text("\(report.hasBody ? "有正文" : "没有正文") · 原评论 \(report.comments) 条")
+                    LabeledContent("本地附件 \(report.files) 个",
+                                   value:ByteCountFormatter.string(fromByteCount:report.bytes,countStyle:.file))
+                    if report.unavailable > 0 {
+                        Text("另有 \(report.unavailable) 处未保存到本机，未计入校验。").foregroundStyle(.secondary)
+                    }
+                }
+                if let message { Text(message).font(.callout) }
+                Button("校验离线内容",systemImage:"checkmark.shield") {
+                    message = nil
+                    report = nil
+                    checking = true
+                }.accessibilityIdentifier("reader.verifyOffline")
+            }
+        }
+        .task(id:checking) {
+            guard checking else { return }
+            do {
+                let value = try await store.library.verifyOffline(snapshot)
+                guard !Task.isCancelled else { return }
+                report = value
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = "校验未通过。请确认设备已解锁后重试，或检查其他版本和备份。原件未改动。"
+            }
+            checking = false
+        }
+    }
+}
+
 private struct WebDestination: Identifiable {
     let id: URL
 }
@@ -228,7 +277,9 @@ private struct ReadingPage: View {
     @EnvironmentObject private var cloud: Cloud
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var document: ReadingDocument
+    @State private var document = ReadingDocument("")
+    @State private var renderedBody:String?
+    @State private var supplemental:[Asset] = []
     @State private var position: Int?
     @State private var endVisible = false
     private var progress: Double { endVisible && !document.blocks.isEmpty ? 1 : document.progress(at: position) }
@@ -248,9 +299,25 @@ private struct ReadingPage: View {
     private var root: URL { store.library.saved(clip.id) }
     private var positionKey: String { "reading.position." + clip.id.uuidString }
 
-    init(clip: Clip) {
-        self.clip = clip
-        _document = State(initialValue: ReadingDocument(clip.displayBody))
+    init(clip:Clip) { self.clip = clip }
+
+    // SwiftUI recreates the view when queue or playback state changes. Parse
+    // once per body revision and never publish a cancelled revision.
+    @MainActor private func layoutDocument() async {
+        let text = clip.displayBody
+        guard renderedBody != text else { return }
+        let prior = renderedBody
+        guard let next = try? await ReadingDocument.layout(text), !Task.isCancelled else { return }
+        document = next
+        supplemental = next.extraMedia(in:clip.assets)
+        renderedBody = text
+        if prior != nil {
+            position = -1
+            UserDefaults.standard.removeObject(forKey:positionKey)
+        } else if style.remember, let index = UserDefaults.standard.object(forKey:positionKey) as? Int,
+                  next.blocks.indices.contains(index) {
+            position = index
+        }
     }
 
     var body: some View {
@@ -282,25 +349,17 @@ private struct ReadingPage: View {
             .confirmationDialog("将此收藏及全部版本移到回收站？", isPresented: $confirmTrash, titleVisibility: .visible) {
                 Button("移到回收站", role: .destructive) { store.moveToTrash(clip) }
             } message: { Text("可在回收站恢复。不会删除 115 归档。") }
-            .onAppear {
-                if style.remember, let index = UserDefaults.standard.object(forKey: positionKey) as? Int,
-                   document.blocks.indices.contains(index) { position = index }
-                updateIdle()
-            }
+            .onAppear { updateIdle() }
+            .task(id:clip.displayBody) { await layoutDocument() }
             .onChange(of: store.editTarget, initial: true) { _, target in
                 guard target == clip.id else { return }
                 store.editTarget = nil
                 if panel == nil { edit(notes: true) }
             }
             .onChange(of: position) { _, current in
-                if style.remember, let current, current >= -1 {
+                if renderedBody == clip.displayBody, style.remember, let current, current >= -1 {
                     UserDefaults.standard.set(min(current, document.blocks.count - 1), forKey: positionKey)
                 }
-            }
-            .onChange(of: clip.displayBody) { _, body in
-                document = ReadingDocument(body)
-                position = -1
-                UserDefaults.standard.removeObject(forKey: positionKey)
             }
             .onChange(of: style.awake) { _, _ in updateIdle() }
             .onChange(of: scene) { _, _ in updateIdle() }
@@ -314,12 +373,27 @@ private struct ReadingPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 19) {
                 header.id(-1)
-                ForEach(document.blocks) { block in
-                    paragraph(block).id(block.id)
+                if renderedBody != clip.displayBody {
+                    ProgressView("正在排版…")
+                } else {
+                    ForEach(document.blocks) { block in
+                        paragraph(block).id(block.id)
+                    }
+                    if style.format == .rich || document.blocks.isEmpty {
+                        ForEach(supplemental) { asset in
+                            if let path = asset.path {
+                                if asset.role == .video {
+                                    PlaybackMovieButton(clip:clip,id:asset.id,url:root.appending(path:path))
+                                } else {
+                                    picture(asset,path:path)
+                                }
+                            }
+                        }
+                    }
+                    footer.id(document.blocks.count)
+                        .onAppear { endVisible = true }
+                        .onDisappear { endVisible = false }
                 }
-                footer.id(document.blocks.count)
-                    .onAppear { endVisible = true }
-                    .onDisappear { endVisible = false }
             }
             .scrollTargetLayout()
             .frame(maxWidth: 738, alignment: .leading)
@@ -362,12 +436,9 @@ private struct ReadingPage: View {
                         .font(.footnote).multilineTextAlignment(.leading)
                 }
             }
-            if document.blocks.isEmpty && !clip.assets.isEmpty {
-                if let first = clip.pictures.first(where: { $0.path != nil }), let path = first.path {
-                    picture(first, path: path)
-                } else if let video = clip.assets.first(where: { $0.role == .video && $0.path != nil }), let path = video.path {
-                    PlaybackMovieButton(clip: clip, id: video.id, url: root.appending(path: path))
-                }
+            if renderedBody == clip.displayBody, document.blocks.isEmpty, supplemental.isEmpty,
+               let first = clip.pictures.first(where:{ $0.path != nil }), let path = first.path {
+                picture(first,path:path)
             }
         }
     }
@@ -422,6 +493,7 @@ private struct ReadingPage: View {
             Button("原评论 · \(clip.comments.count) 条", systemImage: "bubble.left.and.bubble.right") { panel = .comments }
             Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
             Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
+                .accessibilityIdentifier("reader.source")
             if store.hasReadingList && !clip.isArchived {
                 Button("归档并读下一篇", systemImage: "archivebox") { store.archiveAndNext(clip) }
             }
@@ -606,6 +678,7 @@ private struct ReadingPage: View {
                 Text(clip.provenance + " · " + clip.adapter).font(.caption).foregroundStyle(.secondary)
                 ForEach(clip.warnings.indices, id: \.self) { Text(clip.warnings[$0]).foregroundStyle(.orange) }
             }
+            OfflineCheck(snapshot:clip.id).id(clip.id)
             let versions = store.clips.filter { $0.item == clip.item }
             if versions.count > 1 {
                 Section("切换版本") {
@@ -721,9 +794,18 @@ private struct RelatedReading: View {
 struct Article: View {
     let text: String
     private var style = ReaderTypography()
+    @State private var document = ReadingDocument("")
+    @State private var rendered:String?
+    init(text:String) { self.text = text }
+
     var body: some View {
-        let document = ReadingDocument(text)
-        if document.blocks.isEmpty {
+        if rendered != text {
+            ProgressView("正在排版…").task(id:text) {
+                guard let next = try? await ReadingDocument.layout(text), !Task.isCancelled else { return }
+                document = next
+                rendered = text
+            }
+        } else if document.blocks.isEmpty {
             Text("暂未取得正文，请检查来源或附件。").font(.callout).foregroundStyle(.secondary)
         } else {
             ForEach(document.blocks) { block in
@@ -852,7 +934,7 @@ private struct PhotoDeck: View {
                             HStack(spacing: 32) {
                                 Button("上一张", systemImage: "chevron.left") { index -= 1 }.disabled(index == 0)
                                 if saving { ProgressView() }
-                                else {
+                                else if url.pathExtension != "svg" {
                                     Button("保存到照片", systemImage: "square.and.arrow.down") { save(url) }
                                 }
                                 ShareLink(item: url)
@@ -930,11 +1012,17 @@ private struct Photo:View {
         Group {
             if let image { Image(uiImage:image).resizable().scaledToFit().accessibilityLabel("归档图片") }
             else if loading { ProgressView().accessibilityLabel("正在载入图片") }
+            else if url.pathExtension == "svg" { Label("SVG 已归档，系统无法预览",systemImage:"doc").font(.caption) }
             else { Image(systemName:"photo").accessibilityLabel("图片预览不可用") }
         }.task(id:url) {
             loading = true
             image = nil
             let limit = maxPixel
+            if url.pathExtension == "svg" {
+                let decoded = try? await VectorPreview.image(url,limit:limit)
+                if !Task.isCancelled { image = decoded; loading = false }
+                return
+            }
             let decoded = await Task.detached {
                 guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
                       let img = CGImageSourceCreateThumbnailAtIndex(src,0,[

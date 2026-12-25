@@ -1581,7 +1581,7 @@ private final class MarkdownDOM {
                 role = .thumbnail
             }
             guard let url = add(source,role,alt) else { return alt.replacingOccurrences(of:"<",with:"&lt;") }
-            return "![\(alt)](\(url))"
+            return "![\(BundleIO.imageLabel(alt))](\(url))"
         case "video":
             _ = add(e.field("poster"),.cover,nil)
             _ = add(e.field("src") ?? (try? e.select("source").first()?.attr("src")),.video,nil)
@@ -1616,7 +1616,13 @@ private final class MarkdownDOM {
         case "h1","h2","h3","h4","h5","h6": return "\n\n" + String(repeating:"#",count:Int(tag.suffix(1)) ?? 2) + " " + clean + "\n\n"
         case "p","section","div","figure","figcaption": return clean.isEmpty ? "" : "\n\n"+clean+"\n\n"
         case "blockquote": return "\n\n> " + clean.replacingOccurrences(of:"\n",with:"\n> ") + "\n\n"
-        case "a": return resolve(e.field("href")).map { "[\(value)](\($0))" } ?? value
+        case "a":
+            guard let address = resolve(e.field("href")) else { return value }
+            if value.contains("![") {
+                // Keep the navigation target separate from the local picture.
+                return value + "\n\n[查看链接](\(address))"
+            }
+            return "[\(value)](\(address))"
         case "strong","b": return "**"+value+"**"
         case "em","i": return "*"+value+"*"
         case "code": return "\u{60}"+value+"\u{60}"

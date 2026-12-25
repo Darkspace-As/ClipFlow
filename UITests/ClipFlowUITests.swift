@@ -42,6 +42,19 @@ final class ClipFlowUITests:XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertEqual(title.label,token)
         capture("阅读页")
+        func reveal(_ id:String) -> XCUIElement {
+            let control = find(id)
+            for _ in 0..<4 {
+                if control.waitForExistence(timeout:1), control.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(control.isHittable,app.debugDescription)
+            return control
+        }
+        reveal("reader.source").tap()
+        reveal("reader.verifyOffline").tap()
+        XCTAssertTrue(find("reader.offlineOK").waitForExistence(timeout:15),app.debugDescription)
+        capture("本机快照校验")
     }
 
     @MainActor func testEmptyFolderSurvivesRelaunch() {

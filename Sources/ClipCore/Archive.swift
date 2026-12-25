@@ -18,13 +18,14 @@ extension URL {
         else { throw Problem("只允许普通文件。") }
         return size.intValue
     } }
-    func digest<H: HashFunction>(_ type: H.Type, range: Range<Int>? = nil) throws -> String {
+    func digest<H: HashFunction>(_ type: H.Type, range: Range<Int>? = nil, cancellable:Bool = false) throws -> String {
         let file = try FileHandle(forReadingFrom: self)
         defer { try? file.close() }
         var remaining = try range?.count ?? bytes
         if let range { try file.seek(toOffset: UInt64(range.lowerBound)) }
         var hash = H()
         while remaining > 0 {
+            if cancellable { try Task.checkCancellation() }
             guard let data = try file.read(upToCount: min(remaining, 1 << 20)), !data.isEmpty
             else { throw Problem("文件读取不完整。") }
             hash.update(data: data)
@@ -41,10 +42,10 @@ struct Record: Codable, Equatable {
     var path: String
     var size: Int
     var sha256: String
-    init(_ path: String, in folder: URL) throws {
+    init(_ path: String, in folder: URL, cancellable:Bool = false) throws {
         self.path = path
         size = try folder.at(path).bytes
-        sha256 = try folder.at(path).digest(SHA256.self)
+        sha256 = try folder.at(path).digest(SHA256.self,cancellable:cancellable)
     }
 }
 
@@ -65,9 +66,12 @@ public enum BundleIO {
     static func valid(_ path: String) -> Bool {
         if fixed.contains(path) { return true }
         guard path.wholeMatch(of: #/assets/[0-9]{1,4}\.[a-z0-9]{1,6}/#) != nil else { return false }
-        return Receipt.allowed.contains((path as NSString).pathExtension)
+        return path.hasSuffix(".svg") || Receipt.allowed.contains((path as NSString).pathExtension)
     }
-    static func limit(_ name: String) -> Int { fixed.contains(name) ? 24 << 20 : 512 << 20 }
+    static func limit(_ name:String) -> Int {
+        if name.hasSuffix(".svg") { return PassiveSVG.limit }
+        return fixed.contains(name) ? 24 << 20 : 512 << 20
+    }
 
     static func validate(_ clip: Clip) throws {
         let ids = Set(clip.assets.map(\.id))
@@ -97,6 +101,13 @@ public enum BundleIO {
         for match in (clip.markdown + "\n" + clip.displayBody).matches(of: #/\]\((assets/[^)]*)\)/#) {
             guard paths.contains(String(match.1)) else { throw invalid }
         }
+    }
+
+    static func imageLabel(_ value:String) -> String {
+        value.components(separatedBy:.newlines).joined(separator:" ")
+            .replacingOccurrences(of:"\\",with:"&#92;")
+            .replacingOccurrences(of:"[",with:"&#91;").replacingOccurrences(of:"]",with:"&#93;")
+            .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;")
     }
 
     static func article(_ c: Clip) throws -> String {
@@ -153,7 +164,7 @@ public enum BundleIO {
             }
             if !c.markdown.contains("](\(path))") {
                 let prefix = a.role.picture ? "!" : ""
-                lines.append("\(prefix)[\(a.caption ?? a.role.rawValue)](\(path))")
+                lines.append("\(prefix)[\(imageLabel(a.caption ?? a.role.rawValue))](\(path))")
             }
         }
         lines += ["[个人笔记与摘录](personal.md) · [原评论](comments.md)"]
@@ -242,7 +253,11 @@ public enum BundleIO {
         return files
     }
 
-    public static func check(_ folder: URL) throws -> Clip {
+    public static func check(_ folder:URL) throws -> Clip {
+        try validated(folder,cancellable:false)
+    }
+
+    static func validated(_ folder:URL, cancellable:Bool) throws -> Clip {
         let paths = try inventory(folder)
         let manifest = try folder.at("manifest.json").read(Manifest.self)
         let required = manifest.version == 1 ? legacy : fixed
@@ -250,7 +265,7 @@ public enum BundleIO {
               Set(manifest.files.map(\.path)) == Set(paths).subtracting(["manifest.json"]),
               required.isSubset(of:paths) else { throw invalid }
         for file in manifest.files {
-            guard try Record(file.path,in:folder) == file else { throw invalid }
+            guard try Record(file.path,in:folder,cancellable:cancellable) == file else { throw invalid }
         }
         var c = try folder.at("metadata.json").read(Clip.self)
         c.comments = try folder.at("comments.json").read([Comment].self)
@@ -260,6 +275,9 @@ public enum BundleIO {
               Set(paths) == required.union(c.assets.compactMap(\.path)),
               try c.assets.allSatisfy({ a in
                   guard let path = a.path else { return true }
+                  if path.hasSuffix(".svg") {
+                      guard a.role.picture, a.type == "image/svg+xml", isStaticVector(folder.at(path)) else { return false }
+                  }
                   return try folder.at(path).bytes == a.size
               }) else { throw invalid }
         return c
@@ -268,6 +286,7 @@ public enum BundleIO {
         _ = try check(folder)
         let archive = try Archive(url:url, accessMode:.create)
         for name in try inventory(folder).sorted() {
+            try Task.checkCancellation()
             try archive.addEntry(with:name, relativeTo:folder)
         }
     }
@@ -289,6 +308,7 @@ public enum BundleIO {
             defer { try? handle.close() }
             var written = 0
             let crc = try archive.extract(entry) { data in
+                try Task.checkCancellation()
                 written += data.count
                 total += data.count
                 guard written <= entry.uncompressedSize, total <= 850 << 20 else { throw invalid }
@@ -296,7 +316,7 @@ public enum BundleIO {
             }
             guard written == entry.uncompressedSize, crc == entry.checksum else { throw invalid }
         }
-        let clip = try check(folder)
+        let clip = try validated(folder,cancellable:true)
         success = true
         return clip
     }

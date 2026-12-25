@@ -223,6 +223,14 @@ public struct Options: Codable {
     public var sourceOnly = false
     public init() {}
 }
+public struct OfflineReport:Sendable {
+    public let files:Int
+    public let bytes:Int64
+    public let unavailable:Int
+    public let comments:Int
+    public let hasBody:Bool
+}
+
 public actor Library {
     public nonisolated let inbox: Inbox
     private var root: URL { inbox.root.at("Library") }
@@ -651,6 +659,7 @@ public actor Library {
         switch ext {
         case "jpg": return data.starts(with:[0xff,0xd8,0xff])
         case "png": return data.starts(with:[137,80,78,71,13,10,26,10])
+        case "svg": return PassiveSVG.accepts(data)
         case "gif": return data.starts(with:"GIF8".utf8)
         case "webp": return data.starts(with:"RIFF".utf8) && data.dropFirst(8).starts(with:"WEBP".utf8)
         case "avif": return data.dropFirst(4).starts(with:"ftypavif".utf8)
@@ -738,13 +747,45 @@ public actor Library {
         return try export(selected,zipped:true)
     }
 
+    /// Verify the immutable files and apply the current personal overlay before
+    /// export. Never silently replace a newer note with an old reader's copy.
+    private func checkedSnapshot(_ id:UUID) throws -> Clip {
+        try recoverPendingBackup()
+        var value = try BundleIO.validated(saved(id),cancellable:true)
+        guard value.id == id else { throw BundleIO.invalid }
+        let edits = personal(value.item)
+        if fm.fileExists(atPath:edits.path) {
+            value.personal = try edits.read(Personal.self)
+            try BundleIO.validate(value)
+        }
+        return value
+    }
+
+    public func verifyOffline(_ id:UUID) throws -> OfflineReport {
+        let item = try checkedSnapshot(id)
+        let saved = item.assets.compactMap(\.size)
+        let pending = item.unloadedImages ?? 0
+        guard pending >= 0, pending <= Int.max - item.assets.count else { throw BundleIO.invalid }
+        return OfflineReport(files:saved.count,bytes:saved.reduce(Int64(0)) { $0 + Int64($1) },
+                             unavailable:item.assets.count - saved.count + pending,
+                             comments:item.comments.count,hasBody:item.displayBody.blankNil != nil)
+    }
+
     public func export(_ clip:Clip, zipped:Bool) throws -> URL {
         let temp = fm.temporaryDirectory.at(UUID().uuidString)
         let folder = temp.at("ClipFlow-" + clip.id.uuidString)
         var handedOff = false
         defer { if !handedOff { try? fm.removeItem(at:temp) } }
-        _ = try BundleIO.check(saved(clip.id))
-        try BundleIO.write(clip,files:saved(clip.id),to:folder)
+        var current = try checkedSnapshot(clip.id)
+        guard current.item == clip.item, current.isTrashed == clip.isTrashed,
+              current.personal.hidden == clip.personal.hidden else {
+            throw Problem("收藏状态已改变，请刷新后再导出。")
+        }
+        // Older archives derive collection bounds at read time.
+        if current.personal.firstCollectedAt == nil { current.personal.firstCollectedAt = clip.personal.firstCollectedAt }
+        if current.personal.lastCollectedAt == nil { current.personal.lastCollectedAt = clip.personal.lastCollectedAt }
+        try Task.checkCancellation()
+        try BundleIO.write(current,files:saved(clip.id),to:folder)
         if !zipped { handedOff = true; return folder }
         let zip = folder.appendingPathExtension("zip")
         try BundleIO.zip(folder,to:zip)
@@ -763,15 +804,20 @@ public actor Library {
         } else {
             _ = try BundleIO.check(source)
             try temp.at("assets").mkdir()
-            for name in try BundleIO.inventory(source) { try fm.copyItem(at:source.at(name),to:temp.at(name)) }
+            for name in try BundleIO.inventory(source) {
+                try Task.checkCancellation()
+                try fm.copyItem(at:source.at(name),to:temp.at(name))
+            }
             c = try BundleIO.check(temp)
         }
+        try Task.checkCancellation()
         let destination = saved(c.id)
         if fm.fileExists(atPath:destination.path) {
             try checkDuplicate(c,from:temp)
         } else {
             guard try !entries().contains(where:{ $0.item == c.item && $0.identity != c.identity })
             else { throw Problem("归档标识与已有来源冲突。") }
+            try Task.checkCancellation()
             try fm.moveItem(at:temp,to:destination)
         }
         return c

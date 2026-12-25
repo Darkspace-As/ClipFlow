@@ -4,8 +4,8 @@ import ZIPFoundation
 
 /// Paragraph identities are relative to one immutable snapshot. Never reuse
 /// a rendered or shortened card for the reader, clipboard or printable text.
-public struct ReadingDocument {
-    public struct Block: Identifiable {
+public struct ReadingDocument: Sendable {
+    public struct Block: Identifiable, Sendable {
         public let id: Int
         public let raw: String
         public let heading: Int
@@ -27,6 +27,16 @@ public struct ReadingDocument {
     }
 
     public let blocks: [Block]
+
+    public static func layout(_ text:String) async throws -> ReadingDocument {
+        try Task.checkCancellation()
+        let work = Task.detached(priority:.userInitiated) { ReadingDocument(text) }
+        let document = await withTaskCancellationHandler {
+            await work.value
+        } onCancel: { work.cancel() }
+        try Task.checkCancellation()
+        return document
+    }
 
     public init(_ markdown: String) {
         var result: [Block] = []
@@ -76,6 +86,57 @@ public struct ReadingDocument {
         }
         flush()
         blocks = result
+    }
+
+    /// Keep user files and gallery-only media visible when the body also
+    /// contains text. Inline images, comments and site decorations stay separate.
+    public func extraMedia(in assets:[Asset]) -> [Asset] {
+        let inline = Set(blocks.compactMap(\.imagePath))
+        return assets.filter { asset in
+            guard let path = asset.path, asset.result == .saved, !inline.contains(path) else { return false }
+            return [.image,.screenshot,.video].contains(asset.role)
+        }.sorted { $0.order < $1.order }
+    }
+
+    static func localizeImages(_ markdown:String,paths:[String:String]) -> String {
+        guard !paths.isEmpty && markdown.contains("![") else { return markdown }
+        var fence:String?
+        return markdown.components(separatedBy:"\n").map { line in
+            let stripped = line.trimmingCharacters(in:.whitespaces)
+            if let marker = fence {
+                if stripped.hasPrefix(marker), stripped.allSatisfy({ $0 == marker.first }) { fence = nil }
+                return line
+            }
+            if stripped.hasPrefix("~~~") || stripped.hasPrefix("```") {
+                fence = String(stripped.prefix(while:{ $0 == stripped.first }))
+                return line
+            }
+            guard line.contains("![") else { return line }
+            var result = "", start = line.startIndex, ticks = 0
+            for match in line.matches(of:#/!\[[^\]\n]*\]\(/#) {
+                guard match.range.lowerBound >= start else { continue }
+                let before = line[start..<match.range.lowerBound]
+                ticks += before.filter { $0 == "`" }.count
+                result += before
+                start = match.range.lowerBound
+                guard !before.hasSuffix("\\"), ticks.isMultiple(of:2) else { continue }
+                var depth = 0
+                for pos in line[match.range.upperBound...].indices {
+                    if line[pos] == "(" { depth += 1 }
+                    if line[pos] == ")" {
+                        if depth == 0 {
+                            if let path = paths[String(line[match.range.upperBound..<pos])] {
+                                result += line[match.range] + path
+                                start = pos
+                            }
+                            break
+                        }
+                        depth -= 1
+                    }
+                }
+            }
+            return result + line[start...]
+        }.joined(separator:"\n")
     }
 
     public func matching(_ query: String) -> [Block] {
