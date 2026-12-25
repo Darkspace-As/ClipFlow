@@ -12,7 +12,8 @@ OUTPUT = ROOT / "docs/platforms"
 STATES = "未开始 已识别 基础适配待验证 基础适配已验证 部分可用 需授权 受限阻塞 深度适配完成".split()
 HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口 分享接收 链接识别 稳定ID 标题 正文或说明 作者 "
           "发布原文时间 图片引用 实存图片 视频作品链接 原评论实取 Markdown与ZIP 样本 预期关键词 日期 批次 测试方式 "
-          "结果 状态 阻塞原因 后续 缺口复查 主动收录验证 主动样本 摘录出处 命中词 选文或坐标字符 附件数 实存字节 主动输入复核日期 最新限制与依据").split()
+          "结果 状态 阻塞原因 后续 缺口复查 主动收录验证 主动样本 摘录出处 命中词 选文或坐标字符 附件数 实存字节 主动输入复核日期 主动输入限制与依据 "
+          "本轮复查日期 本轮入口 本轮样本 核对词或文件SHA256 本轮分区字数 本轮文档字节 本轮结果与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -82,6 +83,59 @@ def share_reports(folder=None):
     return rows
 
 
+ROUND_ROUTES = {"provided":"本人提供 · 模拟", "blocked":"未获原页", "rendered":"实页 DOM 回放",
+                "pdf":"Swift 直连 PDF 原件", "readable":"原站公开文本投影回放"}
+
+
+def round_reports(folder=None):
+    """Only independently reviewed HTML/JSON and real DOM are main-matrix passes."""
+    definitions, _, checks = read()
+    history = share_reports()
+    rows = {}
+    for line in (OUTPUT / "ROUND_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
+        row = json.loads(line)
+        n, route = row["number"], row["route"]
+        assert n not in rows and row["platform"] == definitions[n][0]
+        assert route in ROUND_ROUTES and row["date"] and row["note"]
+        original = checks[n][1]
+        assert (route == "provided") == (original["transport"] == "synthetic")
+        rows[n] = row
+        if route in {"provided", "blocked"}:
+            assert "report" not in row and not original.get("review")
+            continue
+        item = row["report"]
+        assert item["number"] == n and item["platform"] == row["platform"]
+        assert item["transport"] == route and item["zip"] and not item["attempted"]
+        assert row["sample"].startswith("https://") and row["expected"]
+        if route == "pdf":
+            assert not original.get("review") and item["localBytes"] > 0
+            assert re.fullmatch("[0-9a-f]{64}",row["expected"]) and item["sha256"] == row["expected"]
+            suffix = "live"
+        elif route == "readable":
+            assert not original.get("review") and item["length"] > 0 and item["body"]
+            assert item["result"] == "部分取得" and row["lines"] > 0
+            assert re.fullmatch("[0-9a-f]{64}",row["sourceSHA256"])
+            suffix = "text"
+        else:
+            assert original["review"] and original["transport"] == "rendered"
+            assert all(row[k] == original[k] for k in ("sample","expected"))
+            assert all(item[k] == original[k] for k in item if k not in ("attempted","saved"))
+            suffix = "render"
+        if folder:
+            file = folder / f"{n}-{suffix}.json"
+            if not file.is_file() or json.loads(file.read_text(encoding="utf8")) != item:
+                raise SystemExit(f"Round report mismatch: {n}")
+            if route == "readable":
+                import hashlib
+                raw = (folder / f"{n}.txt").read_bytes()
+                if hashlib.sha256(raw).hexdigest() != row["sourceSHA256"] or len(raw.split(b"\n")) != row["lines"]:
+                    raise SystemExit(f"Public text mismatch: {n}")
+    assert set(rows) == set(history) and len(rows) == 30
+    if folder:
+        print("Round reports OK:", sum("report" in r for r in rows.values()))
+    return rows
+
+
 def check_replay(folder):
     """Compare offline core output, including failures, without storing source data."""
     _, _, records = read()
@@ -116,7 +170,8 @@ def render():
     out.writerow(HEADER)
     stats, groups = Counter(), {}
     followups = share_reports()
-    inputs = []
+    rounds = round_reports()
+    inputs, probes = [], []
     registry = []
     for n, (platform, name, domains, short, kind, pattern, selectors) in definitions.items():
         url, key = samples[n]
@@ -128,6 +183,12 @@ def render():
         if report:
             stats[report["transport"]] += 1
             inputs.append("\t".join([str(n), shared["sample"], shared["expected"], shared["input"], shared["via"] or "-"]))
+        current = rounds.get(n,{})
+        route = current.get("route")
+        probe = current.get("report",{})
+        if route in {"readable","pdf"}:
+            stats[route] += 1
+            probes.append("\t".join([str(n),current["sample"],current["expected"],route]))
         private = url == "-"
         real = bool(row) and method != "synthetic"
         ok = row.get("review", False)
@@ -137,7 +198,7 @@ def render():
         elif ok:
             status = "基础适配已验证"
         elif real:
-            status = "部分可用" if row["title"] or row["body"] or report else "受限阻塞"
+            status = "部分可用" if row["title"] or row["body"] or report or probe else "受限阻塞"
         assert status in STATES
         stats[status] += 1
         stats["直接"] += int(ok and method in {"html", "oembed", "api"})
@@ -172,6 +233,9 @@ def render():
                      shared.get("sample",""), shared.get("via") or "", shared.get("expected",""),
                      report.get("length",""), report.get("attachments",""), report.get("localBytes",""),
                      shared.get("date",""), shared.get("note","")])
+        line.extend([current.get("date",""), ROUND_ROUTES.get(route,""), current.get("sample",""),
+                     current.get("expected",""), probe.get("length","") if route == "readable" else "",
+                     probe.get("localBytes","") if route == "pdf" else "", current.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -183,6 +247,8 @@ def render():
 登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中 Swift 直接联网 {stats['直接']} 项，真实输入回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
+
+[最近轮换](ROUND_CHECKS.jsonl)另有 {stats['readable']} 项原站公开文本投影与 {stats['pdf']} 项 PDF 原件实测，保持部分可用。文本投影不验证客户端取页或页面 DOM，文档恢复不验证帖子正文。原始测试与本轮路径分列，同一平台不重复计数。
 
 ## 批次
 
@@ -200,7 +266,7 @@ def render():
 |编号|平台|ID|域名|短链|默认类型|状态|路径提取|
 |---|---|---|---|---|---|---|---|
 """
-    return {"SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
+    return {"ROUND_INPUTS.tsv":"\n".join(probes)+"\n", "SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
 
 
 if __name__ == "__main__":
@@ -208,7 +274,11 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--check-replay", type=Path, metavar="DIR", help="compare one offline probe JSON per recorded replay")
     parser.add_argument("--check-shared", type=Path, metavar="DIR", help="compare offline selection and location reports")
+    parser.add_argument("--check-round", type=Path, metavar="DIR", help="compare text projections, DOM replays and original PDF receipt")
     args = parser.parse_args()
+    if args.check_round:
+        round_reports(args.check_round)
+        args.check = True
     if args.check_shared:
         share_reports(args.check_shared)
         args.check = True

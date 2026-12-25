@@ -44,8 +44,24 @@ python3 Scripts/platforms.py --check-shared /path/to/selection-reports
 
 每次运行的 JSON 按编号保存成 `67.json` 等文件。脚本编译阶段可能需要依赖缓存。实际回放可先构建，再把已编译的 Breadth 放在 `unshare --net` 中执行。地址和词从 TSV 取，若有出处则设置 `CLIPFLOW_VIA`，截图另设 `CLIPFLOW_SCREENSHOT=1`。本地模式的 WebClient 拒绝网络请求。必须核对原始选区、来源、实际摘录出处、全文检索、Markdown 标注、附件字节和独立资料区恢复。此处对选文标题的命中只说明自动生成的预览标题包含关键词，未从网站提取作者或原始标题。
 
+## 复核可见分区、原件和原始页面
+
+从 `6c374f7` 继续的 [30 项轮换记录](ROUND_CHECKS.jsonl)按编号对齐前一轮复查。这里的 11 份报告包含两份原站页面回放、八份外部工具可见文本投影和一份实际文档。只有前两份同时具备新增网页主样本的独立证据。生成器将公开文本和 PDF 输入单列于 [ROUND_INPUTS.tsv](ROUND_INPUTS.tsv)。
+
+```sh
+CLIPFLOW_RENDERED=1 CLIPFLOW_HTML_FILE=/path/to/visible.html bash docs/verification/breadth.sh 17
+CLIPFLOW_READABLE_FILE=/path/to/116.txt bash docs/verification/breadth.sh 116
+CLIPFLOW_LIVE=1 CLIPFLOW_FILING=1 bash docs/verification/breadth.sh 41
+python3 Scripts/platforms.py --check-round /path/to/round-reports
+```
+
+- 原站 DOM 在不登录的桌面浏览器中打开清单单篇，禁用音视频和跨页跳转，核对地址未变化。使用 `Share/Preprocess.js` 的完成回调取得 HTML。17、111 的不取图报告保存为 `17-render.json`、`111-render.json`。17 另在同一快照启用图片并恢复封面，实存计入主矩阵。
+- 文本投影取公开页面读取工具的整份连续可见行，排除工具元信息、行号、链接编号、标题及列表排版符和按钮外围标记。每行去首尾空白，保持空行顺序，以 LF 连接并编码为 UTF-8。不得从搜索摘要拼接，不能按预期词选段。程序只做纯文本转义，不填充 DOM 选择器。回放以 `116.txt` 和 `116-text.json` 等命名。每个输入保留 SHA-256、行数和来源。新页面变化需独立审阅。文本并非浏览器 DOM，不能推断网页直连或应用内加载成功。
+- 公开文档来自精确链接。报告为 `41-live.json`，第三列是独立原件的 SHA-256，核对清单、相对路径、实际恢复字节和散列。Linux 不运行 PDFKit。Apple 侧依照 [PDFDocument 的复制权限](https://developer.apple.com/documentation/pdfkit/pdfdocument/allowscopying)决定能否提取页面文字，使用 [Quick Look](https://developer.apple.com/documentation/swiftui/view/quicklookpreview%28_%3A%29)查看本地附件。均需在 Apple 端补验。
+- 所有原始输入均保留在本次测试区，不入库。仅凭仓库内报告不能重建原文。离线复核可以对已编译的探针使用 `unshare --net`，再运行报告一致性检查。不同探针共用构建目录时串行执行。
+
 ## 轮换顺序
 
-1. 先看“最新限制与依据”和“主动收录验证”列。矩阵“缺口复查”列只针对基线 af807d2 的 39 项，注明直接验证、浏览器回放、合成验证和访问限制。B 站等新增 9 项达到本轮样本门槛。本轮新增 17 项主动输入通过，保留原有网页提取限制。下一批在缺少实样的 NGA、LOFTER、Chiphell、QQ 音乐、Quora、IMDb、TripAdvisor、Etsy 与 Fandom 之间轮换，并在取得合法材料时复核前五个重点来源的实际加载页。遇验证即停止该来源，不重试同一受限地址。
-2. 按矩阵转到其余阻塞、部分可用和需本人提供的来源。复查短链真实落地、标题误配、卡片替代全文及失效图片。保留旧成果与失败输入。未取得真实资料的私密平台不计为通过。
+1. 先看矩阵末尾的“本轮结果与限制”。8 个受限来源依次为 NGA、LOFTER、Chiphell、QQ 音乐、Quora、IMDb、TripAdvisor 和 Fandom。有合法新单篇再测，避免重试同一挑战页。
+2. 轮换 16 个部分可用来源。优先争取 Etsy、Reddit、Medium 等真实原站 HTML 或可见 DOM。检查快手、微博、贴吧、公众号能否取得同一作品，保持未登录访问边界。四项私人来源需本人主动提供。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。

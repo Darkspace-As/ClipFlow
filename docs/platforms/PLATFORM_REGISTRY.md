@@ -2,9 +2,11 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 92 项，其中 Swift 直接联网 71 项，真实输入回放 21 项。部分可用 15 项，受限阻塞 9 项。实存正文图、封面或缩略图的来源 28 项，共 74 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 92 项，其中 Swift 直接联网 71 项，真实输入回放 21 项。部分可用 16 项，受限阻塞 8 项。实存正文图、封面或缩略图的来源 28 项，共 74 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
+
+[最近轮换](ROUND_CHECKS.jsonl)另有 8 项原站公开文本投影与 1 项 PDF 原件实测，保持部分可用。文本投影不验证客户端取页或页面 DOM，文档恢复不验证帖子正文。原始测试与本轮路径分列，同一平台不重复计数。
 
 ## 批次
 
@@ -142,7 +144,7 @@
 |113|Yelp |yelp|yelp.com|yelp.to|地点|部分可用|`^/biz/([^/]+)(?=/\|$)`|
 |114|Amazon |amazon|amazon.com amazon.cn amazon.co.jp amazon.co.uk amazon.ca amazon.de amazon.fr amazon.in amazon.it amazon.es amazon.com.au|amzn.to a.co amzn.asia|商品|基础适配已验证|`/(?:dp\|gp/product)/([A-Z0-9]{10})(?=/\|$)`|
 |115|eBay |ebay|ebay.com ebay.co.uk ebay.de ebay.ca ebay.com.au|ebay.us|商品|部分可用|`^/itm/(?:[^/]+/)?([0-9]+)(?=/\|$)`|
-|116|Etsy |etsy|etsy.com|etsy.me|商品|受限阻塞|`/listing/([0-9]+)(?=/\|$)`|
+|116|Etsy |etsy|etsy.com|etsy.me|商品|部分可用|`/listing/([0-9]+)(?=/\|$)`|
 |117|Wikipedia |wikipedia|wikipedia.org|w.wiki|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |118|Fandom |fandom|fandom.com wikia.com|—|百科|受限阻塞|`^/wiki/([^?#]+)(?=/\|$)`|
 |119|Strava |strava|strava.com|strava.app.link|运动|基础适配已验证|`^/((?:activities\|routes\|segments)/[0-9]+)(?=/\|$)`|

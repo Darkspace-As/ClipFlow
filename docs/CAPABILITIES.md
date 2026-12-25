@@ -1,6 +1,6 @@
 # 采集能力与样本
 
-当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。新来源沿用 breadth/1，复查记录按固定编号和提交区分解析变化。前一轮新增 9 个通过样本。本轮复查剩余 30 个来源，其中 17 项通过主动输入或地点链接实测，仍缺对应主样本的直接提取。详见[复查结果](platforms/LIMITATIONS.md)与[主动输入证据](platforms/SHARE_CHECKS.jsonl)。评论深度和分页留待基础覆盖之后。
+当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。新来源沿用 breadth/1，复查记录按固定编号和提交区分解析变化。[最新复查](platforms/ROUND_CHECKS.jsonl)中腾讯视频和 Google Maps 经桌面浏览器的原站页面预处理通过，累计 92 项。8 份原站文本投影和 1 份直接下载的雪球文档分列部分可用。详见[复查结果](platforms/LIMITATIONS.md)与[主动输入证据](platforms/SHARE_CHECKS.jsonl)。评论深度和分页留待基础覆盖之后。
 
 核对日期 2026-12-24 至 25 日（UTC+8）。小红书、酷安和小黑盒 dom/2.7，抖音 dom/2.3，其他网页 dom/1.2，本机输入 local/1。本文把实际 HTTP 观测、输入结构测试和平台授权分开。已验证只指列明的测试条件。页面缺失、访问控制与权限未开通不推断为平台整体不可用。
 
