@@ -58,11 +58,12 @@ public struct PublicWeb: WebClient {
     }
     final class Redirects: NSObject, URLSessionTaskDelegate {
         let route: Route
-        init(_ route: Route) { self.route = route }
+        let follow: Bool
+        init(_ route: Route, follow:Bool = true) { self.route = route; self.follow = follow }
         func urlSession(_ session: URLSession, task: URLSessionTask,
             willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
             completionHandler: @escaping (URLRequest?) -> Void) {
-            guard let url = request.url else { completionHandler(nil); return }
+            guard follow, let url = request.url else { completionHandler(nil); return }
             var next = request
             if url.host != response.url?.host { next.setValue(nil,forHTTPHeaderField:"Referer") }
             Task {
@@ -72,6 +73,13 @@ public struct PublicWeb: WebClient {
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
+        if !image, let endpoint = PublicFeed.request(for:url) {
+            // A rotating feed can miss an older article. Only ever retry the original URL.
+            do {
+                let reply = try await fetch(endpoint,image:false,page:nil,feed:true)
+                if let entry = PublicFeed.decode(reply.data,source:url) { return entry }
+            } catch { try Task.checkCancellation() }
+        }
         guard !image, let target = EmbedCard.request(for:url) else {
             return try await fetch(url,image:image,page:nil)
         }
@@ -120,13 +128,13 @@ public struct PublicWeb: WebClient {
         request.setValue("ClipFlow/1.0 (iOS) Mobile",forHTTPHeaderField:"User-Agent")
         return request
     }
-    private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false) async throws -> Fetch {
+    private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false, feed:Bool = false) async throws -> Fetch {
         var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
         guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         guard await WebAccess.publicHost(url) else { throw Problem("地址无法解析或不是公共网络地址。") }
         try Task.checkCancellation()
         let filing = !image && !metadata && PublicFiling.accepts(url)
-        let accept = filing ? "application/pdf" : "text/html, application/xhtml+xml"
+        let accept = feed ? PublicFeed.types.joined(separator:", ") : filing ? "application/pdf" : "text/html, application/xhtml+xml"
         request.setValue(metadata ? "application/json" : image ? "image/*" : accept, forHTTPHeaderField:"Accept")
         if !image, PageAdapter.forURL(url).domestic {
             request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
@@ -136,9 +144,9 @@ public struct PublicWeb: WebClient {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForResource = 40
         let route = Route(start:url,image:image)
-        let session = URLSession(configuration:config,delegate:Redirects(route),delegateQueue:nil)
+        let session = URLSession(configuration:config,delegate:Redirects(route,follow:!feed),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
-        let limit = metadata ? 256 << 10 : image ? 20 << 20 : 5 << 20
+        let limit = feed ? PublicFeed.limit : metadata ? 256 << 10 : image ? 20 << 20 : 5 << 20
         #if os(Linux)
         let (data,response) = try await session.data(for:request)
         #else
@@ -152,7 +160,8 @@ public struct PublicWeb: WebClient {
         #endif
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
-              let mime = response.mimeType, metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
+              let mime = response.mimeType, feed ? (http.statusCode == 200 && PublicFeed.types.contains(mime) && final == url) :
+                metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
                 filing ? (http.statusCode == 200 && mime == "application/pdf" && final == url) : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
         return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
@@ -376,7 +385,9 @@ public actor Library {
                 }
                 if fetch.type == "application/json" {
                     origin = site.definition?.id == "stackoverflow" ? "Stack Exchange API 公开问题" : "官方 oEmbed 公开资料"
-                } else { origin = "公开链接" }
+                } else if fetch.type == "application/rss+xml" { origin = "Medium 公开 RSS 文章" }
+                else if fetch.type == "application/atom+xml" { origin = "Product Hunt 公开 Atom 发布说明" }
+                else { origin = "公开链接" }
             }
             if let document, let link {
                 try PublicFiling.capture(document,requested:link,to:temp,clip:&c)

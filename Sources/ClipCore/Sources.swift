@@ -448,6 +448,12 @@ struct PageAdapter: SourceAdapter {
             }
         }
         c.published = red?.published ?? date(c.publishedText) ?? c.published
+        if definition?.id == "medium", meta("clipflow:feed") == "medium", let text = c.publishedText {
+            let format = DateFormatter()
+            format.locale = Locale(identifier:"en_US_POSIX")
+            format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            c.published = format.date(from:text) ?? c.published
+        }
         if c.published == nil, domestic || ["wechat","weibo","tieba","ximalaya"].contains(definition?.id) { c.published = Self.localTime(c.publishedText) }
         let unique = Comments.merging([],with:visible)
         if unique.detached { c.warnings.append("部分回复关系异常，已保留内容并解除无效关联。") }
@@ -531,6 +537,16 @@ struct PageAdapter: SourceAdapter {
             } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
+        }
+        if definition?.id == "tieba", let root, c.bodyResult == .saved,
+           try root.select("img:not(.BDE_Smiley)").isEmpty(),
+           try root.text().wholeMatch(of:#/(?:\s*#[^#]+#\s*)*/#) != nil {
+            c.bodyResult = .partial
+            c.warnings.append("首楼只有话题或表情，未取得文字正文。")
+        }
+        if definition?.id == "medium", meta("clipflow:feed") == "medium", c.bodyResult == .saved {
+            c.bodyResult = .partial
+            c.warnings.append("仅取得公开订阅中的文章内容，未核实全文。")
         }
         if let site = definition?.id, ["imdb","trakt","yelp","tripadvisor","quora"].contains(site), c.bodyResult == .saved,
            let root, site != "quora" || root.hasClass("qu-truncateLines--6") {

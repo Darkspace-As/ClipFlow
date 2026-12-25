@@ -78,7 +78,7 @@ enum EmbedCard {
     }
 }
 
-private extension EmbedCard {
+extension EmbedCard {
     static func escaped(_ value:String) -> String {
         value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
             .replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;")
@@ -88,6 +88,9 @@ private extension EmbedCard {
         value.isEmpty ? "" : "<meta property=\"\(key)\" content=\"\(escaped(value))\">"
     }
 
+}
+
+private extension EmbedCard {
     static func page(_ source:URL,head:String,body:String = "") -> Fetch {
         let html = "<html><head>" + head + "</head><body>" + body + "</body></html>"
         return Fetch(data:Data(html.utf8),finalURL:source,type:"application/json")

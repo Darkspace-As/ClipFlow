@@ -11,6 +11,9 @@
 <shreddit-post id="t3_s1" author="Maker" post-title="Target" created-timestamp="2025-04-01T12:00:00Z" token="omit-me">
   <div slot="text-body">帖子正文</div>
 </shreddit-post>
+<div class="Post" id="t3_ab"><div data-click-id="text"></div></div>
+<div class="shot-media-container" data-shot-id="765"></div>
+<div data-click-id="omit-me" data-shot-id="omit-me"></div>
 <div class="card-wrap" mid="12345" data-mid="omit-me">分享</div>
 <div data-automation="aboutTheProperty" data-test="post-description" data-test-id="post-content"></div>
 <div data-automation="omit-me" data-test="omit-me" data-buy-box-listing-unavailable="omit-me"></div>
@@ -45,6 +48,8 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     result.html.includes('post-title="Target"'),
     result.html.includes('created-timestamp="2025-04-01T12:00:00Z"'),
     result.html.includes('mid="12345"'),
+    result.html.includes('data-click-id="text"'),
+    result.html.includes('data-shot-id="765"'),
     result.html.includes('data-automation="aboutTheProperty"'),
     result.html.includes('data-test="post-description"'),
     result.html.includes('data-test-id="post-content"'),

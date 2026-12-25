@@ -13,7 +13,13 @@ private final class Probe: WebClient {
             let reply = try await PublicWeb().get(url,image:image)
             if !image {
                 let method = reply.finalURL.host == "stackoverflow.com" ? "api" : "oembed"
-                transport = reply.type == "application/pdf" ? "pdf" : reply.type == "application/json" ? method : "html"
+                switch reply.type {
+                case "application/pdf": transport = "pdf"
+                case "application/json": transport = method
+                case "application/rss+xml": transport = "rss"
+                case "application/atom+xml": transport = "atom"
+                default: transport = "html"
+                }
             }
             return reply
         } catch {
@@ -76,7 +82,11 @@ private final class Probe: WebClient {
             }
             if let path = env["CLIPFLOW_HTML_FILE"] {
                 let data = try Data(contentsOf:URL(fileURLWithPath:path))
-                if path.hasSuffix(".json") {
+                if path.hasSuffix(".xml") {
+                    guard let card = PublicFeed.decode(data,source:url) else { exit(4) }
+                    receipt.input.html = String(decoding:card.data,as:UTF8.self)
+                    probe.transport = "offline-feed"
+                } else if path.hasSuffix(".json") {
                     guard let card = EmbedCard.decode(data,source:url) else { exit(4) }
                     receipt.input.html = String(decoding:card.data,as:UTF8.self)
                     probe.transport = number == 103 ? "offline-api" : "offline-oembed"
@@ -130,6 +140,18 @@ private final class Probe: WebClient {
         }
         func hit(_ text:String) -> Bool {
             args[3].split(separator:"|").contains { text.localizedCaseInsensitiveContains(String($0)) }
+        }
+        if ["rss","atom","offline-feed"].contains(probe.transport) {
+            try require(checked.provenance == c.provenance && c.bodyResult == .partial)
+            try require(checked.author != nil && checked.published != nil && checked.sourceID != nil)
+            if probe.transport != "offline-feed" {
+                try require(checked.provenance.contains(number == 77 ? "RSS" : "Atom"))
+            }
+        }
+        if env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            guard let key = args[3].split(separator:"|").first(where:{ checked.markdown.localizedCaseInsensitiveContains(String($0)) }) else { exit(7) }
+            let restored = try await dest.entries()
+            try require(Clip.catalog(restored,folder:.platform(platform.name),search:String(key)).count == 1)
         }
         if probe.transport == "readable" {
             try require(c.excerptOnly != true && c.selection == nil && c.bodyResult == .partial)

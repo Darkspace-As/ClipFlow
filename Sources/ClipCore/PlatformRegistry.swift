@@ -165,7 +165,7 @@ public enum PlatformRegistry {
         .init(105, "producthunt", "Product Hunt", "producthunt.com", "", "产品", "^/((?:products|posts)/[^/]+)(?=/|$)", "[data-test=post-description], .post-description"),
         .init(106, "devto", "DEV Community", "dev.to", "", "文章", "^/([^/]+/[^/]+)(?=/|$)", "#article-body, .crayons-article__body"),
         .init(107, "hashnode", "Hashnode", "hashnode.com hashnode.dev", "", "文章", "", ".article-content, .prose"),
-        .init(108, "codepen", "CodePen", "codepen.io", "cdpn.io", "代码", "^/[^/]+/(?:pen|full|details)/([A-Za-z0-9]+)(?=/|$)", ".pen-description, .pen-details"),
+        .init(108, "codepen", "CodePen", "codepen.io", "cdpn.io", "代码", "^/(?:editor/)?[^/]+/(?:pen|full|details)/([A-Za-z0-9]+|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})(?=/|$)", ".pen-description, .pen-details"),
         .init(109, "steam", "Steam Community", "steamcommunity.com", "", "游戏", "", ".workshopItemDescription, .guideTopDescription, .forum_op .content"),
         .init(110, "itch", "itch.io", "itch.io", "", "游戏", "^/([^/]+)$", ".formatted_description, .game_page .description"),
         .init(111, "google-maps", "Google Maps", "maps.google.com google.com/maps www.google.com/maps", "maps.app.goo.gl goo.gl/maps", "地点", "", "[itemprop=address], .place-description"),

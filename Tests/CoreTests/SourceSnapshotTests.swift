@@ -8,6 +8,17 @@ final class SourceSnapshotTests: XCTestCase {
         return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
     }
 
+    func testTopicAndSmileyAreNotProse() async throws {
+        let post = try await page("tieba.baidu.com/p/123","""
+            <h1>Example question</h1><div class="d_post_content"><img class="BDE_Smiley"
+            src="https://example.org/face.png"><a href="/hottopic/1">#话题#</a></div>
+            <div class="d_post_content">Somebody else's reply</div>
+            """)
+        XCTAssertEqual(post.bodyResult,.partial)
+        XCTAssertFalse(post.markdown.contains("reply"))
+        XCTAssertTrue(post.markdown.contains("话题"))
+    }
+
     func testVisibleOriginalOnDesktopAndSnapshot() async throws {
         func card(_ id:String) -> String {
             """
