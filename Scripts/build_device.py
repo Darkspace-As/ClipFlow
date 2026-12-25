@@ -1,4 +1,5 @@
 """Local development export. Never dispatch CI, upload, or alter portal profiles."""
+import argparse
 import json
 import os
 import plistlib
@@ -10,7 +11,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from delivery import preflight, publish
+from delivery import check_kit, preflight, publish
 from verify_ipa import APP, SHARE, WIDGET, ROOT, check, digest, verify
 
 
@@ -36,7 +37,7 @@ def validate_grants(info, signed, profile, team):
     return set(profile.get("ProvisionedDevices", []))
 
 
-def inspect(ipa, directory, team):
+def inspect(ipa, directory, team, required_device=None):
     # Inspect the package actually exported, not the pre-export .xcarchive.
     subprocess.run(["ditto", "-x", "-k", ipa, directory], check=True, timeout=180)
     common = None
@@ -52,6 +53,8 @@ def inspect(ipa, directory, team):
     for key in ("CLIPFLOW_IPHONE_DEVICE", "CLIPFLOW_IPAD_DEVICE"):
         if os.getenv(key):
             check(os.environ[key] in common, key + " is not covered by all three profiles")
+    if required_device:
+        check(required_device in common, "requested device missing from one or more profiles")
     return len(common)
 
 
@@ -77,12 +80,64 @@ def save_symbols(archive, stage, executables):
                               "dwarfSHA256": digest((destination / binary).read_bytes())}
 
 
+def export_options(settings):
+    style = settings.get("CODE_SIGN_STYLE", "Automatic").lower()
+    check(style in ("manual", "automatic"), "Unsupported signing style")
+    options = dict(method="debugging", destination="export", teamID=settings["DEVELOPMENT_TEAM"],
+                   signingStyle=style, manageAppVersionAndBuildNumber=False)
+    bundle = settings["BASE_BUNDLE_ID"]
+    profiles = {bundle + suffix: settings.get(f"CLIPFLOW_{kind}_PROFILE", "").strip()
+                for suffix, kind in [("", "APP"), (".Share", "SHARE"), (".Widget", "WIDGET")]}
+    if style == "manual":
+        check(all(profiles.values()) and len(set(profiles.values())) == 3,
+              "Manual signing requires three distinct development profile names or UUIDs")
+        options.update(provisioningProfiles=profiles, signingCertificate="Apple Development")
+    else:
+        check(not any(profiles.values()), "Set Manual signing or remove the three explicit profile settings")
+    return options
+
+
+def install_candidate(out, revision, settings, config, device):
+    # Only the verified export is eligible. Never install an .app taken from
+    # the build directory, and never uninstall an existing copy or erase data.
+    ipa, report = check_kit(out, revision)
+    check(report["signing"] == "Apple Development", "A signed development kit is required")
+    with tempfile.TemporaryDirectory(prefix="ClipFlow-install-") as tmp:
+        package = Path(tmp) / "local.ipa"
+        shutil.copyfile(ipa, package)
+        verified = verify(package, revision, settings["CURRENT_PROJECT_VERSION"], development=config)
+        check(verified["ipa"]["sha256"] == report["ipa"]["sha256"], "IPA changed before installation")
+        extracted = Path(tmp) / "readback"
+        inspect(package, extracted, settings["DEVELOPMENT_TEAM"], required_device=device)
+        check(preflight(signed=True) == revision, "checkout changed before installation")
+        for operation, destination in [(("install", "app"), extracted / APP),
+                                       (("process", "launch"), config["BASE_BUNDLE_ID"])]:
+            command = ["xcrun", "devicectl", "device", *operation, "--device", device, destination]
+            try:
+                subprocess.run(command, check=True, timeout=240, capture_output=True)
+            except (subprocess.SubprocessError, OSError):
+                raise ValueError(f"Device {operation[-1]} failed. Check pairing, Developer Mode and "
+                                 "the unlocked device in Xcode. The signed IPA is preserved.") from None
+            print("devicectl completed:", " ".join(operation))
+        print("Check the launch screen and Safari share manually on the device.")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install-on", choices=["iphone", "ipad"],
+                        help="Install and launch the current checked development kit on the specified device")
+    args = parser.parse_args()
+    device = None
+    if args.install_on:
+        key = "CLIPFLOW_" + args.install_on.upper() + "_DEVICE"
+        device = os.getenv(key, "").strip()
+        check(re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40}", device),
+              f"Set {key} to the registered device UDID, not a device name")
     check(sys.platform == "darwin" and shutil.which("xcodebuild"), "Requires macOS and full Xcode")
     revision = preflight(signed=True)
     subprocess.run([sys.executable, "-B", "Scripts/check_project.py"], cwd=ROOT, check=True, timeout=60)
     out = ROOT / "DerivedData" / ("Device-" + revision[:12])
-    check(not out.exists(), "Preserve or move the existing device kit first")
+    check(device or not out.exists(), "Preserve or move the existing device kit first")
     command = ["xcodebuild", "-project", "ClipFlow.xcodeproj", "-scheme", "ClipFlow",
                "-configuration", "Release", "-sdk", "iphoneos", "-destination", "generic/platform=iOS",
                "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "ENABLE_TESTABILITY=NO", "CLIPFLOW_REVISION=" + revision]
@@ -92,13 +147,15 @@ def main():
     config = {k: settings[k] for k in keys}
     team = settings.get("DEVELOPMENT_TEAM")
     check(team and config["BASE_BUNDLE_ID"] != "org.example.clipflow", "Set a registered team and Bundle ID")
+    options_plist = export_options(settings)
+    if device and out.exists():
+        return install_candidate(out, revision, settings, config, device)
     help_text = subprocess.run(["xcodebuild", "-help"], capture_output=True, text=True, timeout=60, check=True)
     check("debugging" in (help_text.stdout + help_text.stderr), "Xcode must support the debugging export method")
     with tempfile.TemporaryDirectory(prefix="ClipFlow-device-") as tmp:
         base = Path(tmp)
         options = base / "ExportOptions.plist"
-        options.write_bytes(plistlib.dumps(dict(method="debugging", destination="export", teamID=team,
-                                                signingStyle="automatic", manageAppVersionAndBuildNumber=False)))
+        options.write_bytes(plistlib.dumps(options_plist))
         archive, exported = base / "ClipFlow.xcarchive", base / "local"
         subprocess.run([*command, "-archivePath", archive, "archive"], cwd=ROOT, check=True, timeout=2700)
         subprocess.run(["xcodebuild", "-exportArchive", "-archivePath", archive,
@@ -121,6 +178,8 @@ def main():
             (stage / "SHA256SUMS").write_text("".join(f"{digest((stage / name).read_bytes())}  {name}\n" for name in files), encoding="utf8")
             subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=stage, check=True, timeout=120)
         print(out)
+    if device:
+        install_candidate(out, revision, settings, config, device)
 
 
 if __name__ == "__main__":

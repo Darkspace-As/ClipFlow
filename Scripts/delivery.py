@@ -56,17 +56,23 @@ def publish(directory, sha, signed):
         stage = Path(work) / "verified"
         stage.mkdir()
         yield stage
-        ipa, = stage.glob("*.ipa")
-        report = json.loads((stage / "BUILD-INFO").read_text(encoding="utf8"))
-        check(report["revision"] == sha and report["ipa"]["name"] == ipa.name and
-              report["ipa"]["bytes"] == ipa.stat().st_size and
-              report["ipa"]["sha256"] == digest(ipa.read_bytes()), "build report mismatch")
-        expected = "".join(f"{digest((stage / name).read_bytes())}  {name}\n"
-                           for name in (ipa.name, "BUILD-INFO", "INSTALL.txt"))
-        check((stage / "SHA256SUMS").read_text(encoding="ascii") == expected, "kit checksum mismatch")
+        check_kit(stage, sha)
         check(preflight(signed) == sha, "source revision changed while building")
         check(not directory.exists(), "destination changed while building")
         stage.rename(directory)
+
+
+def check_kit(stage, sha):
+    ipa, = stage.glob("*.ipa")
+    check(not ipa.is_symlink() and ipa.is_file(), "missing local IPA")
+    report = json.loads((stage / "BUILD-INFO").read_text(encoding="utf8"))
+    check(report["revision"] == sha and report["ipa"]["name"] == ipa.name and
+          report["ipa"]["bytes"] == ipa.stat().st_size and
+          report["ipa"]["sha256"] == digest(ipa.read_bytes()), "build report mismatch")
+    expected = "".join(f"{digest((stage / name).read_bytes())}  {name}\n"
+                       for name in (ipa.name, "BUILD-INFO", "INSTALL.txt"))
+    check((stage / "SHA256SUMS").read_text(encoding="ascii") == expected, "kit checksum mismatch")
+    return ipa, report
 
 
 if __name__ == "__main__":

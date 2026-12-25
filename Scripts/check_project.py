@@ -73,6 +73,10 @@ for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
                   if field(phase, "isa") == "PBXCopyFilesBuildPhase"]
         require(len(copies) == 1 and field(copies[0], "dstSubfolderSpec") == "13", "expected PlugIns destination")
     if directory != "UITests":
+        profile = {"App": "APP", "Share": "SHARE", "Widget": "WIDGET"}[directory]
+        for config in references(field(native, "buildConfigurationList"), "buildConfigurations"):
+            require(f'"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(CLIPFLOW_{profile}_PROFILE)";'
+                    in objects[config], f"{target} must use its own device profile")
         products = set(references(native, "packageProductDependencies"))
         linked = {field(item, "productRef") for phase in references(native, "buildPhases")
                   if field(phase, "isa") == "PBXFrameworksBuildPhase" for item in references(phase, "files")}
