@@ -115,6 +115,15 @@ struct PageAdapter: SourceAdapter {
             guard albums.count == 1, let album = albums.first?.value,
                   album.wholeMatch(of:#/[a-zA-Z0-9]{14}/#) != nil else { return nil }
             return "albumDetail/" + album
+        case "qqmusic" where host == "y.qq.com" && url.path.hasPrefix("/n/yqq/album/"):
+            return url.path.wholeMatch(of:#//n/yqq/album/([a-zA-Z0-9]{14})\.html/#).map { "albumDetail/" + $0.1 }
+        case "tencent-news" where host == "news.qq.com" && url.path.hasPrefix("/a/"):
+            // A date is not a content ID. Legacy URLs use /a/YYYYMMDD/NNNNNN.htm.
+            if let m = url.path.wholeMatch(of:#//a/([0-9]{8})/([0-9]{1,16})\.html?/#) {
+                return "legacy/\(m.1)/\(m.2)"
+            }
+            if url.pathComponents.count > 3 { return nil }
+            return url.path.wholeMatch(of:#//a/([A-Za-z0-9]{9,40})/?/#).map { String($0.1) }
         case "tencent-news" where url.path.hasPrefix("/omn/"):
             // The first component of a legacy /omn/YYYYMMDD/article.html
             // permalink is shared by every article that day.
@@ -134,6 +143,14 @@ struct PageAdapter: SourceAdapter {
             if url.path == "/main/content" { return digits("id").map { "column/" + $0 } }
             guard !items.contains(where:{ $0.name == "id" }) else { return nil }
             return url.path.wholeMatch(of:#//main/content/id/([1-9][0-9]{0,17})/?/#).map { "column/" + $0.1 }
+        case "guancha" where host == "www.guancha.cn" && url.path.contains(".shtml"):
+            if let page = url.path.wholeMatch(of:#//[a-zA-Z0-9_-]+/[0-9]{4}_[0-9]{2}_[0-9]{2}_([0-9]+)_(?:s|[0-9]+)\.shtml/#) {
+                return String(page.1)
+            }
+            return url.path.firstMatch(of:#/_([0-9]+)\.shtml$/#).map { String($0.1) }
+        case "nga" where host == "nga.178.com" && url.path.hasPrefix("/misc/event/"):
+            return url.path.wholeMatch(of:#//misc/event/([0-9]{6,8}[A-Za-z][a-zA-Z0-9_-]{0,48})/(?:index\.html)?/#)
+                .map { "event/" + $0.1 }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "chiphell" where url.path == "/forum.php":
             guard items.filter({ $0.name == "mod" }).map(\.value) == ["viewthread"],
@@ -435,6 +452,43 @@ struct PageAdapter: SourceAdapter {
                 c.title = String(try node.text().prefix(100)).blankNil ?? name
                 c.bodyResult = c.markdown.isEmpty ? .failed : .partial
                 c.warnings = [c.markdown.isEmpty ? "消息没有可见内容，请补充文字或截图。" : "仅保留主动提供的目标消息，不读取其他会话。"]
+                return c
+            }
+            if definition?.id == "tripadvisor", let url, url.host == "www.tripadvisor.cn",
+               let id = c.sourceID, id.hasPrefix("Attraction_Review-"),
+               try !doc.select("script#__NEXT_DATA__").isEmpty() {
+                try doc.select("[hidden],[aria-hidden=true],template,noscript").remove()
+                guard !restricted, let details = try AttractionDetails(doc,url:url,expected:id) else {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["未能确认猫途鹰景点编号、名称和地址，已保留链接。"]
+                    return c
+                }
+                c.title = details.name
+                var lines = details.lines
+                for photo in details.photos {
+                    if let address = md.add(photo,.image,"景点展示图") {
+                        lines.append("![景点展示图](\(address))")
+                    }
+                }
+                c.markdown = lines.joined(separator:"\n\n")
+                c.bodyResult = .partial
+                c.assets = md.assets
+                c.warnings = ["仅保存景点资料及页面展示图，未采集用户评价或核实当前营业情况。"]
+                return c
+            }
+            if definition?.id == "nga", let id = c.sourceID, id.hasPrefix("event/") {
+                try doc.select("[hidden],[aria-hidden=true],template,noscript").remove()
+                guard !restricted, let rules = try Self.eventRules(doc,id:id) else {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["未能核实活动规则，请分享可见文字。"]
+                    return c
+                }
+                c.title = rules.0
+                c.markdown = rules.1
+                c.bodyResult = .partial
+                c.warnings = ["仅收录公开活动规则，未读取论坛帖子、用户积分或抽奖结果。"]
                 return c
             }
             if definition?.id == "tripadvisor", let page = try Self.tripListing(doc), contentID(page) != c.sourceID {

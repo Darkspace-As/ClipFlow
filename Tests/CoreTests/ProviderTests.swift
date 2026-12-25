@@ -10,6 +10,75 @@ final class ProviderTests: XCTestCase {
         return try await PageAdapter.forURL(url).parse(html:body,url:url,original:url.absoluteString,mode:.none,limit:0)
     }
 
+    func testAttractionBindsLocationAndPublicDisplayImages() async throws {
+        let path = "www.tripadvisor.cn/Attraction_Review-g123-d456-Reviews-Sample.html"
+        let first = "https://dimg04.c-ctrip.com/images/first.jpg"
+        let second = "https://dimg04.c-ctrip.com/images/second.jpg"
+        let html = """
+        <link rel="canonical" href="https://\(path)">
+        <meta name="description" content="猫途鹰为你提供附近景点推荐">
+        <div data-automation="mainH1"><h1>公园</h1></div>
+        <section data-automation="WebPresentation_PoiOverviewWeb">城市公园</section>
+        <div>另一位游客说</div>
+        <img alt="公园" src="\(second)"><img alt="公园" src="\(first)">
+        <img alt="公园" src="https://other.test/photo.jpg">
+        <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"initialState":{"staticData":{
+        "sightBasicInfo":{"name":"公园","ctripSightId":456,"geoId":"123","address":"城市公园路1号","description":"额外文字"},
+        "tags":[{"displayName":"城市公园"},{"displayName":"无关地点"}],
+        "images":[{"large":{"url":"\(first)"}},{"large":{"url":"\(second)"}},
+        {"large":{"url":"\(first)"}},{"large":{"url":"https://other.test/photo.jpg"}}]}}}}}
+        </script>
+        """
+        let result = try await capture(path,html)
+        XCTAssertEqual(result.title,"公园")
+        XCTAssertTrue(result.markdown.hasPrefix("地址 · 城市公园路1号\n\n分类 · 城市公园"))
+        XCTAssertEqual(result.pictures.compactMap(\.source),[first,second])
+        XCTAssertFalse(result.markdown.contains("游客") || result.markdown.contains("额外") || result.markdown.contains("无关"))
+        XCTAssertEqual(result.bodyResult,.partial)
+        for wrong in [("d456","d987"), ("\":456","\":457"), ("\"123\"","\"999\""), ("<h1>公园","<h1>其他")] {
+            let failed = try await capture(path,html.replacingOccurrences(of:wrong.0,with:wrong.1))
+            XCTAssertTrue(failed.markdown.isEmpty && failed.assets.isEmpty && failed.bodyResult == .failed)
+        }
+    }
+
+    func testEventIsSeparateFromForumAndPrivateControls() async throws {
+        let event = "nga.178.com/misc/event/202606example/index.html"
+        let html = """
+        <title>NGA</title><script>var __API = '202606example',__GAME_NAME = '测试'</script>
+        <div class="main"><div class="cntBox"><ul class="know">
+        <li>1.遵守NGA玩家社区规则</li><li>2.活动持续时间：<span>6 月</span></li>
+        </ul><p>抽奖结果</p></div></div>
+        """
+        let item = try await capture(event,html)
+        XCTAssertEqual(item.title,"测试 · NGA 活动规则")
+        XCTAssertEqual(item.sourceID,"event/202606example")
+        XCTAssertTrue(item.markdown.contains("6 月") && !item.markdown.contains("抽奖"))
+        XCTAssertNil(item.publishedText)
+        let wrong = try await capture(event,html.replacingOccurrences(of:"202606example",with:"202606other"))
+        XCTAssertEqual(wrong.bodyResult,.failed)
+        let dialog = try await capture(event,html.replacingOccurrences(of:"6 月",with:"兑换码"))
+        XCTAssertTrue(dialog.markdown.isEmpty)
+        let post = try await capture("nga.178.com/read.php?tid=234",html)
+        XCTAssertEqual(post.sourceID,"234")
+        XCTAssertFalse(post.markdown.contains("活动持续时间"))
+    }
+
+    func testLegacyArticleIdentitiesAndPlaceholder() async throws {
+        func id(_ raw:String) throws -> String? {
+            let url = try XCTUnwrap(URL(string:"https://" + raw))
+            return PageAdapter.forURL(url).contentID(url)
+        }
+        XCTAssertNotEqual(try id("news.qq.com/a/20251201/001234.htm"),try id("news.qq.com/a/20251201/001235.htm"))
+        XCTAssertEqual(try id("www.guancha.cn/test/2024_11_21_555555_1.shtml"),"555555")
+        XCTAssertEqual(try id("y.qq.com/n/yqq/album/0123456789abcd.html"),"albumDetail/0123456789abcd")
+        let slogan = "Trakt Web: Track Your Shows & Movies"
+        let item = try await capture("app.trakt.tv/shows/example",
+            "<title>\(slogan)</title><meta name='description' content='\(slogan)'>")
+        XCTAssertEqual(item.bodyResult,.failed)
+        XCTAssertTrue(item.markdown.isEmpty)
+    }
+
     func testMobileMissingArticleDoesNotCaptureNextRecommendation() async throws {
         let body = """
         <title>腾讯新闻</title><meta property="og:description" content="A different story">

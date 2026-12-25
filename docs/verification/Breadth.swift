@@ -216,6 +216,22 @@ private final class Probe: WebClient {
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("tripadvisor","Attraction_Review-g297463-d508982"), ("tripadvisor","Attraction_Review-g308272-d311592"):
+                let museum = checked.sourceID?.hasSuffix("311592") == true
+                try require(checked.title == (museum ? "上海博物馆" : "武侯祠"))
+                try require(checked.markdown.contains(museum ? "人民大道201号" : "武侯祠大街231号"))
+                try require(checked.markdown.contains("分类 · ") && checked.markdown.contains("外文名 · "))
+                try require(checked.bodyResult == .partial && checked.published == nil && checked.comments.isEmpty)
+                try require(checked.pictures.count == 10 && Set(checked.pictures.compactMap(\.source)).count == 10)
+                for (index, image) in checked.pictures.enumerated() {
+                    try require(image.role == .image && image.order == index)
+                    try require(md.contains("](" + (image.path ?? image.source ?? "") + ")"))
+                }
+            case ("nga","event/20260305reverse"):
+                try require(checked.category == "活动" && checked.title.contains("重返未来"))
+                try require(checked.markdown.contains("2026-03-05") && checked.markdown.contains("2026-04-09"))
+                try require(!checked.markdown.contains("兑换码") && !checked.markdown.contains("我的积分"))
+                try require(checked.comments.isEmpty && checked.publishedText == nil && checked.bodyResult == .partial)
             case ("wikipedia","en.wikipedia.org/Eiffel_Tower"):
                 try require(checked.title == "Eiffel Tower" && checked.category == "百科")
                 try require(checked.matches("CC BY-SA 4.0") && checked.markdown.contains("Champ de Mars"))
