@@ -2,6 +2,20 @@
 
 截至 2026-12-25，固定样本有 **116/120** 个基础闭环，含 52 个简介、摘要或资料卡等部分结果。固定主样本 Swift 直连 87 个，含 82 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 6 份原页 HTML、19 份历史原站 HTML、3 份桌面浏览器 DOM 和 Vimeo 官方 JSON。32 个来源合计 113 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
 
+## 从 9aa6315 接续的 26 个仅回放来源和 3 个原作品
+
+[复核记录](PUBLIC_CHECKS.jsonl)中 20 个来源进入 Swift 请求，8 个在公共地址检查时中止，1 个沿用检索限制。累计至少一种类型有直连归档证据的来源为 92 个，24 个仅回放。5 个额外类型合计保存并恢复 20 张图片。4 个本人提供入口保持原权限边界。
+
+|直连通过的类型|归档核对|未验证范围|
+|---|---|---|
+|[Yelp 社区指南](https://blog.yelp.com/community/a-yelp-elites-guide-to-comics-conventions-and-collectibles-in-socal/)|按文章归档，核对作者、时间、末段、封面及 6 张正文图。排除分享按钮、署名图及推荐卡片。|商户页仍为历史文件。|
+|[eBay 社区问帖](https://community.ebay.com/forum/selling-57920/topic/combined-shipping-questions-470601/)|公开元数据的两个地址与结构化讨论地址一致。核对发帖人、时间、首帖和 4 条回复，标识采用 topic/ 前缀。|商品页仍为历史文件，评论不推断为完整。|
+
+[百度知道问题](https://zhidao.baidu.com/question/418859665.html)跳转未确认，[指定回答](https://zhidao.baidu.com/question/1551795850018152027/answer/4494525567.html)提示不可用。[Dribbble 设计稿](https://dribbble.com/shots/26549684-Calendar-Mobile-App-UI-Kit)返回验证页或不可用提示。[Pen](https://codepen.io/julesforrest/pen/qLpgNB)访问受限，另用 [CodePen 官方 oEmbed 文档](https://blog.codepen.io/docs/api/oembed/)的公开示例独立检查，返回 HTTP 403，未采用替代地址。三份既有原页分别核对答主主页、设计者与 Pen 账号及缩略图，未新增实页 DOM 或源码。
+
+- 百度贴吧、NGA、雪球、Quora、IMDb 和 TripAdvisor 访问受限。快手短链跳转无法核实，小黑盒、微信公众号、米游社和 QQ 音乐未取得目标内容。Trakt 论坛跳转至帮助首页。仅通过外部页面找到的链接不附带转引文本。
+- Chiphell、腾讯新闻和观察者网只检查公开入口，分别返回脚本或服务错误。YouTube、Facebook、Reddit、Vimeo、Behance、Google Maps、Etsy 和 Wikipedia 的地址未通过检查。Fandom 保留检索限制。均不计入新增直连。
+
 ## 从 7be41af 接续的 29 个回放来源
 
 [本轮记录](FORMAT_CHECKS.jsonl)单列其他内容类型。原有 29 个主样本没有升级，平台中至少一种内容有直连证据的增至 90 个，26 个仍仅回放。补充样本另有 13 个随 ZIP 恢复的图片附件，不改写原样本的图片数。

@@ -211,3 +211,11 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/50-new.json" bash docs/verification/breadth.sh 50` 会核对标题、正文、日期、附件角色以及归档恢复。报告的 title 和 body 布尔值表示关键词命中，补充样本的标题另由 Breadth.swift 逐项检查。
 - 有同次公开输入时执行 `python3 docs/verification/direct.py "$archive" "$probe" --formats`。在隔离网络下分别回放 50、89、108 的原页 HTML，另各进行一次只给文件的导入。27-supplement.html 为旧实页 DOM，67-supplement.json 为旧官方卡片，一共 8 次比较。原页文件含站点参数，留在仓库外。
 - `python3 Scripts/platforms.py --check-formats "$archive"` 额外校验探针原始收据、回放输入长度和 SHA256。首测与修复后直连各自保存，不用回放填充联网结果。下一批优先有新条件的 26 个仅回放来源，再轮换补充类型下的主作品。
+
+## 社区讨论、指南与原作品 · 2026-12-25
+
+基线 `9aa6315`。按[社区与作品复查](PUBLIC_CHECKS.jsonl)区分公开作品、发现入口、修复前结果、修复后直连、未发出请求的地址和历史回放。矩阵中“平台直连范围”按固定主样本和各次补充内容去重。Yelp 与 eBay 社区内容单列，商户和商品的主类型请求列均标为未请求。
+
+- 可在 Linux 核心库环境执行 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/113-new.json" bash docs/verification/breadth.sh 113`。复测 eBay 时将文件名和编号都换成 115。报告目录须存在，文件名须为新名称。五个补充类型均复用同一 CLI。
+- 保有本轮外部验证目录时运行 `python3 Scripts/platforms.py --check-public "$archive"`，核对地址检查、失败收据、直连收据、原始响应字节及摘要。用 `python3 docs/verification/direct.py "$archive" "$probe" --public` 在隔离网络下复查 10 项。113、115 使用同次直连的 HTML，50、89、108 使用历史原始 HTML。每份分别按网址回放和独立导入，不增加直连计数。原页保留在本机，仓库只保存公开地址、结果及摘要。
+- 下一轮筛选 24 个仅回放来源。优先尝试新公开内容、明确可用的官方入口或网络条件已有变化的原作品。5 个补充类型的主作品仍单独核验。
