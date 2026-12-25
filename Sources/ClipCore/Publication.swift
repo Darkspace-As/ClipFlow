@@ -4,7 +4,7 @@ import SwiftSoup
 /// Editorial formats have their own identity and extraction boundary. A story
 /// cannot stand in for a shot, a podcast for a Pen, or a column for an answer.
 enum Publication {
-    case daily(String), story(String), episode(String), guide(String)
+    case daily(String), story(String), episode(String), guide(String), update(String)
 
     init?(_ url:URL) {
         guard url.web, url.port == nil else { return nil }
@@ -19,6 +19,10 @@ enum Publication {
         case "dribbble.com":
             guard let match = url.path.wholeMatch(of:#//stories/([0-9]{4}/[0-9]{2}/[0-9]{2}/[a-zA-Z0-9_-]{1,200})/?/#) else { return nil }
             self = .story(String(match.1))
+        case "roadmap.trakt.tv":
+            guard url.scheme == "https", url.query == nil,
+                  let match = url.path.wholeMatch(of:#//changelog/([a-z0-9][a-z0-9-]{0,199})/?/#) else { return nil }
+            self = .update(String(match.1))
         case "blog.yelp.com":
             guard let match = url.path.wholeMatch(of:#//(community|news|life-at-yelp)/([a-z0-9-]{1,200})/?/#) else { return nil }
             self = .guide("\(match.1)/\(match.2)")
@@ -31,6 +35,7 @@ enum Publication {
 
     var id:String {
         switch self {
+        case .update(let slug): return "changelog/" + slug
         case .daily(let key): return "daily/" + key
         case .story(let path): return "story/" + path
         case .episode(let path): return "episode/" + path
@@ -84,6 +89,20 @@ enum Publication {
             let day = try root.one(".info > span:first-child")?.text()
             let date = day.flatMap { PageAdapter.localTime($0 + " 00:00:00") == nil ? nil : $0 }
             return Content(blocks:[content],title:title,author:author,stamp:date,cover:try root.one("#daily-img")?.pictureSource)
+        case .update:
+            // A listing includes multiple excerpts. Only accept the full detail
+            // article, with matching internal identifiers and a public permalink.
+            guard let entry = try doc.one("main article.pt-entry-page[data-pt-entry-page]"),
+                  let key = entry.field("data-pt-entry-page"), key == entry.field("data-pt-id"),
+                  let column = try entry.one(".pt-entry-main"),
+                  let title = try column.one("h1.pt-entry-title")?.text().blankNil,
+                  try doc.one("head meta[property='og:title']")?.field("content") == title,
+                  let content = try column.one(".pt-entry-body"),
+                  try !content.select("p").isEmpty() else { return nil }
+            let author = try doc.one("head meta[name=author]")?.field("content")
+            let date = try column.one(".pt-entry-meta time[datetime]")?.field("datetime")
+            try content.select("button,.pt-reactions,.pt-comments,.pt-subscribe").remove()
+            return Content(blocks:[content],title:title,author:author,stamp:date)
         case .guide:
             guard let header = try doc.one("main header.c-subheader-post"),
                   let title = try header.one("h1.c-subheader-post__title")?.text().blankNil,

@@ -181,6 +181,17 @@ private final class Probe: WebClient {
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("wikipedia","en.wikipedia.org/Eiffel_Tower"):
+                try require(checked.title == "Eiffel Tower" && checked.category == "百科")
+                try require(checked.matches("CC BY-SA 4.0") && checked.markdown.contains("Champ de Mars"))
+                try require(checked.markdown.contains("Tokyo Tower") && checked.author != nil)
+                try require(checked.publishedText != nil && checked.bodyResult == .saved)
+            case ("trakt","changelog/rocket-trakt-product-update-november-2026"):
+                try require(checked.title.contains("November 2026") && checked.author == "Trakt")
+                try require(checked.published != nil && checked.category == "文章")
+                try require(checked.markdown.contains("Mixtape") && checked.markdown.contains("Jellyfin"))
+                try require(checked.markdown.contains("happy watching") && !checked.markdown.contains("Powered by Featurebase"))
+                try require(checked.pictures.count == 6 && checked.pictures.allSatisfy { $0.role == .image })
             case ("heybox", "game/1238810"):
                 try require(checked.title == "战地风云5" && checked.category == "游戏" && checked.bodyResult == .partial)
                 try require(checked.markdown.contains("Battlefield") && checked.markdown.contains("主游戏"))

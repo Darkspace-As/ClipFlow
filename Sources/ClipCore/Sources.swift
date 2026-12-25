@@ -36,7 +36,7 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo": return "breadth/1.1"
+        case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Trakt", "Wikipedia": return "breadth/1.1"
         case "Yelp", "eBay", "腾讯新闻", "Reddit": return "breadth/1.2"
         case "Dribbble", "CodePen", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "快手": return "breadth/1.6"
@@ -255,7 +255,7 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","reddit","yelp","ebay"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -306,13 +306,18 @@ struct PageAdapter: SourceAdapter {
                 c.title = content.title
                 c.author = content.author
                 c.publishedText = content.stamp
-                c.published = content.stamp.flatMap { ISO8601DateFormatter().date(from:$0) }
+                c.published = date(content.stamp)
                 c.bodyResult = content.partial ? .partial : .saved
                 c.assets = md.assets
                 c.coverage.mode = mode
                 c.coverage.limit = limit
                 if mode != .none { c.coverage.stop = "未采集文章或节目评论" }
                 if content.partial { c.warnings = ["仅收录节目简介和附带的作品链接，未获取音频、转录或代码。"] }
+                return c
+            }
+            if url?.host == "roadmap.trakt.tv", url?.path.hasPrefix("/changelog") == true {
+                c.bodyResult = .failed
+                c.warnings = ["请分享单篇 Trakt 更新文章的公开链接。"]
                 return c
             }
             if definition?.id == "zhidao", url?.path == "/daily/view" || doc.body()?.hasClass("daily-view") == true {
@@ -494,6 +499,14 @@ struct PageAdapter: SourceAdapter {
             case "chiphell": c.title = get("#thread_subject") ?? get("#ct h1.ph") ?? c.title
             case "kuaishou" where url?.host == "ir.kuaishou.com":
                 c.title = get("article.node--type-nir-news .field--name-field-nir-news-title .field__item") ?? c.title
+            case "wikipedia":
+                c.title = get("h1#firstHeading") ?? c.title
+                if let path = get("head link[rel=license]","href"),
+                   let address = URL(string:path), address.scheme == "https", address.host == "creativecommons.org",
+                   address.user == nil, address.password == nil, address.port == nil,
+                   let match = address.path.wholeMatch(of:#//licenses/by-sa/([1-9]\.[0-9])/(?:deed\.[a-zA-Z-]+)?/#) {
+                    c.sourceDetails = "页面许可 · CC BY-SA " + String(match.1) + " · https://creativecommons.org/licenses/by-sa/" + String(match.1) + "/"
+                }
             case "fandom": c.title = get("#firstHeading, .page-header__title") ?? c.title
             case "qqmusic": c.title = get(".data__name h1, h1.data__name, .data__tit") ?? c.title
             case "pixiv": c.title = meta("twitter:title") ?? c.title

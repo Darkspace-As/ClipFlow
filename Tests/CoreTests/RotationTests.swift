@@ -11,6 +11,51 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testTraktChangelogIsolatedFromFilmsAndIndex() async throws {
+        let path = "roadmap.trakt.tv/changelog/watch-list"
+        let html = """
+        <link rel=canonical href="https://\(path)"><meta property="og:title" content="Release notes">
+        <meta name=author content="Trakt"><main><article class=pt-entry-page data-pt-id=abc data-pt-entry-page=abc>
+        <div class=pt-entry-main><div class=pt-entry-meta><time datetime="2026-08-04T15:01:22.004Z"></time></div>
+        <h1 class=pt-entry-title>Release notes</h1><div class=pt-entry-body>
+        <p>Follow a new series.</p><img src="https://example.org/demo.jpg">
+        <div class=pt-reactions>Sign in to vote</div></div></div></article><article>Next article</article></main>
+        """
+        let article = try await parse(path,html)
+        XCTAssertEqual(article.category,"文章")
+        XCTAssertEqual(article.sourceID,"changelog/watch-list")
+        XCTAssertNotNil(article.published)
+        XCTAssertTrue(article.markdown.contains("new series"))
+        XCTAssertFalse(article.markdown.contains("Sign in") || article.markdown.contains("Next article"))
+        XCTAssertEqual(article.pictures.map(\.role),[.image])
+        let index = try await parse("roadmap.trakt.tv/changelog",html)
+        let switched = try await parse(path+"-other",html)
+        let unrelated = try await parse(path,html.replacingOccurrences(of:"data-pt-id=abc",with:"data-pt-id=def"))
+        for clip in [index, switched, unrelated] {
+            XCTAssertEqual(clip.bodyResult,.failed)
+            XCTAssertTrue(clip.markdown.isEmpty)
+        }
+    }
+
+    func testWikiIdentityAndPageLicenseStayWithTheArticle() async throws {
+        let path = "en.wikipedia.org/wiki/Example"
+        let html = """
+        <link rel=canonical href="https://\(path)"><title>Example - Wikipedia</title>
+        <link rel=license href="https://creativecommons.org/licenses/by-sa/4.0/deed.en">
+        <h1 id=firstHeading>Example</h1><div id=mw-content-text><div class=mw-parser-output>
+        <p>One original paragraph in an encyclopedia article.</p></div></div>
+        """
+        let page = try await parse(path,html)
+        XCTAssertEqual(page.title,"Example")
+        XCTAssertTrue(page.matches("CC BY-SA 4.0"))
+        let invalid = try await parse(path,html.replacingOccurrences(of:"creativecommons.org",with:"creativecommons.org.example"))
+        XCTAssertNil(invalid.sourceDetails)
+        let wrong = try await parse("fr.wikipedia.org/wiki/Example",html)
+        let missing = try await parse(path,html+"<div id=noarticletext>Not created</div>")
+        XCTAssertEqual(wrong.bodyResult,.failed)
+        XCTAssertEqual(missing.bodyResult,.failed)
+    }
+
     func testPageDetailsAreScopedToUniqueMerchantOrItem() async throws {
         let product = "www.ebay.com/itm/12345"
         let html = """

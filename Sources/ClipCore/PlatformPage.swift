@@ -439,6 +439,7 @@ extension PageAdapter {
         let path = url?.path.lowercased() ?? ""
         switch definition?.id {
         case "tencent-video" where heading == "页面错误": return true
+        case "wikipedia" where try !doc.select("#noarticletext,.noarticletext,.mw-noarticletext,#mw-permissionerror,.mw-permissionerror").isEmpty(): return true
         case "fandom" where try !doc.select("#noarticletext,.noarticletext,.mw-noarticletext").isEmpty(): return true
         case "etsy" where try !doc.select("[data-buy-box-listing-unavailable],.listing-page-unavailable").isEmpty(): return true
         case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
