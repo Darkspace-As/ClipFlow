@@ -147,6 +147,8 @@ public struct Clip: Codable, Identifiable {
     public var uploadedText: String?
     /// Public page facts at capture time. Kept apart from edited prose and notes.
     public var sourceDetails: String?
+    /// Visible slots with no usable URL yet, distinct from failed downloads.
+    public var unloadedImages: Int?
     public var published: Date?
     public var modified: Date?
     public var modifiedText: String?
@@ -202,7 +204,7 @@ public struct Clip: Codable, Identifiable {
         }
         func rank(_ c:Clip) -> Int {
             if c.bodyResult == .saved {
-                return c.assets.contains(where:{ $0.result == .failed || $0.result == .skipped }) ? 3 : 4
+                return (c.unloadedImages ?? 0) > 0 || c.assets.contains(where:{ $0.result == .failed || $0.result == .skipped }) ? 3 : 4
             }
             if !c.markdown.isEmpty || c.assets.contains(where:{ $0.result == .saved }) { return 2 }
             return c.bodyResult == .failed ? 0 : 1
@@ -210,6 +212,10 @@ public struct Clip: Codable, Identifiable {
         return versions.max {
             let a = rank($0), b = rank($1)
             if a != b { return a < b }
+            if a == 3, $0.platformID == $1.platformID,
+               ($0.unloadedImages ?? 0) != ($1.unloadedImages ?? 0) {
+                return ($0.unloadedImages ?? 0) > ($1.unloadedImages ?? 0)
+            }
             if $0.captured != $1.captured { return $0.captured < $1.captured }
             // A compact iCloud projection and its full snapshot share a capture
             // time. A missing favicon can give both the same partial rank.
@@ -225,16 +231,17 @@ public struct Clip: Codable, Identifiable {
         return original == nil ? "资料" : "网页"
     }
     public var summary: String {
-        "图片 \(pictures.filter { $0.result == .saved }.count)/\(pictures.count) · 评论 \(comments.count) 条（\(coverage.stop)）"
+        let pending = unloadedImages.flatMap { $0 > 0 ? "，另有 \($0) 处未加载" : nil } ?? ""
+        return "图片 \(pictures.filter { $0.result == .saved }.count)/\(pictures.count)\(pending) · 评论 \(comments.count) 条（\(coverage.stop)）"
     }
     public var results: [String: Outcome] {
         func group(_ list: [Asset]) -> Outcome {
             guard let first = list.first else { return .unknown }
             return list.allSatisfy { $0.result == first.result } ? first.result : .partial
         }
-        return ["body":bodyResult,"images":group(pictures),"video":group(assets.filter { $0.role == .video }),
+        return ["body":bodyResult,"images":(unloadedImages ?? 0) > 0 ? .partial : group(pictures),"video":group(assets.filter { $0.role == .video }),
                 "comments":coverage.mode == .none ? .skipped : (comments.isEmpty ? .unknown : .partial),
-                "capture": warnings.isEmpty && !assets.contains(where: { $0.result == .failed || $0.result == .remote })
+                "capture": (unloadedImages ?? 0) <= 0 && warnings.isEmpty && !assets.contains(where: { $0.result == .failed || $0.result == .remote })
                     && coverage.mode == .none && (original == nil || bodyResult == .saved) ? .saved : .partial]
     }
     public func matches(_ search: String) -> Bool {

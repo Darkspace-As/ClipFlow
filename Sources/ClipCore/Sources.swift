@@ -34,14 +34,15 @@ struct PageAdapter: SourceAdapter {
     var broad: Bool { definition != nil && !domestic && !["X","Instagram","YouTube","Facebook"].contains(name) }
     var version: String {
         switch name {
-        case "小黑盒": return "dom/2.8"
+        case "小黑盒": return "dom/2.9"
         case "小红书", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
         case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Wikipedia": return "breadth/1.1"
         case "腾讯新闻", "Reddit": return "breadth/1.2"
         case "Chiphell", "雪球", "Trakt": return "breadth/1.3"
         case "Dribbble", "CodePen", "Yelp", "eBay", "观察者网": return "breadth/1.4"
-        case "百度知道", "米游社": return "breadth/1.5"
+        case "百度知道": return "breadth/1.5"
+        case "米游社": return "breadth/1.6"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
@@ -1103,8 +1104,17 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = .partial
             c.warnings.append("已取得页面可见的介绍或回答节选，未核实全文。")
         }
-        if name == "小黑盒", let root, try !root.select(".img-placeholder").isEmpty() {
-            c.warnings.append("页面还有图片占位符，可能缺图。请在原网页滚动加载后重新提取。")
+        if let root, name == "小黑盒" || definition?.id == "miyoushe" {
+            let boxes = try root.select(name == "小黑盒" ? ".img-placeholder" : ".ql-image-box")
+            let missing = try boxes.filter { box in
+                try !box.select("img").contains { image in
+                    md.resolve(image.archivedPictureSource(page:url)) != nil
+                }
+            }.count
+            if missing > 0 {
+                c.unloadedImages = missing
+                c.warnings.append("正文有 \(missing) 处图片尚未加载。请在原网页滚动到图片后重新提取。")
+            }
         }
         if name == "小黑盒", !c.markdown.isEmpty,
            try !scope.select(".post__content[aria-busy=true], .hb-article[aria-busy=true], .image-text__content[aria-busy=true], .post__container .hb-loading").isEmpty() {
@@ -1312,7 +1322,13 @@ private final class MarkdownDOM {
                 return alt.replacingOccurrences(of:"<",with:"&lt;")
             }
             let source = e.archivedPictureSource(page:base)
-            guard let url = add(source,.image,alt) else { return alt.replacingOccurrences(of:"<",with:"&lt;") }
+            var role:Role = .image
+            if e.hasClass("img-item"), PageAdapter.forURL(base).name == "小黑盒",
+               let raw = source, let image = URL(string:raw), image.host == "imgheybox.max-c.com",
+               image.path.hasPrefix("/web/bbs/"), image.deletingPathExtension().lastPathComponent == "thumb" {
+                role = .thumbnail
+            }
+            guard let url = add(source,role,alt) else { return alt.replacingOccurrences(of:"<",with:"&lt;") }
             return "![\(alt)](\(url))"
         case "video":
             _ = add(e.field("poster"),.cover,nil)

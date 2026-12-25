@@ -801,6 +801,25 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testImageGapsDoNotCreateAttachmentsOrDisplaceACompleteCopy() async throws {
+        let page = "www.miyoushe.com/ys/article/123"
+        let text = "<div class=mhy-article-page__content>Travel log<div class=ql-image-box><img></div></div>"
+        let early = try await parse(page,text)
+        XCTAssertEqual(early.bodyResult,.saved)
+        XCTAssertEqual(early.results["images"],.partial)
+        XCTAssertEqual(early.unloadedImages,1)
+        XCTAssertTrue(early.pictures.isEmpty)
+        var loaded = try await parse(page,text.replacingOccurrences(of:"<img>",with:"<img data-src='https://example.org/a.png'>"))
+        loaded.captured = early.captured.addingTimeInterval(-3600)
+        XCTAssertNil(loaded.unloadedImages)
+        XCTAssertEqual(Clip.preferred([early,loaded])?.id,loaded.id)
+        let post = try await parse("www.xiaoheihe.cn/app/bbs/link/123456","""
+            <div class=hb-article>Article<img class=img-item src="https://imgheybox.max-c.com/web/bbs/1/thumb.png?size=1">
+            <img class=img-item src="https://imgheybox.max-c.com/web/bbs/2/photo.png"></div>
+            """)
+        XCTAssertEqual(post.pictures.map(\.role),[.thumbnail,.image])
+    }
+
     func testPublicArticleAndSharedWorkIdentity() async throws {
         let mobile = try XCTUnwrap(URL(string:"https://m.miyoushe.com/ys/#/article/51181478"))
         XCTAssertEqual(PageAdapter.publicArticle(mobile)?.absoluteString,"https://www.miyoushe.com/ys/article/51181478")

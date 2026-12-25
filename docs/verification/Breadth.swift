@@ -191,7 +191,20 @@ private final class Probe: WebClient {
             try require(checked.markdown == "r/swift" && checked.bodyResult == .partial)
             try require(checked.comments.isEmpty && !md.contains("widgets.js"))
         }
+        try require(checked.unloadedImages == c.unloadedImages)
+        if let count = checked.unloadedImages {
+            try require(count > 0 && checked.results["images"] == .partial && checked.summary.contains("未加载"))
+            try require(md.contains("正文另有 \(count) 处图片未加载"))
+        }
         if probe.transport == "rendered", c.platformID == "miyoushe" {
+            if c.sourceID == "ys/article/31967411" {
+                try require(checked.title == "《原神》「壁纸放送」" && checked.author == "提瓦特徒步团")
+                try require(checked.publishedText == "2022-11-24" && checked.modifiedText?.contains("2023-03-23") == true)
+                try require(checked.handle == "75379477" && checked.markdown.contains("游戏宣传图"))
+                let photos = checked.pictures.filter { $0.role == .image }
+                try require([1,4].contains(photos.count) && (checked.unloadedImages ?? 0) + photos.count == 4)
+                try require(photos.allSatisfy { md.contains("](" + ($0.path ?? $0.source ?? "") + ")") })
+            }
             if c.sourceID == "ys/article/4957262" { try require(checked.handle == "81866909") }
             if c.sourceID == "ys/article/60287844" { try require(checked.handle == "75276550") }
             if c.sourceID == "ys/article/79329515" {
@@ -224,6 +237,7 @@ private final class Probe: WebClient {
                 try require(checked.markdown.contains("并未对游戏放弃") && checked.markdown.contains("上万下载"))
                 try require(checked.sourceDetails == "原帖话题 · 余烬列车、Gal游戏综合区、单机游戏")
                 try require(checked.comments.count == 3 && checked.pictures.count >= 4)
+                try require(checked.pictures.filter { $0.role == .thumbnail }.count == 3)
             case ("heybox", "game/1238810"):
                 try require(checked.title == "战地风云5" && checked.category == "游戏" && checked.bodyResult == .partial)
                 try require(checked.markdown.contains("Battlefield") && checked.markdown.contains("主游戏"))
@@ -441,6 +455,18 @@ private final class Probe: WebClient {
             "images":art.count,"saved":art.filter { $0.path != nil }.count,"attempted":options.pictures,
             "video":c.assets.contains { $0.role == .video },"comments":c.comments.count,"zip":true
         ]
+        if env["CLIPFLOW_MEDIA_AUDIT"] == "1" {
+            let photos = art.filter { $0.role == .image || $0.role == .thumbnail }
+            report["inline"] = photos.count
+            report["unloaded"] = checked.unloadedImages ?? 0
+            report["imageResult"] = checked.results["images"]?.rawValue
+            report["files"] = try art.compactMap { asset -> [String:Any]? in
+                guard let path = asset.path else { return nil }
+                let bytes = try Data(contentsOf:folder.appendingPathComponent(path)).count
+                return ["role":asset.role.rawValue,"order":asset.order,"bytes":bytes,
+                        "sha256":try Record(path,in:folder).sha256]
+            }
+        }
         if loaded != nil {
             report["network"] = false
             report["entry"] = "enqueuePage"

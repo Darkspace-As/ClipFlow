@@ -120,7 +120,12 @@ extension RenderedPage {
         // though the post itself is complete. Include only inline and gallery images.
         return Signature(text:preview.markdown,title:preview.title,author:preview.author,
                          hasTime:preview.publishedText != nil || preview.modified != nil,
-                         images:preview.pictures.filter { $0.role == .image }.map(\.source),
+                         images:preview.pictures.filter { asset in
+                             if asset.role == .image { return true }
+                             guard asset.role == .thumbnail, preview.platform == "小黑盒",
+                                   let raw = asset.source else { return false }
+                             return preview.markdown.contains("](\(raw))")
+                         }.map(\.source),
                          placeholder:pending)
     }
     struct Signature: Equatable {
