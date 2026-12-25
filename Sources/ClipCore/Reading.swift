@@ -57,9 +57,19 @@ public struct ReadingDocument {
             } else if let match = stripped.firstMatch(of: #/^(#{1,6})\s+/#) {
                 flush()
                 append(stripped, heading: match.1.count)
-            } else if stripped.hasPrefix("!["), stripped.contains("](assets/") {
-                flush()
-                append(stripped)
+            } else if stripped.contains("](assets/"), !line.contains("`"), !line.contains("\\![") {
+                // A paragraph may include adjacent images and text. Only local
+                // references become image blocks. Do not load remote URLs.
+                var start = line.startIndex
+                for match in line.matches(of:#/!\[[^\]\n]*\]\(assets/[0-9]{1,4}\.[a-zA-Z0-9]{1,6}\)/#) {
+                    let before = String(line[start..<match.range.lowerBound])
+                    if !before.trimmingCharacters(in:.whitespaces).isEmpty { lines.append(before) }
+                    flush()
+                    append(String(line[match.range]))
+                    start = match.range.upperBound
+                }
+                let tail = String(line[start...])
+                if !tail.trimmingCharacters(in:.whitespaces).isEmpty { lines.append(tail) }
             } else {
                 lines.append(line)
             }

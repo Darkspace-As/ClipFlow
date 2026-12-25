@@ -64,7 +64,7 @@ public struct Inbox {
     public static func shared() throws -> Inbox {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "GroupIdentifier") as? String,
               let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-        else { throw Problem("无法访问共享空间，请检查两个目标的 App Group 和签名。") }
+        else { throw Problem("无法访问共享空间，请检查主应用、分享扩展和小组件的 App Group 与签名。") }
         return Inbox(root: root)
     }
     #endif

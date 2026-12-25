@@ -221,14 +221,17 @@ public enum BundleIO {
 
     /// Enumerate just the two allowed levels. Never follow imported symlinks.
     static func inventory(_ folder: URL) throws -> [String] {
-        var files: [String] = [], total = 0
+        var files: [String] = [], total = 0, sawAssets = false
         for dir in ["","assets/"] {
             let base = dir.isEmpty ? folder : folder.at("assets")
+            // ZIP tools omit empty directories. Referenced assets are still
+            // mandatory and checked against both metadata and manifest below.
+            if !dir.isEmpty && !sawAssets { continue }
             let flags = try base.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
             guard flags.isDirectory == true, flags.isSymbolicLink != true else { throw invalid }
             for url in try fm.contentsOfDirectory(at:base,includingPropertiesForKeys:nil) {
                 let name = dir + url.lastPathComponent
-                if name == "assets" { continue }
+                if name == "assets" { sawAssets = true; continue }
                 let size = try url.bytes
                 guard valid(name), size <= limit(name), files.count < 262 else { throw invalid }
                 total += size

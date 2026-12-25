@@ -56,7 +56,7 @@ struct CaptureList:View {
                         Button("照片、文件或本地视频") { choose() }
                         Button("截图与文字识别") { choose(ocr:true) }
                         Button("HTML 书签或链接列表") { choose(links:true) }
-                        Button("恢复单条 ZIP 或归档目录") { choose() }
+                        Button("恢复单篇、批量 ZIP 或单篇目录") { choose() }
                         Button("相机快照") {
                             guard UIImagePickerController.isSourceTypeAvailable(.camera) else { store.alert = "这台设备没有可用相机。"; return }
                             Task {
@@ -95,7 +95,13 @@ struct CaptureList:View {
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
-            if store.busy { ProgressView("正在复制或校验…") }
+            if store.busy {
+                HStack {
+                    ProgressView("正在复制或校验…")
+                    Spacer()
+                    Button("取消") { store.cancelImport() }
+                }
+            }
             Section {
                 if store.queue.isEmpty {
                     ContentUnavailableView("没有待确认内容",systemImage:"tray",description:Text("也可以从 Safari 或照片分享给摘存。"))

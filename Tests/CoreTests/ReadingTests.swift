@@ -30,6 +30,9 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(doc.progress(at: -1), 0)
         XCTAssertEqual(doc.progress(at: doc.blocks.last?.id), 1)
         XCTAssertEqual(ReadingDocument("").progress(at: 0), 0)
+        let mixed = ReadingDocument("开头![一](assets/0.png)![二](assets/1.jpg)结尾\n\n`![示例](assets/2.jpg)`")
+        XCTAssertEqual(mixed.blocks.compactMap(\.imagePath),["assets/0.png","assets/1.jpg"])
+        XCTAssertEqual(mixed.blocks[3].text,"结尾")
     }
 
     func testEditorMergesUnrelatedChangesAndRejectsStaleEditsAtomically() throws {

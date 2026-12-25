@@ -187,6 +187,39 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath:transaction.stage.path))
     }
 
+    func testBatchRestoresInOneTransactionAndRetainsLocalNotes() async throws {
+        let source = library("two"), target = library("fresh")
+        let (_, latest) = try await saveHistory(in:source)
+        try await source.updatePersonal(latest.item) { $0.trashedAt = nil }
+        var text = Clip()
+        text.title = "另一篇"
+        text.markdown = "断网全文"
+        try BundleIO.write(text,files:base,to:source.saved(text.id))
+        try fm.removeItem(at:source.saved(text.id).at("assets"))
+        _ = try BundleIO.check(source.saved(text.id))
+        let zip = try await source.batchExport([latest,text],organized:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let broken = base.at("broken.zip")
+        try fm.copyItem(at:zip,to:broken)
+        do {
+            let archive = try Archive(url:broken,accessMode:.update)
+            let asset = try XCTUnwrap(archive.first { $0.path.hasSuffix("/assets/0.png") })
+            try archive.remove(asset)
+        }
+        do { _ = try await target.restoreExport(broken); XCTFail("partial publication") } catch {}
+        let empty = try await target.entries()
+        XCTAssertTrue(empty.isEmpty)
+        let report = try await target.restoreExport(zip)
+        XCTAssertEqual(report.added,2)
+        try await target.updatePersonal(latest.item) { $0.notes = "本机新笔记" }
+        let again = try await library("fresh").restoreExport(zip)
+        XCTAssertEqual(again.existing,2)
+        let rows = try await target.entries()
+        XCTAssertEqual(rows.first { $0.id == latest.id }?.personal.notes,"本机新笔记")
+        XCTAssertEqual(rows.first { $0.id == latest.id }?.comments.last?.parent,"1")
+        XCTAssertEqual(try Data(contentsOf:target.saved(latest.id).at("assets/0.png")),photo)
+    }
+
     func testOrganizedExportDoesNotLeakTrashedItemsAndRestoresFromIndex() async throws {
         let source = library("source")
         var (_, clip) = try await saveHistory(in:source)
@@ -248,5 +281,7 @@ final class LibraryBackupTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf:folder.at("assets/0.png")),photo)
         }
         XCTAssertFalse(archive.contains { $0.path.hasPrefix("3-") })
+        let report = try await library("legacy").restoreExport(zip)
+        XCTAssertEqual(report.added,2)
     }
 }

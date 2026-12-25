@@ -356,6 +356,113 @@ extension Library {
         return BackupReport(added:added,existing:snapshotIDs.count-added,keptPersonal:preserved,disabledRules:disabled)
     }
 
+    /// Accept the original single export, the numbered batch layout and
+    /// Archives/<source>/<year>/<month>/<UUID>. A backup has its own importer.
+    public func restoreExport(_ source:URL) throws -> BackupReport {
+        guard source.isFileURL else { throw BundleIO.invalid }
+        if source.pathExtension.lowercased() == "zip" {
+            guard try source.bytes <= BackupIndex.maxBytes + (64 << 20) else { throw BundleIO.invalid }
+            let archive = try Archive(url:source,accessMode:.read)
+            if archive[BackupIndex.name] != nil { throw Problem("请在设置的备份与恢复中选择整库备份。") }
+            if archive["manifest.json"] == nil { return try restoreBatch(archive) }
+        }
+        let known = Set(try entries().map(\.id))
+        let clip = try restore(source)
+        let exists = known.contains(clip.id)
+        return BackupReport(added:exists ? 0 : 1,existing:exists ? 1 : 0,keptPersonal:exists ? 1 : 0,disabledRules:0)
+    }
+
+    private func restoreBatch(_ archive:Archive) throws -> BackupReport {
+        let existing = try entries()
+        let transaction = BackupTransaction(root:inbox.root)
+        let stage = transaction.stage
+        try stage.mkdir()
+        defer { if !fm.fileExists(atPath:transaction.journal.path) { try? fm.removeItem(at:stage) } }
+        let organized = archive["index.md"] != nil
+        var folders = [UUID:String](), names = Set<String>()
+        var total = 0, index = Data()
+        for entry in archive {
+            try Task.checkCancellation()
+            let path = entry.path
+            guard path.utf8.count < 260, entry.type == .file, names.count < BackupIndex.maxFiles,
+                  names.insert(path.lowercased()).inserted else { throw BundleIO.invalid }
+            var handle:FileHandle?
+            if path == "index.md" {
+                guard entry.uncompressedSize <= BackupIndex.maxIndex else { throw BundleIO.invalid }
+            } else {
+                let parts = path.components(separatedBy:"/")
+                let depth = organized ? 5 : 1
+                guard (depth+1...depth+2).contains(parts.count) else { throw BundleIO.invalid }
+                let prefix = parts.prefix(depth).joined(separator:"/")
+                let id:UUID
+                if organized {
+                    guard parts[0] == "Archives", parts[1].wholeMatch(of:#/[A-Za-z0-9_-]{1,64}/#) != nil,
+                          parts[2].wholeMatch(of:#/[0-9]{4}/#) != nil,
+                          parts[3].wholeMatch(of:#/(?:0[1-9]|1[0-2])/#) != nil,
+                          let uuid = BackupIndex.uuid(parts[4]) else { throw BundleIO.invalid }
+                    id = uuid
+                } else {
+                    guard let match = prefix.wholeMatch(of:#/[1-9][0-9]{0,5}-(.+)/#),
+                          let uuid = BackupIndex.uuid(String(match.1)) else { throw BundleIO.invalid }
+                    id = uuid
+                }
+                let member = parts.dropFirst(depth).joined(separator:"/")
+                guard folders[id] == nil || folders[id] == prefix, BundleIO.valid(member),
+                      entry.uncompressedSize <= BundleIO.limit(member) else { throw BundleIO.invalid }
+                folders[id] = prefix
+                // Never use an archive path directly as a filesystem path.
+                let target = stage.at(BackupIndex.snapshot(id)).at(member)
+                try target.deletingLastPathComponent().mkdir()
+                guard !fm.fileExists(atPath:target.path), fm.createFile(atPath:target.path,contents:nil) else { throw BundleIO.invalid }
+                handle = try FileHandle(forWritingTo:target)
+            }
+            defer { try? handle?.close() }
+            var count = 0
+            let crc = try archive.extract(entry) { data in
+                try Task.checkCancellation()
+                total += data.count
+                count += data.count
+                guard count <= entry.uncompressedSize, total <= BackupIndex.maxBytes else { throw BundleIO.invalid }
+                if let handle { try handle.write(contentsOf:data) } else { index.append(data) }
+            }
+            try handle?.close()
+            handle = nil
+            guard count == entry.uncompressedSize, crc == entry.checksum else { throw BundleIO.invalid }
+        }
+        guard !folders.isEmpty else { throw BundleIO.invalid }
+        if organized {
+            let text = String(decoding:index,as:UTF8.self)
+            let links = text.matches(of:#/\]\((Archives/[^)\n]+)/article\.md\)/#).map { String($0.1) }
+            guard links.count == folders.count, Set(links) == Set(folders.values) else { throw BundleIO.invalid }
+        }
+        var additions = [Record]()
+        var identities = [UUID:String]()
+        for clip in existing { identities[clip.item] = clip.identity }
+        let owners = Set(identities.keys)
+        var preserved = Set<UUID>()
+        for id in folders.keys.sorted(by:{ $0.uuidString < $1.uuidString }) {
+            try Task.checkCancellation()
+            let path = BackupIndex.snapshot(id), folder = stage.at(path)
+            try folder.at("assets").mkdir()
+            let clip = try BundleIO.check(folder)
+            guard clip.id == id, identities[clip.item] == nil || identities[clip.item] == clip.identity
+            else { throw BackupIndex.conflict }
+            identities[clip.item] = clip.identity
+            if owners.contains(clip.item) { preserved.insert(clip.item) }
+            if fm.fileExists(atPath:saved(id).path) {
+                try checkDuplicate(clip,from:folder)
+            } else {
+                var move = try Record("manifest.json",in:folder)
+                move.path = path
+                additions.append(move)
+            }
+        }
+        try Task.checkCancellation()
+        try transaction.publish(additions)
+        return BackupReport(added:additions.count,existing:folders.count-additions.count,
+                            keptPersonal:preserved.count,disabledRules:0)
+    }
+
     /// One independently restorable v2 directory per snapshot. Never use
     /// user-supplied titles or imported host names as path components.
     private func markdownFolder(_ clip:Clip) -> String {
@@ -372,6 +479,8 @@ extension Library {
         guard !clips.isEmpty else { throw Problem("请先选择要导出的收藏。") }
         let current = Dictionary(grouping:try entries(),by:\.id)
         var index = ["# 摘存 · ClipFlow", ""]
+        var count = organized ? 1 : 0, bytes = 0
+        let tooLarge = Problem("本批归档超过可恢复的大小或文件数，请分批导出。")
         let temporary = fm.temporaryDirectory.at(UUID().uuidString)
         try temporary.mkdir()
         let output = temporary.at("ClipFlow-Markdown-\(UUID().uuidString).zip")
@@ -397,12 +506,17 @@ extension Library {
             }
             for path in try BundleIO.inventory(folder).sorted() {
                 try Task.checkCancellation()
+                count += 1
+                bytes += try folder.at(path).bytes
+                guard count <= BackupIndex.maxFiles, bytes <= BackupIndex.maxBytes else { throw tooLarge }
                 try archive.addEntry(with:"\(prefix)/\(path)",fileURL:folder.at(path))
             }
         }
         if organized {
             let file = temporary.at("index.md")
-            try Data(index.joined(separator:"\n").utf8).write(to:file)
+            let contents = Data(index.joined(separator:"\n").utf8)
+            guard contents.count <= BackupIndex.maxIndex, bytes + contents.count <= BackupIndex.maxBytes else { throw tooLarge }
+            try contents.write(to:file)
             defer { try? fm.removeItem(at:file) }
             try archive.addEntry(with:"index.md",fileURL:file)
         }

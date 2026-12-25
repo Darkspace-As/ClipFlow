@@ -8,6 +8,61 @@ private struct SharedPage: Sendable {
     let selection: String?
 }
 
+// NSItemProvider callbacks may outlive cancellation or never arrive. The lock
+// protects just the claim and the continuation, never the file copy or resume.
+private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting:CheckedContinuation<Value,Error>?
+    private var progress:Progress?
+    private var cancelled = false
+    private var claimed = false
+
+    func install(_ continuation:CheckedContinuation<Value,Error>) -> Bool {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            continuation.resume(throwing:CancellationError())
+            return false
+        }
+        waiting = continuation
+        lock.unlock()
+        return true
+    }
+
+    func watch(_ token:Progress) {
+        lock.lock()
+        let stop = cancelled
+        if waiting != nil { progress = token }
+        lock.unlock()
+        if stop { token.cancel() }
+    }
+
+    func complete(_ work:() throws -> Value) {
+        lock.lock()
+        guard !claimed, waiting != nil else { lock.unlock(); return }
+        claimed = true
+        lock.unlock()
+        let result = Result { try work() }
+        lock.lock()
+        let continuation = waiting
+        waiting = nil
+        progress = nil
+        lock.unlock()
+        continuation?.resume(with:result)
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let continuation = waiting, token = progress
+        waiting = nil
+        progress = nil
+        lock.unlock()
+        continuation?.resume(throwing:CancellationError())
+        token?.cancel()
+    }
+}
+
 @MainActor final class ShareViewController: UIViewController {
     private var receiving: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
@@ -63,11 +118,11 @@ private struct SharedPage: Sendable {
                         }) {
                             try await copy(provider,type,receipt)
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                                  let url = try await value(provider, .url, decode: { $0 as? URL }), url.web {
+                                  let url = try await value(provider, .url, decode: Self.sharedURL), url.web {
                             if receipt.input.link == nil { receipt.input.link = url.absoluteString }
                             else if url.absoluteString != receipt.input.link { extra.append(url.absoluteString) }
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                                  let text = try await value(provider, .plainText, decode: { $0 as? String }) {
+                                  let text = try await value(provider, .plainText, decode: Self.sharedString) {
                             receipt.input.text += text + "\n"
                         } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first {
                             try await copy(provider,type,receipt)
@@ -94,16 +149,31 @@ private struct SharedPage: Sendable {
     // there and carry only a Sendable value back to the UI and mutable receipt.
     private func value<T: Sendable>(_ provider: NSItemProvider, _ type: UTType,
                                     decode: @escaping @Sendable (Any) throws -> T?) async throws -> T? {
-        let result: T? = try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, error in
-                do {
-                    if let error { throw error }
-                    continuation.resume(returning: try item.flatMap(decode))
-                } catch { continuation.resume(throwing: error) }
+        let request = ProviderRequest<T?>()
+        let result: T? = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard request.install(continuation) else { return }
+                provider.loadItem(forTypeIdentifier:type.identifier,options:nil) { item,error in
+                    request.complete {
+                        if let error { throw error }
+                        return try item.flatMap(decode)
+                    }
+                }
             }
-        }
+        } onCancel: { request.cancel() }
         try Task.checkCancellation()
         return result
+    }
+
+    private nonisolated static let sharedString:@Sendable (Any) -> String? = { item in
+        if let text = item as? String { return text }
+        guard let bytes = item as? Data, bytes.count <= 2 << 20 else { return nil }
+        return String(data:bytes,encoding:.utf8)
+    }
+    private nonisolated static let sharedURL:@Sendable (Any) -> URL? = { item in
+        if let url = item as? URL { return url }
+        guard let text = sharedString(item), text.utf8.count <= 8192 else { return nil }
+        return URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines))
     }
 
     private func webPage(_ provider: NSItemProvider) async throws -> SharedPage? {
@@ -117,7 +187,7 @@ private struct SharedPage: Sendable {
 
     private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan) async throws -> Receipt.Attachment? {
         try await value(provider, .fileURL) { item in
-            guard let url = item as? URL, url.isFileURL else { return nil }
+            guard let url = Self.sharedURL(item), url.isFileURL else { return nil }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             return try plan.copy(url)
@@ -127,15 +197,19 @@ private struct SharedPage: Sendable {
     private func copy(_ provider:NSItemProvider, _ type:UTType, _ receipt:Receipt) async throws {
         let plan = try receipt.nextCopy()
         let fallback = type.preferredFilenameExtension
-        let file: Receipt.Attachment = try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier:type.identifier) { url,error in
-                // The file can be deleted as soon as this completion returns.
-                do {
-                    guard let url else { throw error ?? Problem("附件失效，请重新分享。") }
-                    continuation.resume(returning:try plan.copy(url,fallback:fallback))
-                } catch { continuation.resume(throwing:error) }
+        let request = ProviderRequest<Receipt.Attachment>()
+        let file: Receipt.Attachment = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard request.install(continuation) else { return }
+                let progress = provider.loadFileRepresentation(forTypeIdentifier:type.identifier) { url,error in
+                    request.complete {
+                        guard let url else { throw error ?? Problem("附件失效，请重新分享。") }
+                        return try plan.copy(url,fallback:fallback)
+                    }
+                }
+                request.watch(progress)
             }
-        }
+        } onCancel: { request.cancel() }
         try Task.checkCancellation()
         try receipt.accept(file)
     }

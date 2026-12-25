@@ -24,9 +24,11 @@ struct UTType {
 }
 struct NSItemProvider {
     let source: URL?
+    var neverReturns = false
     let finished = DispatchGroup()
     func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
                   completionHandler:@escaping @Sendable (NSSecureCoding?,Error?) -> Void) {
+        if neverReturns { return }
         DispatchQueue.global().async(group:finished) { [source] in
             if type == UTType.propertyList.identifier {
                 let result = ["url":"https://example.org/post","html":"<p>原文</p>","selection":"选区"]
@@ -47,7 +49,7 @@ struct NSItemProvider {
     }
 }
 SWIFT
-sed -n '/^private struct SharedPage:/,/^}$/p' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
+sed -n '/^private struct SharedPage:/,/^}$/p; /^private final class ProviderRequest/,/^}$/p' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
 cat >> "$scratch/Transfer.swift" <<'SWIFT'
 @main @MainActor struct Transfer {
 SWIFT
@@ -56,6 +58,14 @@ sed -n '/^    private func value<T:/,/^    @objc private func cancel()/ { /@objc
 cat >> "$scratch/Transfer.swift" <<'SWIFT'
     static func main() async throws {
         let transfer = Transfer()
+        precondition(sharedString(Data("分享文字".utf8)) == "分享文字")
+        precondition(sharedURL(Data("https://example.org/a".utf8))?.path == "/a")
+        let stalled = Task { @MainActor in
+            try await transfer.webPage(NSItemProvider(source:nil,neverReturns:true))
+        }
+        try await Task.sleep(for:.milliseconds(20))
+        stalled.cancel()
+        do { _ = try await stalled.value; fatalError("stalled provider accepted") } catch is CancellationError {}
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let inbox = Inbox(root:root)

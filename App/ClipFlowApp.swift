@@ -61,6 +61,8 @@ struct SaveToInboxIntent: AppIntent {
     @Published var organizing:[Clip] = []
     @Published var failed:[UUID:String] = [:]
     @Published var busy = false
+    private var importWork:Task<String,Error>?
+    func cancelImport() { importWork?.cancel() }
     @Published var paused = UserDefaults.standard.bool(forKey:"capture.paused") {
         didSet { UserDefaults.standard.set(paused,forKey:"capture.paused") }
     }
@@ -72,6 +74,9 @@ struct SaveToInboxIntent: AppIntent {
     @Published var index = SearchIndex()
     private var readingList:[UUID] = []
     private var processor:Task<Void,Never>?
+    private var resuming = false
+    private var rescanRequested = false
+    @Published private(set) var loadingLibrary = true
     var hasReadingList:Bool { !readingList.isEmpty }
     var items:[Clip] { Clip.catalog(clips,archived:true) }
     var selection:Clip? { clips.first { $0.id == selected } }
@@ -118,10 +123,28 @@ struct SaveToInboxIntent: AppIntent {
         if selection == nil { selected = nil }
     }
     func resume() {
+        guard !resuming else { rescanRequested = true; return }
+        resuming = true
         perform {
+            defer {
+                self.resuming = false
+                self.loadingLibrary = false
+                if self.rescanRequested {
+                    self.rescanRequested = false
+                    self.resume()
+                }
+            }
             let known = Set(self.queue.map(\.id))
-            try await self.refresh()
-            if self.queue.contains(where:{ !known.contains($0.id) }), self.selected == nil && self.area == .favorites {
+            let path = self.pathID
+            do { try await self.refresh() }
+            catch {
+                self.recoveryNotice = "资料区暂时无法读取，请确认设备已解锁并重试。"
+                throw error
+            }
+            // A late disk read must not close a folder or another launch destination.
+            if self.pathID == path, self.selected == nil, self.area == .favorites,
+               self.group == nil, self.definition == nil, !self.selecting,
+               self.queue.contains(where:{ !known.contains($0.id) }) {
                 self.go(.inbox)
             }
             self.process()
@@ -246,42 +269,55 @@ struct SaveToInboxIntent: AppIntent {
     }
     func receive(_ urls:[URL], screenshots: Bool, destination:String? = nil, links:Bool = false) {
         guard !urls.isEmpty else { return }
+        guard !busy else { alert = "正在导入，请稍后再试。"; return }
         busy = true
-        perform {
-            defer { self.busy = false; self.resume() }
-            let inbox = self.library.inbox
-            let library = self.library
-            try await Task.detached {
+        let inbox = library.inbox
+        let work = Task.detached(priority:.userInitiated) { [library] () throws -> String in
+                var added = 0, existing = 0, received = 0
                 let receipt = try inbox.start()
                 for url in urls {
+                    try Task.checkCancellation()
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     if links {
                         guard let len = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, len <= 5 << 20
                         else { throw Problem("请选择不超过 5 MiB 的书签或链接文件。") }
                         let list = try LinkList.parse(String(contentsOf:url,encoding:.utf8),bookmarks:["html","htm"].contains(url.pathExtension.lowercased()))
-                        for link in list {
-                            let one = try inbox.start()
-                            one.input.link = link
-                            one.input.destination = destination
-                            try one.commit()
-                        }
+                        let batch = try inbox.start()
+                        batch.input.link = list.first
+                        batch.input.destination = destination
+                        try batch.commit(additionalLinks:Array(list.dropFirst()))
+                        received += list.count
                     } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
-                        _ = try await library.restore(url)
+                        let report = try await library.restoreExport(url)
+                        added += report.added
+                        existing += report.existing
                     } else if ["gpx","kml"].contains(url.pathExtension.lowercased()) {
                         let trail = try inbox.start()
                         trail.input.destination = destination
                         try trail.copy(url)
                         try trail.commit()
+                        received += 1
                     } else { try receipt.copy(url) }
                 }
                 if !receipt.input.files.isEmpty {
                     receipt.input.screenshots = screenshots
                     receipt.input.destination = destination
+                    try Task.checkCancellation()
                     try receipt.commit()
+                    received += 1
                 }
-            }.value
-            self.notice = "已导入本机"
+                var summary = [String]()
+                if added > 0 { summary.append("恢复 \(added) 份收藏") }
+                if existing > 0 { summary.append("已有 \(existing) 份，未覆盖") }
+                if received > 0 { summary.append("待预览 \(received) 项") }
+                return summary.joined(separator:" · ")
+        }
+        importWork = work
+        perform {
+            defer { self.importWork = nil; self.busy = false; self.resume() }
+            do { self.notice = try await work.value }
+            catch is CancellationError { self.notice = "已停止，已完成的导入仍保留" }
         }
     }
 }

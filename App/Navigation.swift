@@ -115,8 +115,7 @@ struct Home:View {
             .modifier(Feedback(active:!showingReader.wrappedValue))
             .modifier(AutomaticLibraryBackup())
             .modifier(ICloudLibrarySync())
-            .task { activate() }
-            .onChange(of:phase) { _,p in if p == .active { activate() } }
+            .onChange(of:phase,initial:true) { _,p in if p == .active { activate() } }
     }
 
     private var coverSource:URL? {
@@ -214,7 +213,9 @@ struct Home:View {
                 }
             }
             .safeAreaInset(edge:.top) {
-                if let issue = store.recoveryNotice {
+                if store.loadingLibrary {
+                    ProgressView("正在读取本机收藏").padding(8)
+                } else if let issue = store.recoveryNotice {
                     HStack {
                         Text(issue).font(.footnote)
                         Button("重新读取") { store.resume() }

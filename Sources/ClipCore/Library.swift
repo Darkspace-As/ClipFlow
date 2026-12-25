@@ -763,20 +763,26 @@ public actor Library {
         }
         let destination = saved(c.id)
         if fm.fileExists(atPath:destination.path) {
-            var previous = try BundleIO.check(destination)
-            // Annotation exports may differ. Never replace local notes on restore.
-            previous.personal = c.personal
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            let local = try destination.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
-            let incoming = try temp.at("manifest.json").read(Manifest.self).files.filter { $0.path.hasPrefix("assets/") }
-            guard local == incoming, try encoder.encode(previous) == encoder.encode(c)
-            else { throw Problem("同一快照 ID 已存在且内容不同，原件未改动。") }
+            try checkDuplicate(c,from:temp)
         } else {
             guard try !entries().contains(where:{ $0.item == c.item && $0.identity != c.identity })
             else { throw Problem("归档标识与已有来源冲突。") }
             try fm.moveItem(at:temp,to:destination)
         }
         return c
+    }
+
+    func checkDuplicate(_ clip:Clip,from folder:URL) throws {
+        let destination = saved(clip.id)
+        var previous = try BundleIO.check(destination)
+        previous.personal = clip.personal
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        func assets(_ directory:URL) throws -> [Record] {
+            try directory.at("manifest.json").read(Manifest.self).files
+                .filter { $0.path.hasPrefix("assets/") }.sorted { $0.path < $1.path }
+        }
+        guard try assets(destination) == assets(folder), try encoder.encode(previous) == encoder.encode(clip)
+        else { throw Problem("同一快照 ID 已存在且内容不同，原件未改动。") }
     }
 }
