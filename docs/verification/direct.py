@@ -9,7 +9,7 @@ import subprocess
 DIRECTORY = Path(__file__).resolve().parents[1] / "platforms"
 
 
-def check(folder, probe, distro, cycle=False, access=False, paths=False, works=False, mobile=False, embed=False, caption=False, formats=False, public=False, links=False):
+def check(folder, probe, distro, name="DIRECT"):
     prefix = ["wsl.exe", "-d", distro, "--exec"] if distro else []
     binary = str(probe) if distro else str(Path(probe).resolve())
     if distro:
@@ -31,15 +31,28 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
                       binary, str(n), source["sample"], source["expected"]],
             stdout=subprocess.PIPE, timeout=90, check=True,
         )
+        # Historical receipts retain the old expansion toggle. Only the
+        # identical original answer has a revised text-length expectation.
+        if n == 50 and expected["length"] == 3424:
+            answer = next(row for row in map(json.loads, (DIRECTORY / "DETAIL_CHECKS.jsonl").read_text(encoding="utf8").splitlines())
+                          if row["number"] == n)
+            if source["sha256"] == answer["source"]["sha256"]:
+                assert expected == dict(answer["document" if kind == "DOCUMENT" else "replay"], length=3424)
+                expected = dict(expected,length=answer["replay"]["length"])
         if json.loads(result.stdout) != expected:
             raise SystemExit(f"Replay mismatch: {file.name} {kind}")
 
     tested = 0
-    name = "LINK" if links else "PUBLIC" if public else "FORMAT" if formats else "CAPTION" if caption else "EMBED" if embed else "MOBILE" if mobile else "WORK" if works else "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
     receipts = DIRECTORY / f"{name}_CHECKS.jsonl"
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
         n, route = record["number"], record["route"]
+        if name == "DETAIL":
+            for case in record.get("probes", []):
+                if "control" in case:
+                    source = dict(case["control"], sample=case["sample"], expected=case["expected"])
+                    run(folder / (case["key"]+"-first.html"), source, "HTML", source["report"])
+                    tested += 1
         for key, extra in record.get("supplement", {}).items():
             suffix, kind = {"raw": (".html","HTML"), "dom": ("-rendered.html","HTML"),
                             "text": (".txt","READABLE"), "doc": (".gpx","DOCUMENT"),
@@ -59,7 +72,7 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
                 part = record[key]
                 run(folder / f"{n}-{key}.html", part, "HTML", part["report"], body=True)
                 tested += 1
-        if formats and "historical" in record:
+        if name == "FORMAT" and "historical" in record:
             previous = record["historical"]
             suffix = "html" if previous["report"]["transport"] == "rendered" else "json"
             run(folder / f"{n}-supplement.{suffix}", previous, "HTML", previous["report"], body=previous["report"]["body"])
@@ -75,16 +88,15 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
             run(file, dict(source, sample=record["sample"]), "DOCUMENT", record["document"])
             tested += 2
             continue
-        if links and route == "primary":
+        if name in {"PUBLIC","LINK","DETAIL"} and "replay" in record:
             source = dict(record["source"], sample=record["sample"], expected=record["expected"])
-            run(folder / f"{n}.json", source, "HTML", record["replay"], body=True)
+            suffix = {"offline":".html", "rendered":"-rendered.html", "offline-oembed":".json"}[record["replay"]["transport"]]
+            file = folder / f"{n}{suffix}"
+            run(file, source, "HTML", record["replay"], body=True)
             tested += 1
-            continue
-        if (public or links) and "replay" in record:
-            source = dict(record["source"], sample=record["sample"], expected=record["expected"])
-            run(folder / f"{n}.html", source, "HTML", record["replay"], body=True)
-            run(folder / f"{n}.html", source, "DOCUMENT", record["document"])
-            tested += 2
+            if "document" in record:
+                run(file, source, "DOCUMENT", record["document"])
+                tested += 1
             continue
         if route not in {"direct", "archive", "text"}:
             continue
@@ -95,14 +107,16 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False, works=F
             suffix = "xml"
         file = folder / f"{n}.{suffix}"
         source = dict(record.get("archive") or record["source"], sample=record["sample"], expected=record["expected"])
-        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths or works or mobile or embed or caption or formats)
+        run(file, source, mode, record.get("replay") or record["report"], body=name not in {"DIRECT","PUBLIC","LINK","DETAIL"})
         tested += 1
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
             tested += 1
-    if links and tested != 13:
+    if name == "DETAIL" and tested != 25:
+        raise SystemExit("Expected ten controls, one DOM and seven HTML samples via both offline routes")
+    if name == "LINK" and tested != 13:
         raise SystemExit("Expected a public JSON card and six HTML pages via both offline routes")
-    if public and tested != 10:
+    if name == "PUBLIC" and tested != 10:
         raise SystemExit("Expected five original pages with both replay and file-only import")
     print(f"Network-isolated comparisons passed: {tested}")
 
@@ -113,15 +127,16 @@ if __name__ == "__main__":
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument('--links', action='store_true', help='Check the public game page, video card and five original works')
-    group.add_argument('--public', action='store_true', help='Check community captures and offline original work samples')
-    group.add_argument('--formats', action='store_true', help='Check separate formats without replacing main samples')
-    group.add_argument('--caption', action='store_true', help='Verify Kuaishou captions and refreshed post metadata')
-    group.add_argument('--embed', action='store_true', help='Use the public trail widgets and mobile video review')
-    group.add_argument('--mobile', action='store_true', help='Use the mobile article, share caption and KML review')
-    group.add_argument('--works', action='store_true', help='Use the 36-source review and the two unavailable-page controls')
-    group.add_argument('--paths', action='store_true', help='Use the 37-source review and its independent inputs')
-    group.add_argument('--access', action='store_true', help='Use the 38-source review including the separate news and excerpt inputs')
-    group.add_argument('--cycle', action='store_true', help='Use the 39-source rotation and rejection samples')
+    group.add_argument('--details', dest='batch', action='store_const', const='DETAIL', help='Check original works, a wiki article and a changelog entry')
+    group.add_argument('--links', dest='batch', action='store_const', const='LINK', help='Check the public game page, video card and five original works')
+    group.add_argument('--public', dest='batch', action='store_const', const='PUBLIC', help='Check community captures and offline original work samples')
+    group.add_argument('--formats', dest='batch', action='store_const', const='FORMAT', help='Check separate formats without replacing main samples')
+    group.add_argument('--caption', dest='batch', action='store_const', const='CAPTION', help='Verify Kuaishou captions and refreshed post metadata')
+    group.add_argument('--embed', dest='batch', action='store_const', const='EMBED', help='Use the public trail widgets and mobile video review')
+    group.add_argument('--mobile', dest='batch', action='store_const', const='MOBILE', help='Use the mobile article, share caption and KML review')
+    group.add_argument('--works', dest='batch', action='store_const', const='WORK', help='Use the 36-source review and the two unavailable-page controls')
+    group.add_argument('--paths', dest='batch', action='store_const', const='PATH', help='Use the 37-source review and its independent inputs')
+    group.add_argument('--access', dest='batch', action='store_const', const='ACCESS', help='Use the 38-source review including the separate news and excerpt inputs')
+    group.add_argument('--cycle', dest='batch', action='store_const', const='CYCLE', help='Use the 39-source rotation and rejection samples')
     args = parser.parse_args()
-    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths, args.works, args.mobile, args.embed, args.caption, args.formats, args.public, args.links)
+    check(args.folder, args.probe, args.wsl, args.batch or "DIRECT")
