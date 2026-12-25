@@ -127,7 +127,8 @@ public struct PublicWeb: WebClient {
         let red = ["xiaohongshu.com","www.xiaohongshu.com"].contains(host) && cdn.hasSuffix(".xhscdn.com")
         let box = ["www.xiaoheihe.cn","xiaoheihe.cn","api.xiaoheihe.cn"].contains(host) &&
             ["imgheybox1.max-c.com","imgheybox.max-c.com","heyboxbj.max-c.com","cdn.max-c.com"].contains(cdn)
-        guard cool || red || box else { return request }
+        let netease = ["m.163.com","www.163.com"].contains(host) && cdn == "dingyue.ws.126.net"
+        guard cool || red || box || netease else { return request }
         if source.scheme == "http", var parts = URLComponents(url:source,resolvingAgainstBaseURL:false) {
             parts.scheme = "https"
             request.url = parts.url

@@ -68,6 +68,15 @@ extension PageAdapter {
             }
             return root
         }
+        if definition?.id == "netease-news", let article = try doc.select("article.js-article").first() {
+            let sections = try article.select("article.js-article > section.js-article-body")
+            guard sections.size() == 1, let text = sections.first() else { return nil }
+            try text.select(".js-open-app,.js-article-photoBottom,.js-recommend,.unfold-wrap,.m-ad").remove()
+            for image in try text.select("img") where image.pictureSource?.hasSuffix("/images/2022/empty.png") == true {
+                try image.remove()
+            }
+            return text
+        }
         if definition?.id == "fandom" {
             try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,table.toccolours,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
         }
@@ -247,6 +256,14 @@ extension PageAdapter {
         case "etsy" where try !doc.select("[data-buy-box-listing-unavailable],.listing-page-unavailable").isEmpty(): return true
         case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
         case "nga" where heading.hasPrefix("访客") || heading.hasPrefix("访问受限"): return true
+        case "netease-news":
+            // Empty placeholders are normal. An active pay prompt or a
+            // different article ID must not fall through to quoted metadata.
+            if let pay = try doc.select("article.js-article .js-pay-wrap").first(),
+               try pay.hasText() || !pay.children().isEmpty() { return true }
+            if try doc.select("article.js-article").size() > 1 { return true }
+            if let declared = try doc.select("html[data-id]").first()?.field("data-id"),
+               let url, let key = contentID(url), key != declared { return true }
         case "zhidao" where heading == "百度知道 - 信息提示": return true
         case "kuaishou":
             if let failure = try doc.select(".error-content").first()?.text(),

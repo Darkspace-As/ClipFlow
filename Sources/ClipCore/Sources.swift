@@ -36,6 +36,7 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
+        case "网易新闻": return "breadth/1.1"
         case "Chiphell", "雪球": return "breadth/1.3"
         case "快手", "AllTrails", "米游社": return "breadth/1.3"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
@@ -195,7 +196,7 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -316,6 +317,8 @@ struct PageAdapter: SourceAdapter {
             case "miyoushe": c.title = get(".mhy-article-page__title h1") ?? c.title
             case "ximalaya": c.title = get(".sound-detail h1.title-wrapper") ?? c.title
             case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
+            case "netease-news":
+                c.title = get("article.js-article > header h1.article-title") ?? c.title
             case "tieba": c.title = get(".core_title_txt") ?? c.title
             case "nga": c.title = get("#postsubject0") ?? c.title
             case "chiphell": c.title = get("#thread_subject") ?? get("#ct h1.ph") ?? c.title
@@ -371,6 +374,14 @@ struct PageAdapter: SourceAdapter {
                     c.publishedText = c.publishedText ?? stamps.first {
                         $0.wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/#) != nil
                     }
+                }
+            case "netease-news":
+                if let raw = get("article.js-article > header .article-info .author-homePage","href"),
+                   let address = md.resolve(raw), let authorURL = URL(string:address),
+                   authorURL.host == url?.host, authorURL.query == nil, authorURL.fragment == nil,
+                   let account = authorURL.path.wholeMatch(of:#//news/sub/(T[0-9]{6,20})\.html/#) {
+                    c.handle = String(account.1)
+                    c.profile = address
                 }
             case "nga": c.publishedText = c.publishedText ?? get("#postdate0")
             case "3839": c.publishedText = c.publishedText ?? get(".artInfo .sp1")
@@ -820,6 +831,16 @@ struct PageAdapter: SourceAdapter {
         if definition?.id == "mgtv", poster?.hasPrefix("https://static.hitv.com/pc/icons/") == true { poster = nil }
         if definition?.id == "imgur", fragment != nil { poster = nil }
         if definition?.id == "google-maps" { poster = nil }
+        if definition?.id == "netease-news", let card = poster, let url = URL(string:card),
+           url.host == "nimg.ws.126.net", let fields = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems,
+           fields.contains(where:{ $0.name == "thumbnail" }) {
+            // This is a resized share card, not another full-size article photo.
+            if let original = fields.first(where:{ $0.name == "url" })?.value,
+               !md.assets.contains(where:{ $0.role == .image && $0.source == original }) {
+                _ = md.add(card,.thumbnail,nil)
+            }
+            poster = nil
+        }
         if definition?.id == "codepen", let shot = poster, URL(string:shot)?.host == "shots.codepen.io" {
             _ = md.add(shot,.thumbnail,nil)
             poster = nil

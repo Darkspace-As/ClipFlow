@@ -99,6 +99,40 @@ final class RotationTests: XCTestCase {
         }
     }
 
+    func testNetEaseMobileKeepsArticleAndOrderedPicturesOnly() async throws {
+        let address = "m.163.com/dy/article/ABC123.html"
+        let page = """
+        <html data-id="ABC123"><head><link rel="canonical" href="https://www.163.com/dy/article/ABC123.html">
+        <meta property="og:image" content="https://nimg.ws.126.net/?url=http%3A%2F%2Fdingyue.ws.126.net%2Fone.jpg&amp;thumbnail=750x800">
+        <meta property="og:description" content="Promotional card"></head><body>
+        <article class="article js-article"><header><h1 class="article-title">Remote work</h1>
+        <section class="article-info"><a class="author-homePage" href="/news/sub/T123456.html">Publisher</a></section></header>
+        <section class="article-body js-article-body"><p>The story</p>
+        <figure><img src="/images/2022/empty.png" data-src="http://dingyue.ws.126.net/one.jpg">
+        <div class="js-open-app">App link</div></figure>
+        <img src="/images/2022/empty.png"><img data-src="https://dingyue.ws.126.net/two.jpg"></section>
+        <div class="js-pay-wrap"></div></article><article>Suggested story</article></body></html>
+        """
+        let clip = try await parse(address,page)
+        XCTAssertEqual(clip.title,"Remote work")
+        XCTAssertEqual(clip.handle,"T123456")
+        XCTAssertEqual(clip.bodyResult,.saved)
+        XCTAssertTrue(clip.markdown.contains("The story"))
+        XCTAssertFalse(clip.markdown.contains("Suggested") || clip.markdown.contains("App link"))
+        XCTAssertEqual(clip.pictures.compactMap(\.source),["http://dingyue.ws.126.net/one.jpg","https://dingyue.ws.126.net/two.jpg"])
+        for host in ["dingyue.ws.126.net","dingyue.ws.126.net.example.org"] {
+            let request = PublicWeb.pictureRequest(URL(string:"http://" + host + "/one.jpg")!,page:URL(string:"https://" + address))
+            XCTAssertEqual(request.url?.scheme,host == "dingyue.ws.126.net" ? "https" : "http")
+        }
+        for other in [page.replacingOccurrences(of:"data-id=\"ABC123\"",with:"data-id=\"DIFFERENT\""),
+                      page.replacingOccurrences(of:"ABC123.html",with:"OTHER.html"),
+                      page.replacingOccurrences(of:"js-pay-wrap\">",with:"js-pay-wrap\">Subscribe")] {
+            let blocked = try await parse(address,other)
+            XCTAssertEqual(blocked.bodyResult,.failed)
+            XCTAssertTrue(blocked.markdown.isEmpty && blocked.assets.isEmpty)
+        }
+    }
+
     func testChiphellFloorSuffixAndDeferredAttachment() async throws {
         let page = "www.chiphell.com/thread-42-1-1.html"
         let article = """
