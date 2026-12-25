@@ -106,6 +106,35 @@ final class BreadthTests:XCTestCase {
         XCTAssertEqual(reopened.category,"帖子")
     }
 
+    func testOptInTextIsPortableWithoutFetchingEmbeddedURLs() async throws {
+        struct NoNetwork:WebClient {
+            func get(_ url:URL,image:Bool) async throws -> Fetch {
+                XCTFail("Unexpected network request")
+                throw URLError(.badURL)
+            }
+        }
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let inbox = Inbox(root:root)
+        let source = Library(inbox:inbox,web:NoNetwork())
+        let destination = Library(inbox:Inbox(root:root.at("fresh")),web:NoNetwork())
+        for site in PlatformRegistry.all where site.shareOnly {
+            let text = "【\(site.name)】主动提供的测试文字 https://example.org/a"
+            try inbox.enqueue(text)
+            let clip = try await source.prepare(inbox.list()[0])
+            XCTAssertEqual(clip.platformID,site.id)
+            XCTAssertEqual(clip.markdown,text)
+            XCTAssertTrue(clip.assets.isEmpty)
+            let saved = try await source.save(clip)
+            let file = try await source.export(saved,zipped:true)
+            defer { try? fm.removeItem(at:file.deletingLastPathComponent()) }
+            let restored = try await destination.restore(file)
+            XCTAssertEqual(restored.platformID,site.id)
+            XCTAssertEqual(restored.markdown,text)
+            XCTAssertNil(restored.original)
+        }
+    }
+
     func testExtractionBoundaries() async throws {
         func parse(_ host:String,_ html:String) async throws -> Clip {
             let url = URL(string:"https://"+host)!
@@ -324,7 +353,13 @@ final class BreadthTests:XCTestCase {
         for html in ["<form hidden></form>","<article>content</article>","<p>Login</p>"] {
             XCTAssertFalse(EmbedCard.emptyDiscussion(Data(("<title>Reddit</title>" + html).utf8)))
         }
-        for address in ["x.com/user/status/123?t=private","x.com/user/status/123/photo/1",
+        for (base,suffix) in [(tweet,"?s=46&t=private"),(reddit,"?utm_medium=web3x&utm_source=share")] {
+            let tracking = try XCTUnwrap(URL(string:base.absoluteString + suffix))
+            let endpoint = try XCTUnwrap(EmbedCard.request(for:tracking))
+            XCTAssertEqual(endpoint,EmbedCard.request(for:base))
+            XCTAssertFalse(endpoint.absoluteString.contains("private"))
+        }
+        for address in ["x.com/user/status/123?t=private&key=secret","x.com/user/status/123/photo/1",
                         "www.reddit.com/r/test/comments/ab12/name/abc","stackoverflow.com/questions/7/title#8"] {
             XCTAssertNil(EmbedCard.request(for:URL(string:"https://" + address)!))
         }

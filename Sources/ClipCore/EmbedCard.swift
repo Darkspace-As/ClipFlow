@@ -6,7 +6,23 @@ import SwiftSoup
 /// unlisted video key, browser state, or the provider's embed HTML to a reader.
 enum EmbedCard {
     static func request(for url:URL) -> URL? {
-        guard url.web, url.scheme == "https", url.port == nil, url.fragment == nil, url.query == nil else { return nil }
+        guard url.web, url.scheme == "https", url.port == nil, url.fragment == nil else { return nil }
+        // Known social share parameters never leave the device in an embed
+        // request. Unknown keys and unlisted-video query strings stay ineligible.
+        if url.query != nil {
+            let allowed:Set<String>
+            switch PlatformRegistry.match(url)?.id {
+            case "x": allowed = ["s","t"]
+            case "reddit": allowed = ["utm_source","utm_medium","utm_name","utm_campaign","utm_term","utm_content"]
+            default: return nil
+            }
+            guard var parts = URLComponents(url:url,resolvingAgainstBaseURL:false),
+                  let fields = parts.queryItems, !fields.isEmpty,
+                  fields.allSatisfy({ allowed.contains($0.name) }) else { return nil }
+            parts.query = nil
+            guard let permalink = parts.url, permalink.query == nil else { return nil }
+            return request(for:permalink)
+        }
         let endpoint:String
         if ["www.vimeo.com","vimeo.com"].contains(url.host), url.path.wholeMatch(of:#//[0-9]+/?/#) != nil {
             endpoint = "https://vimeo.com/api/oembed.json"
