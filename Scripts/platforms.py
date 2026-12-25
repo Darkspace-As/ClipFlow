@@ -19,7 +19,8 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "主证据类型 28项轮换日期 28项轮换地址 历史HTML出处 解压HTML校验SHA256 文件单独导入 订阅地址 订阅校验SHA256 28项轮换结果与限制 "
           "48项复核日期 48项复核前主证据 48项复核路径 48项复核地址 48项回放文件SHA256 48项历史HTML出处 48项独立导入 48项直连与限制 "
           "39项日期 39项前主证据 39项路径 39项地址 39项回放文件SHA256 39项历史HTML出处 39项独立导入 39项直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
+          "38项日期 38项前主证据 38项路径 38项地址 38项回放文件SHA256 38项历史HTML出处 38项独立导入 38项直连与限制 "
+          "本轮日期 上轮主证据 本轮路径 本轮地址 本轮附加验证 本轮附加出处 回放文件SHA256 本轮直连与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -146,8 +147,21 @@ CYCLE_ROUTES = {"direct":"Swift 直连通过", "archive":"历史 HTML 通过", "
                 "held":"未重试旧限制", "guarded":"地址检查中止", "local":"坐标仅本机"}
 
 
+SUPPLEMENTS = {
+    "raw": ("原页失败对照", "offline", "", "html"),
+    "dom": ("实页 DOM 回放", "rendered", "-rendered", "html"),
+    "text": ("可见文本回放", "readable", "", "txt"),
+    "doc": ("主动 GPX 文件导入", "gpx-file", "", "gpx"),
+}
+
+
+def path_reports(folder=None):
+    return review_rotation("PATH", read()[2], 37, 112, folder)
+
+
 def access_reports(folder=None):
-    return review_rotation("ACCESS", read()[2], 38, 111, folder)
+    _, previous = path_reports()
+    return review_rotation("ACCESS", previous, 38, 111, folder)
 
 
 def cycle_reports(folder=None):
@@ -166,10 +180,10 @@ def review_rotation(name, checks, total, reviewed, folder):
         if folder and json.loads((folder / (key + ".json")).read_bytes()) != report:
             raise SystemExit(f"{name} report mismatch: {key}")
 
-    def verify_source(key, source):
+    def verify_source(key, source, extension="html"):
         assert source["bytes"] > 0 and re.fullmatch("[0-9a-f]{64}", source["sha256"])
         if folder:
-            data = (folder / (key + ".html")).read_bytes()
+            data = (folder / (key + "." + extension)).read_bytes()
             if len(data) != source["bytes"] or hashlib.sha256(data).hexdigest() != source["sha256"]:
                 raise SystemExit(f"{name} input mismatch: {key}")
 
@@ -197,6 +211,32 @@ def review_rotation(name, checks, total, reviewed, folder):
             else:
                 # A keyword may match the hostname in a failed preview (e.g. "trail").
                 assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "PATH":
+            expected = {3: {"raw", "dom"}, 27: {"dom"}, 39: {"raw"}, 41: {"text"}, 120: {"doc"}}
+            assert set(row.get("supplement", {})) == expected.get(n, set())
+            assert (route == "direct") == (n == 57)
+            for mode, evidence in row.get("supplement", {}).items():
+                _, transport, tag, ext = SUPPLEMENTS[mode]
+                verify_source(str(n) + tag, evidence, ext)
+                extra = evidence["report"]
+                compare(f"{n}-{mode}", extra)
+                assert extra["transport"] == transport and not extra["attempted"] and not extra["saved"]
+                assert extra["body"] == bool(extra["length"]) == (n not in {3, 39})
+                if mode == "doc":
+                    assert extra["network"] is False and extra["sha256"] == evidence["sha256"]
+                    assert not extra["id"] and extra["result"] == "部分取得"
+                    assert evidence["path"].endswith(".gpx") and re.fullmatch("[0-9a-f]{40}",evidence["commit"])
+                else:
+                    assert evidence["sample"] == row["probes"][0]["sample"]
+                if mode == "text":
+                    assert extra["author"] and extra["time"] and extra["result"] == "部分取得" and not extra["comments"]
+                if not extra["body"]:
+                    assert extra["result"] == "失败" and not extra["images"]
+            if n == 108:
+                endpoint = row["endpoint"]
+                assert endpoint["status"] == 403 and endpoint["url"].startswith("https://codepen.io/api/oembed/")
+                if folder:
+                    assert (folder / "108.json.log").read_text().split() == ["codepen.io", "403", "text/html", str(endpoint["bytes"])]
         if name == "ACCESS" and n == 3:
             # An original press release and a repost excerpt are supplementary.
             # Neither can satisfy the short video row.
@@ -236,13 +276,20 @@ def review_rotation(name, checks, total, reviewed, folder):
                 assert result["video"] and result["saved"] == result["images"] == 1
             if n == 88:
                 assert result["result"] == "部分取得" and result["images"] == 9 and not result["saved"]
-        verify_source(str(n), row.get("source") or row["archive"])
+        podcast = name == "PATH" and n == 57
+        if podcast:
+            assert result["author"] and result["id"] and result["title"] and not result["time"]
+            assert result["saved"] == result["images"] == 1 and result["result"] == "部分取得"
+            assert row["source"]["feed"] == row["sample"] + ".xml"
+            assert prior["transport"] == "rendered" and primary["note"] == row["note"]
+        verify_source(str(n), row.get("source") or row["archive"], "xml" if podcast else "html")
         offline = row.get("replay", result)
         compare(str(n) + "-raw", offline)
-        assert offline["transport"] == "offline" and not offline["attempted"] and not offline["saved"]
+        assert offline["transport"] == ("offline-feed" if podcast else "offline")
+        assert not offline["attempted"] and not offline["saved"]
         assert offline["length"] == primary.get("replayLength", result["length"])
         if route == "direct":
-            assert result["transport"] == "html" and result["attempted"]
+            assert result["transport"] == ("rss" if podcast else "html") and result["attempted"]
             compare(str(n) + "-pic", result)
             assert all(result[k] == v for k,v in offline.items() if k not in {"length","attempted","saved","transport"})
         else:
@@ -450,6 +497,7 @@ def render():
     rounds = round_reports()
     cycle, _ = cycle_reports()
     access, _ = access_reports()
+    paths, _ = path_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -571,6 +619,24 @@ def render():
             line.extend([review.get("date",""),review.get("before",""),CYCLE_ROUTES.get(review.get("route"),""),
                          " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if review.get("document") else "",
                          review.get("note","")])
+        entry = paths.get(n,{})
+        addresses = [p["sample"] for p in entry.get("probes",[])]
+        links, observations, digests = [], [], []
+        if source := entry.get("source"):
+            addresses.extend([entry["sample"], source["feed"]])
+            digests.append(source["sha256"])
+            observations.append("公开 RSS 断网复核")
+        if endpoint := entry.get("endpoint"):
+            addresses.append(endpoint["url"])
+        for mode, extra in entry.get("supplement",{}).items():
+            digests.append(extra["sha256"])
+            observations.append(SUPPLEMENTS[mode][0] + ("通过" if extra["report"]["body"] else "未取得正文"))
+            if "repository" in extra:
+                links.append(f"https://github.com/{extra['repository']}/blob/{extra['commit']}/{quote(extra['path'])}")
+            elif extra["sample"] not in links:
+                links.append(extra["sample"])
+        line.extend([entry.get("date",""),entry.get("before",""),CYCLE_ROUTES.get(entry.get("route"),""),
+                     " ".join(addresses),"、".join(observations)," ".join(links)," ".join(digests),entry.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -592,6 +658,8 @@ def render():
 [39 项轮换](CYCLE_CHECKS.jsonl)覆盖此前 12 项缺口和 27 项回放。新增 {stats['新批direct']} 项 Swift 直连和 {stats['新批archive']} 项历史原站 HTML 独立文件导入。历史输入、可见文本、主动提供和受限页不计入直连。限制、失败对照及复查命令见[轮换说明](BREADTH_FIRST_PLAN.md)。
 
 [38 项复核](ACCESS_CHECKS.jsonl)覆盖此前 9 项缺口和 29 项回放。TikTok 从原页回放升级到直连，Behance 新增历史 HTML 与独立文件恢复。快手公告直连和转载摘录单列，短视频仍缺有效原页。未重发的旧限制与新请求分列记录。
+
+[37 项轮换](PATH_CHECKS.jsonl)从 8 个缺口和 29 个回放来源继续。喜马拉雅专辑新增公开 RSS 直连。米游社另测一份 DOM，雪球原站文本回放、AllTrails 的 GPX 文件导入和快手、Chiphell 的失败对照均单独记录。
 
 ## 批次
 
@@ -622,7 +690,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-direct", type=Path, metavar="DIR", help="verify the 48-source audit and corresponding probe files")
     parser.add_argument("--check-cycle", type=Path, metavar="DIR", help="verify the 39-source rotation and negative controls")
     parser.add_argument("--check-access", type=Path, metavar="DIR", help="verify the 38-source review and supplementary evidence")
+    parser.add_argument("--check-paths", type=Path, metavar="DIR", help="verify the 37-source review with feed, DOM, text and GPX evidence")
     args = parser.parse_args()
+    if args.check_paths:
+        path_reports(args.check_paths)
+        args.check = True
     if args.check_access:
         access_reports(args.check_access)
         args.check = True

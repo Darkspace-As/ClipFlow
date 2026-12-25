@@ -9,7 +9,7 @@ import subprocess
 DIRECTORY = Path(__file__).resolve().parents[1] / "platforms"
 
 
-def check(folder, probe, distro, cycle=False, access=False):
+def check(folder, probe, distro, cycle=False, access=False, paths=False):
     prefix = ["wsl.exe", "-d", distro, "--exec"] if distro else []
     binary = str(probe) if distro else str(Path(probe).resolve())
     if distro:
@@ -24,6 +24,8 @@ def check(folder, probe, distro, cycle=False, access=False):
         if file.stat().st_size != source["bytes"] or hashlib.sha256(file.read_bytes()).hexdigest() != source["sha256"]:
             raise SystemExit(f"Source mismatch: {file.name}")
         flags = ["CLIPFLOW_REQUIRE_BODY=1"] if body else []
+        if expected["transport"] == "rendered":
+            flags.append("CLIPFLOW_RENDERED=1")
         result = subprocess.run(
             prefix + ["unshare", "--net", "env", "-i", *flags, f"CLIPFLOW_{kind}_FILE={linux_dir}/{file.name}",
                       binary, str(n), source["sample"], source["expected"]],
@@ -33,11 +35,16 @@ def check(folder, probe, distro, cycle=False, access=False):
             raise SystemExit(f"Replay mismatch: {file.name} {kind}")
 
     tested = 0
-    name = "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
+    name = "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
     receipts = DIRECTORY / f"{name}_CHECKS.jsonl"
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
         n, route = record["number"], record["route"]
+        for key, extra in record.get("supplement", {}).items():
+            suffix, kind = {"raw": (".html","HTML"), "dom": ("-rendered.html","HTML"),
+                            "text": (".txt","READABLE"), "doc": (".gpx","DOCUMENT")}[key]
+            run(folder / f"{n}{suffix}", extra, kind, extra["report"], body=extra["report"]["body"])
+            tested += 1
         if "negative" in record:
             control = record["negative"]
             run(folder / f"{n}-negative.html", control, "HTML", control["report"])
@@ -56,7 +63,7 @@ def check(folder, probe, distro, cycle=False, access=False):
             suffix = "xml"
         file = folder / f"{n}.{suffix}"
         source = dict(record.get("archive") or record["source"], sample=record["sample"], expected=record["expected"])
-        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access)
+        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths)
         tested += 1
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
@@ -70,7 +77,8 @@ if __name__ == "__main__":
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument('--paths', action='store_true', help='Use the 37-source review and its independent inputs')
     group.add_argument('--access', action='store_true', help='Use the 38-source review including the separate news and excerpt inputs')
     group.add_argument('--cycle', action='store_true', help='Use the 39-source rotation and rejection samples')
     args = parser.parse_args()
-    check(args.folder, args.probe, args.wsl, args.cycle, args.access)
+    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths)
