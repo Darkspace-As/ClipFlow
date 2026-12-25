@@ -9,10 +9,12 @@
 ```sh
 git status -sb
 git rev-parse HEAD
-bash Scripts/check-apple.sh --ui
+bash Scripts/check-apple.sh --ipa --ui
 ```
 
-检查 Debug 模拟器、Release 真机平台、三个目标资源和每个 Mach-O 的平台。UI 用例包括手动收录、退出重开和空文件夹，截图在控制台指明的本地 xcresult 内。缺任一运行时或没有用例通过都应停止。不要把这些用例当成系统 Safari 分享测试。
+本地默认版本 0.1.0（2）。`--ipa` 需要没有 Config/Local.xcconfig 的干净检出。先构建 iphoneos Release，核对三个目标的资源与 Mach-O 平台，再将未签名包、BUILD-INFO、SHA256SUMS 与 INSTALL.txt 写入 `DerivedData/Unsigned-<提交前12位>/`。脚本核对源码、版本、权限说明和校验值，记录包内隐私清单路径。目录已存在时请先保留到别处。无签名包需要重签。
+
+随后执行 Debug 模拟器构建。`--ui` 在 iPhone、iPad 上测试手动收录、重开阅读、离线文件校验和空文件夹，截图在本地 xcresult 内。缺运行时或没有用例通过时会失败，先前通过包检查的 IPA 仍会保留。仅检查构建与 UI 时去掉 `--ipa`。Safari 与照片分享需要另测。
 
 单独生成未签名候选需使用没有 Config/Local.xcconfig 的检出，执行 `bash Scripts/build-candidate.sh`。输出 DerivedData/Candidate/ClipFlow-unsigned.ipa、BUILD-INFO、INSTALL.txt 和 SHA256SUMS。未签名包无法直接安装。旧版两目标产物仅见[历史记录](DEVICE_CANDIDATE.md)。
 
@@ -28,4 +30,6 @@ python3 -B Scripts/build_device.py
 
 在 Xcode 的 Devices and Simulators 选择注册设备安装，分开验收手机和平板。用 Safari 分享文章和选区，照片分享多图，检查来源、顺序、OCR 和失败重试。保存后结束 App、断网、重开、搜索、查看图片、导出 ZIP 到文件 App，并在独立测试库恢复。记录真实截图、系统版本、签名组和构建标识。签名检查无法证明扩展能运行。
 
-参考 Apple 的[命令行构建说明](https://developer.apple.com/library/archive/technotes/tn2339/_index.html)和[授权核对说明](https://developer.apple.com/library/archive/qa/qa1798/_index.html)。本轮 Windows 未运行 Apple 构建。
+在「帮助与诊断」区分包内配置和主应用实际读到的分享。记录扩展构建与收件时间，确认本次分享出现在收件箱。用「文件」分享单篇和批量 ZIP，确认暂存状态，移走测试副本后在主应用确认恢复。重复导入须保留笔记，损坏的包须留待处理。分享暂存单个文件上限 512 MiB，扩展接收超时 45 秒，大包优先走主应用导入。
+
+参考 Apple 的[命令行构建说明](https://developer.apple.com/library/archive/technotes/tn2339/_index.html)和[描述文件与签名权限核对说明](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)。本轮 Windows 未运行 Apple 构建。

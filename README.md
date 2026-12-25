@@ -62,8 +62,8 @@ NGA 论坛帖、小黑盒论坛帖、百度知道问答、Dribbble 设计稿、T
 
 ```sh
 git switch feat/clipflow-platform-breadth-first
-# 本机检查模拟器 build-for-testing 和无签名设备 Release，报告保留在临时目录
-bash Scripts/check-apple.sh --ui
+# 干净检出且没有 Config/Local.xcconfig 时，生成未签名设备包并运行模拟器 UI 用例
+bash Scripts/check-apple.sh --ipa --ui
 xcodebuild -list -project ClipFlow.xcodeproj
 xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -102,7 +102,7 @@ CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow-iCloud.entitlements
 1. 从分享面板选择「摘存」，或点独立加号，在收录框粘贴 [W3C 测试文章](https://www.w3.org/Provider/Style/URI.html)。Safari 可同时提供当前页面和选中文字。普通分享链接不会携带登录状态。主应用支持一次加入多条链接。快捷指令可搜索「将链接或文字加入摘存」。
 2. 打开摘存等待提取。设置可切换图片和评论模式。文件入口可选多图、截图、TXT、Markdown、HTML、PDF、本机视频和字幕。原始图片保留，识别结果可编辑。只导入有权保存的材料。
 3. 点入预览，核对缺失、标题、收藏夹、标签和用户补充，再保存到本机。断网重启后到「搜索」查找。默认重新采集会另存快照，同一条目可在阅读页切换保存版本。
-4. 阅读页右上角可以导出 Markdown 目录或 ZIP。通过「收录 → 导入 → 恢复单篇、批量 ZIP 或单篇目录」选择原目录或原 ZIP 恢复。ZIP 更适合跨设备传输。
+4. 在「来源、版本与补采 → 校验离线内容」核对正文、原评论和本地附件。阅读页可导出 Markdown 目录或 ZIP。恢复时，从「文件」单独分享一份摘存 ZIP 给摘存，在收件箱确认「校验并恢复到本机」。也可从「收录 → 导入 → 恢复单篇、批量 ZIP 或单篇目录」选择原件。
 5. 配置 115 后在设置中扫码并选定目录。在预览时勾选上传或从阅读页排队。任务页可暂停、重试与取回核验。重新扫码后请确认目标目录并重新排队，旧任务不会沿用新授权。上传会包含笔记、标签、来源参数及实际附件，请先确认范围。
 
 多选可导出或归档到 115。收藏页的「视图与筛选 → 导出 Markdown ZIP」可导出当前列表、文件夹筛选结果或全部可见收藏。解压后打开 index.md。整批恢复可直接选择原始 ZIP，支持旧版编号目录包。只恢复一篇时选择解压后对应文章的目录。恢复前会校验全包，已有收藏不会因重复导入覆盖本机笔记。需要保留所有版本和隐藏记录时使用整库备份。
