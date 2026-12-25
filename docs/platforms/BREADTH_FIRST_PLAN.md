@@ -92,8 +92,24 @@ python3 Scripts/platforms.py --check-direct /path/to/round6
 - 本次输入是 7、26、30、64、70、86、92、94、119 的编号加 `.html`，另有 `77.xml` 和 `88.txt`。共 12 次比对，包括 9 份直连样本的断网对照、贴吧历史原页及独立文件导入、Behance 可见文本。回放文件的校验值只证明本地输入一致，动态网页或订阅再次下载的原始字节可能变化。
 - `--check-direct` 另校验本地 JSON 报告。按编号使用 `-pic.json`（开启配图的直连）、`-raw.json`（原页回放）、`-xml.json`（RSS 回放）。另有 `7-html.json`、`7-doc.json` 和 `88-text.json`。失败对照使用 controls 中的 key 加 `-live.json`。同编号的前轮 TSV 保留旧地址，本轮按 DIRECT_CHECKS 的 sample 与 expected 取值。仅执行 `python3 Scripts/platforms.py --check` 不需要原始材料，也不代表重新解析过网页。
 
+## 39 项复核与拒收对照
+
+[本轮证据](CYCLE_CHECKS.jsonl)覆盖 `b94f1b9` 的 12 项缺口与 27 项回放来源。每个编号只对应一个主样本。previous 保留被替换的旧记录。probes 保存 26 次未命中的试验，其中包括地址检查中止，不能当作 26 次网站响应。其余来源的处置与不重试理由按行查看。
+
+```sh
+# 当前公开文章会联网
+CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 5
+# 以下比对仅使用另行保存的样本或报告
+python3 docs/verification/direct.py /path/to/round7 .build/Breadth --cycle
+python3 Scripts/platforms.py --check-cycle /path/to/round7 --check-replay /path/to/round7/regression
+```
+
+- Windows 调用沿用上一节的 `--wsl DISTRO`，使用本轮目录并加 `--cycle`。仅校验仓库文件时运行 `python3 Scripts/platforms.py --check`。
+- 九个断网比对使用 `5.html`、`59.html`、`108.html`、`112.html`，后 3 项同时核对无预填 URL 的文件导入。另用 `5-negative.html` 验证关注限制和 `41-negative.html` 验证非目标行情页。原始 HTML 不入库。报告按编号加 `-raw.json`、`-doc.json` 或 `-negative.json`。直连另有 `5-pic.json`，未命中试验按 probes 中的 key 加 `-live.json`。
+- 比对原始字节和 SHA-256，区分当前站点返回、历史站点文件、浏览器 DOM、外部工具可见文本和主动选文。旧清单继续对应原来的材料。外部原页若变化，需重新审阅并单独记录，不以复用旧摘要代替验证。
+
 ## 轮换顺序
 
-1. 先看矩阵末尾的“本轮直连与限制”。Chiphell、QQ 音乐专辑资料、TripAdvisor 仍受限，等待新公开单篇、可见页面或可核对出处的原页文件。音乐只处理资料页。
-2. 轮换快手、雪球、Behance、CodePen、AllTrails 五个部分可用来源。同步筛查 27 个回放来源的新直连条件。优先有新公开页面或正式元数据的来源，避免重复请求同一受限页面。四项私人来源只接收本人主动提供。
+1. Chiphell 仍需新公开原帖或可核对出处的原页。轮换快手、雪球、Behance、AllTrails 四个部分可用来源。四个私人来源维持本人主动提供。
+2. 按可用条件轮换 29 个回放来源。当前仅有历史页证明的景点地址、专辑简介、作品说明需公开直连。没有新样本时跳过相同限制，保持公开地址检查。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。

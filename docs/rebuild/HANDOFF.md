@@ -1,10 +1,10 @@
 # 下一次接手入口 · 2026-12-25
 
-在正式仓库 Darkspace-As/ClipFlow 的 `feat/clipflow-platform-breadth-first` 继续。最新分支从 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f` 建立。本轮基线为 `933cd3888b1b33bb12e8b71885e9b9feb448e244`。`bdc1cbc` 更新专题、首楼和署名，`aa41899` 核对作品与结构化资料，`24c464a` 区分访问与服务错误，`79df9ea` 更新样本、证据和断网复查。上轮从 `54b8140d6f995188203ae606815a7c2dba6a0867` 接续。`aa6b48c` 更新主帖和详情选择，`91052e2` 接入公开订阅，`2f74d90` 加强独立 HTML 文件导入及证据分层。前轮从 `6c374f7` 接续。`8c19969` 为腾讯视频与 Google Maps 页面回放，`a773002` 为四个本人指定来源，`dc1a72a` 为可见分区，`e828c84` 为公开文档归档，`2089c9d` 为受限来源规则。沿用分支，不改工作流，推送前重新核对远端。没有数据库迁移或批量改写。新收件字段可选，旧任务按原路径读取。
+在正式仓库 Darkspace-As/ClipFlow 的 `feat/clipflow-platform-breadth-first` 继续。最新分支从 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f` 建立。本轮基线为 `b94f1b9fc823b499ea96e676b3c519a72d079e3c`。`4d5d81a` 处理公开微博头条文章，`335020f` 支持专辑、景点和作品说明文件并拒绝错配页面，`b3bc697` 保存 39 项证据与回归检查。前轮基线为 `933cd3888b1b33bb12e8b71885e9b9feb448e244`。`bdc1cbc` 更新专题、首楼和署名，`aa41899` 核对作品与结构化资料，`24c464a` 区分访问与服务错误，`79df9ea` 更新样本、证据和断网复查。上轮从 `54b8140d6f995188203ae606815a7c2dba6a0867` 接续。`aa6b48c` 更新主帖和详情选择，`91052e2` 接入公开订阅，`2f74d90` 加强独立 HTML 文件导入及证据分层。前轮从 `6c374f7` 接续。`8c19969` 为腾讯视频与 Google Maps 页面回放，`a773002` 为四个本人指定来源，`dc1a72a` 为可见分区，`e828c84` 为公开文档归档，`2089c9d` 为受限来源规则。沿用分支，不改工作流，推送前重新核对远端。没有数据库迁移或批量改写。新收件字段可选，旧任务按原路径读取。
 
-先执行 `python3 Scripts/platforms.py --check`，查看[本轮记录](../platforms/DIRECT_CHECKS.jsonl)、[矩阵](../platforms/COVERAGE_MATRIX.csv)和[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)。累计 108 项样本通过，81 项 Swift 直连，27 项回放。下一批从 Chiphell、QQ 音乐专辑资料、TripAdvisor 的公开新样本开始。交错核对快手、雪球、Behance、CodePen 与 AllTrails，另有 4 项仅限本人提供。回放组优先核对有新公开原页的贴吧、腾讯视频、米游社及新闻来源。不要重复请求挑战页，不放宽公网地址检查。新证据与旧样本分开，文本投影、选文与公告 PDF 不升级为网页直连。
+先执行 `python3 Scripts/platforms.py --check`，查看[本轮记录](../platforms/CYCLE_CHECKS.jsonl)、[矩阵](../platforms/COVERAGE_MATRIX.csv)和[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)。累计 111 项样本通过，82 项 Swift 直连，29 项回放。下一批从 Chiphell、快手、雪球、Behance、AllTrails 的新公开单篇、合法原页或本人授权可见内容开始。微信视频号、朋友圈、QQ 空间、Discord 等待本人主动提供。回放组优先核对具备新直连条件的景点、专辑资料、作品说明和文章。不要重复请求挑战页，不放宽公网地址检查。新证据与旧样本分开，文本投影、选文与公告 PDF 不升级为网页直连。
 
-Apple 环境运行 `bash Scripts/check-apple.sh`。重点核对单个 HTML 文件导入、多份历史样本与 Safari 真实分享之间的差异，以及公开订阅的取消与失败提示。依次核对「导入 → 本人提供的内容」无网址多附件、来源与补采页的腾讯视频和 Google Maps、Safari 分享、PDFKit 可复制文字和 Quick Look 原件。补验 App Group、无网重开和独立导入。不要提交用户样本或登录资料。
+Apple 环境运行 `bash Scripts/check-apple.sh`。重点核对微博公开头条文章和关注限制页的 Safari 字段过滤、单个 HTML 文件导入、多份历史样本与 Safari 真实分享之间的差异，以及公开订阅的取消与失败提示。依次核对「导入 → 本人提供的内容」无网址多附件、来源与补采页的腾讯视频和 Google Maps、Safari 分享、PDFKit 可复制文字和 Quick Look 原件。补验 App Group、无网重开和独立导入。不要提交用户样本或登录资料。
 
 ## 上一阶段历史
 

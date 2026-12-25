@@ -1,5 +1,14 @@
 # 验证记录 · 2026-12-25
 
+## 39 项广度轮换与独立文件验证
+
+以 `b94f1b9` 为基线，代码见 `4d5d81a`、`335020f`，矩阵与[逐项记录](../platforms/CYCLE_CHECKS.jsonl)见 `b3bc697`。[限制与来源](../platforms/LIMITATIONS.md)和[复查命令](../platforms/BREADTH_FIRST_PLAN.md)区分网站请求、文件与回放。未改动数据库、归档版本、115 或工作流。
+
+- Windows 和 WSL，Linux Swift 6.1.2。初次单测默认跳过 1 项外网测试，显式启用 CLIPFLOW_LIVE 后 Debug 与 Release 均执行 173 项，零跳过、零失败。ZIPFoundation 仍提示 PrivacyInfo.xcprivacy 未处理。单独用 7 个进程验证 W3C 文章，正文 17,746 字符，1/2 图片落盘，断网搜索、个人笔记、ZIP 导出、独立恢复与实存字节核对通过。
+- 微博头条文章 Swift 直连，发布账号、时间、正文和 11/11 图片经 ZIP 恢复。另一篇受限文章被拒。QQ 音乐、TripAdvisor、CodePen 的历史原页回放和独立导入通过。核对原件字节、作者或账号字段及恢复后的搜索。误配的雪球行情页被拒。未新增 DOM、可见文本或本人分享通过项。
+- 网络隔离回放主样本与失败对照 111 份，本轮断网比对 9 次，上轮断网比对 12 次，三者有重叠。另复跑前期 13 个 HTML 独立导入，全部还原，12 个报告相同。旧贴吧文件唯一变化是新增识别首楼时间，经原页核对为 2022-10-02 23:02，未修改历史报告。矩阵脚本比对 39、48、28 项各轮记录、11 份分区和原件报告、17 份主动输入报告。分别改动临时副本中的文件字节和命中字段，两次均按预期报错。
+- Swift 6 扩展回调模拟覆盖 80 份有序文件、临时 URL、取消、Safari 字段和数量限制。Safari 预处理 JavaScript 语法、工程结构、plist、App、扩展、小组件与 UI 测试源码语法检查通过。缺少 Xcode 和 iOS SDK，Apple 检查入口返回 2。未执行 iOS 构建、Safari 实际分享、设备、模拟器、IPA 及真实 115 验收。
+
 ## 48 项复核与归档恢复
 
 以 `933cd38` 为基线，代码见 `bdc1cbc`、`aa41899` 和 `24c464a`。[逐项记录](../platforms/DIRECT_CHECKS.jsonl)及验证脚本见 `79df9ea`。样本、统计和边界见[当前限制](../platforms/LIMITATIONS.md)和[复查步骤](../platforms/BREADTH_FIRST_PLAN.md)。未变更数据库、归档格式、115 配置或工作流。

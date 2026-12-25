@@ -1,6 +1,26 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **108/120** 个基础闭环，含 44 个简介、摘要或资料卡等部分结果。Swift 直连 81 个，含 77 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 8 份原页 HTML、13 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。29 个来源合计 98 个图片附件经过 ZIP 恢复核对。各项取自不同批次，只代表具体样本。
+截至 2026-12-25，固定样本有 **111/120** 个基础闭环，含 48 个简介、摘要或资料卡等部分结果。Swift 直连 82 个，含 78 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 8 份原页 HTML、15 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。30 个来源合计 109 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 b94f1b9 接续的 12 个缺口与 27 个回放来源
+
+[39 项记录](CYCLE_CHECKS.jsonl)和[矩阵](COVERAGE_MATRIX.csv)保留本轮与前轮证据。此前仅靠回放的微博新增公开文章直连。3 个此前未达标的来源通过历史 HTML 验证。累计回放主证据因此增加 2 个。以下 4 份样本均核对预览、正文搜索、重开、Markdown ZIP 与独立恢复。
+
+|来源和证据|实测内容|未证实的能力|
+|---|---|---|
+|微博 · [公开科普文章](https://weibo.com/ttarticle/p/show?id=2309405172454867206381) Swift 直连|头条文章 ID、发布账号、原页日期，11/11 张图保存并逐件核对恢复。相对路径改写后正文 4,819 字符。断网仅保留原引用时为 5,349 字符|当前样本为头条文章。普通帖子仍按此前历史页面记录。受关注限制的对照页未取得正文或图片|
+|QQ 音乐 · [历史专辑页](https://github.com/Howardnm/pythonProject_old/blob/e4d18320445c91dfe74d6bfe7b798e04a9e388c5/%E7%88%AC%E8%99%AB/111.html)|专辑名、艺人、发行日期和可见简介 1,514 字符。核对专辑编号与页内标题，排除通用首页地址和推荐列表|新专辑直连仅站名。未下载音频、歌词或图片。仅验证原站资料页|
+|TripAdvisor · [历史景点页](https://github.com/TravelGene/Architecture/blob/f5b4e99f80208dbc1d438ddc22f8791f270ed7e8/travelgene/crawler/html/Attraction_Review-g53449-d3206808-Reviews-Hunt_Institute_for_Botanical_Documentation-Pittsburgh_Pennsylvania.html)|用景点编号核对英文原址、名称和 82 字符地址，保留 1 条封面引用。仅离线读原页声明的 HTTP 链接|新景点直连受限，未核对当前地址有效性、营业状态或评论|
+|CodePen · [历史详情页](https://github.com/GDG-on-Campus-TIU/gdg-leaderboard/blob/9693623da624d03e3d72c6db81bc63458b445dff/test/test.html)|从原页分享卡取得 154 字符作品说明、账号标识和 1 条缩略图引用。排除省略号占位、编辑器和示例内容|详情页与 Spark 请求均被拒。无代码执行、作品运行或缩略图实存验证|
+
+三份历史原页均额外验证未预填来源的文件导入和原件恢复，未在仓库再分发原文。文件中的程序只作静态标记处理。失败对照包括一份与目标帖子无关的[雪球行情页](https://github.com/641738032/a-stock-news-crawler/blob/c11c7ad063ceeca9d83d26b88195483d992816f4/html_%E9%9B%AA%E7%90%83.html)，不会记入目标正文。
+
+- **受限 1 项**。Chiphell 另一个帖子仍仅返回脚本页。
+- **部分可用 4 项**。快手只得到非 HTML 响应，雪球和 AllTrails 拒绝访问，Behance 未通过地址检查。先前公告 PDF、文本投影和选文仍独立保留。
+- **仅本人提供 4 项**。微信视频号、微信朋友圈、QQ 空间和 Discord 未收到真实本人输入，未访问私人页面。
+- **其余回放来源**。腾讯视频、米游社、喜马拉雅仅有页面外壳。部分新闻链接返回服务错误，部分主机未通过公开地址检查。另有 3 项未重试此前限制，Google Maps 未外发坐标。没有新增浏览器 DOM、可见文本或用户输入通过记录。
+
+后续各节为当时的记录，当前口径以本节和矩阵中的主证据为准。
 
 ## 从 933cd38 接续的 14 个缺口与 34 个回放来源
 
