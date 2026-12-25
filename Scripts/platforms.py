@@ -21,7 +21,8 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "39项日期 39项前主证据 39项路径 39项地址 39项回放文件SHA256 39项历史HTML出处 39项独立导入 39项直连与限制 "
           "38项日期 38项前主证据 38项路径 38项地址 38项回放文件SHA256 38项历史HTML出处 38项独立导入 38项直连与限制 "
           "37项日期 37项前主证据 37项路径 37项地址 37项附加验证 37项附加出处 37项回放文件SHA256 37项直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
+          "作品复核日期 作品复核前主证据 作品复核路径 作品复核地址 作品回放SHA256 作品历史HTML出处 作品独立导入 作品直连与限制 "
+          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮附加验证 本轮附加出处 本轮直连与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -156,8 +157,13 @@ SUPPLEMENTS = {
 }
 
 
+def mobile_reports(folder=None):
+    return review_rotation("MOBILE", read()[2], 36, 114, folder)
+
+
 def work_reports(folder=None):
-    return review_rotation("WORK", read()[2], 36, 112, folder)
+    _, previous = mobile_reports()
+    return review_rotation("WORK", previous, 36, 112, folder)
 
 
 def path_reports(folder=None):
@@ -217,6 +223,28 @@ def review_rotation(name, checks, total, reviewed, folder):
             else:
                 # A keyword may match the hostname in a failed preview (e.g. "trail").
                 assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "MOBILE":
+            assert (route == "direct") == (n == 45) and route != "archive"
+            assert ("negative" in row) == (n == 120)
+            if n == 45:
+                assert all(primary[k] for k in ("title","author","time","id"))
+                assert primary["images"] == primary["saved"] == 3
+                assert primary["date"] == row["date"] and primary["note"] == row["note"]
+            assert set(row.get("supplement", {})) == {3: {"share"}, 120: {"kml"}}.get(n, set())
+            for mode, evidence in row.get("supplement", {}).items():
+                assert evidence["repository"] and evidence["path"] and re.fullmatch("[0-9a-f]{40}", evidence["commit"])
+                extra = evidence["report"]
+                compare(f"{n}-{mode}", extra)
+                assert extra["network"] is False and not extra["attempted"] and not extra["saved"]
+                assert extra["title"] and not extra["id"] and not extra["video"]
+                if mode == "share":
+                    verify_source(f"{n}-share", evidence, "txt")
+                    assert not extra["body"] and not extra["length"] and extra["transport"] == "share-text"
+                    assert extra["result"] == "已跳过"
+                else:
+                    verify_source(str(n), evidence, "kml")
+                    assert extra["body"] and extra["transport"] == "kml-file" and extra["result"] == "部分取得"
+                    assert extra["sha256"] == evidence["sha256"]
         if name == "WORK":
             # Do not promote a short-link redirect, file hash or error page to a direct result.
             assert (route == "archive") == (n in {39, 41}) and route != "direct"
@@ -534,6 +562,7 @@ def render():
     access, _ = access_reports()
     paths, _ = path_reports()
     works, _ = work_reports()
+    mobile, _ = mobile_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -665,6 +694,22 @@ def render():
         line.extend([entry.get("date",""),entry.get("before",""),CYCLE_ROUTES.get(entry.get("route"),""),
                      " ".join(addresses),"、".join(observations)," ".join(links)," ".join(digests),entry.get("note","")])
         line.extend(review_fields(current_work))
+        entry = mobile.get(n, {})
+        addresses = [p["sample"] for p in entry.get("probes", [])]
+        links, observations, digests = [], [], []
+        if source := entry.get("source"):
+            addresses.append(entry["sample"])
+            digests.append(source["sha256"])
+            observations.append("同次 HTML 断网回放")
+        extras = dict(entry.get("supplement", {}))
+        if "negative" in entry:
+            extras["negative"] = entry["negative"]
+        for key, evidence in extras.items():
+            digests.append(evidence["sha256"])
+            links.append(f"https://github.com/{evidence['repository']}/blob/{evidence['commit']}/{quote(evidence['path'])}")
+            observations.append({"share":"主动分享附文，正文跳过","kml":"主动 KML 文件，原件恢复","negative":"历史首页错页拒收"}[key])
+        line.extend([entry.get("date",""),entry.get("before",""),CYCLE_ROUTES.get(entry.get("route"),""),
+                     " ".join(addresses)," ".join(digests),"、".join(observations)," ".join(links),entry.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -690,6 +735,8 @@ def render():
 [37 项轮换](PATH_CHECKS.jsonl)从 8 个缺口和 29 个回放来源继续。喜马拉雅专辑新增公开 RSS 直连。米游社另测一份 DOM，雪球原站文本回放、AllTrails 的 GPX 文件导入和快手、Chiphell 的失败对照均单独记录。
 
 [36 项轮换](WORK_CHECKS.jsonl)从 8 项缺口和 28 个回放来源继续。Chiphell 首楼、雪球单帖新增历史原站 HTML 和独立文件恢复，当前直连仍失败。快手的两条短链仅确认跳转及作品 ID。未将回放、主动文件或分享附文升级为直连。
+
+[移动页与文件复核](MOBILE_CHECKS.jsonl)覆盖 6 项缺口和 30 个回放来源。网易新闻移动文章新增 Swift 直连，恢复 3 张图片。快手附文与 AllTrails KML 只计主动输入，历史首页只作拒收对照。其余来源的请求失败、地址检查和未重试分别列出。
 
 ## 批次
 
@@ -722,7 +769,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-access", type=Path, metavar="DIR", help="verify the 38-source review and supplementary evidence")
     parser.add_argument("--check-paths", type=Path, metavar="DIR", help="verify the 37-source review with feed, DOM, text and GPX evidence")
     parser.add_argument("--check-works", type=Path, metavar="DIR", help="verify the 36-source review with historical pages and unsuccessful live probes")
+    parser.add_argument("--check-mobile", type=Path, metavar="DIR", help="verify mobile probes, shares and route files")
     args = parser.parse_args()
+    if args.check_mobile:
+        mobile_reports(args.check_mobile)
+        args.check = True
     if args.check_works:
         work_reports(args.check_works)
         args.check = True
