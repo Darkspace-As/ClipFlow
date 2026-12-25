@@ -28,7 +28,7 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "平台直连范围 本轮日期 本轮主类型请求 本轮主类型地址 补充直连类型 补充直连样本 补充标题核对 补充正文 补充作者 补充时间 补充图片实存 "
           "补充ZIP与独立导入 补充原页SHA256 本轮辅助回放 本轮直连与限制 "
           "社区轮换日期 社区轮换结果 社区轮换请求 社区轮换原页SHA256 补充回复数 社区轮换说明 "
-          "链接核对结果 核对回放SHA256 分类型历史说明 分享入队证据 分享入队地址 分享入队回放SHA256").split()
+          "链接核对结果 核对回放SHA256 分类型历史说明 分享入队证据 分享入队地址 分享入队回放SHA256 回放另行联网实存 回放图片字节 回放图片角色").split()
 assert len(set(HEADER)) == len(HEADER)
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
@@ -956,9 +956,9 @@ def detail_reports(folder=None):
     return records
 
 
-def page_reports(folder=None, previous=None):
+def page_reports(folder=None, previous=None, *, media=False):
     """Public GETs and offline queue projections have independent receipts."""
-    previous = previous or detail_reports()
+    previous = previous or (page_reports() if media else detail_reports())
     hosts = dict(line.split() for line in (folder / "hosts.log").read_text().splitlines()) if folder else {}
     records, totals = {}, Counter()
 
@@ -973,7 +973,8 @@ def page_reports(folder=None, previous=None):
             data = (folder / filename).read_bytes()
             assert len(data) == source["bytes"] and hashlib.sha256(data).hexdigest() == source["sha256"]
 
-    for row in map(json.loads, (OUTPUT / "PAGE_CHECKS.jsonl").read_text(encoding="utf8").splitlines()):
+    dataset = "MEDIA_CHECKS.jsonl" if media else "PAGE_CHECKS.jsonl"
+    for row in map(json.loads, (OUTPUT / dataset).read_text(encoding="utf8").splitlines()):
         n = row["number"]
         assert n not in records and row["date"] and row["note"]
         assert all(row[key] == previous[n][key] for key in ("host","platform","before"))
@@ -981,7 +982,8 @@ def page_reports(folder=None, previous=None):
         if folder:
             assert hosts[row["host"]] == row["hostCheck"]
         assert row["hostCheck"] in {"eligible","guarded"}
-        route = "guarded" if row["hostCheck"] == "guarded" else "held" if n in {76,118} else "unavailable"
+        held = {76,113,118} if media else {76,118}
+        route = "guarded" if row["hostCheck"] == "guarded" else "held" if n in held else "unavailable"
         assert row["route"] == route and "report" not in row
         probes = row.get("probes", [])
         assert bool(probes) == (route == "unavailable")
@@ -1006,7 +1008,7 @@ def page_reports(folder=None, previous=None):
             compare(f"{n}-raw", row["replay"])
             assert row["replay"]["transport"] == ("rendered" if n == 10 else "offline")
             assert row["replay"]["body"] and row["replay"]["id"]
-            if n != 100:
+            if n != 100 or media:
                 assert source["sha256"] == previous[n]["source"]["sha256"]
                 assert row["replay"] == previous[n]["replay"]
             if n != 10:
@@ -1016,7 +1018,9 @@ def page_reports(folder=None, previous=None):
                 compare(f"{n}-doc", doc)
         for index, page in enumerate(row.get("pages", [])):
             receipt = page["report"]
-            key = "27a-browser" if n == 27 else "100-update-visible" if index else f"{n}-visible"
+            key = "100-update-visible" if index else f"{n}-visible"
+            if n == 27:
+                key = "27scroll-browser" if index else "27a-browser"
             check_file(page, key+".html")
             compare(key, receipt)
             assert receipt["entry"] == "enqueuePage" and receipt["transport"] == "rendered"
@@ -1032,11 +1036,53 @@ def page_reports(folder=None, previous=None):
                 assert page["expected"] == expected["expected"]
                 check_file(page["input"],"100-update.html" if index else row["source"]["file"])
             totals[page["kind"]] += 1
+        if media and n == 27:
+            first, scrolled = [page["report"] for page in row["pages"]]
+            assert first["inline"] == 1 and first["unloaded"] == 3 and first["imageResult"] == "部分取得"
+            assert scrolled["inline"] == 4 and scrolled["unloaded"] == 0
+        if media and n == 108:
+            endpoint = row["oembed"]
+            assert endpoint["status"] == 403 and endpoint["mime"] == "text/html"
+            if folder:
+                assert (folder / "pen-check.log").read_text().split() == ["403","text/html",str(endpoint["bytes"])]
+        if "attachments" in row:
+            # The HTML or DOM was supplied locally. Only the asset requests
+            # were online, regardless of how many file hashes were verified.
+            assert media
+            data = row["attachments"]
+            origin = row["pages"][-1] if n == 27 else row["source"]
+            assert data["input"] == origin["sha256"]
+            receipt = data["report"]
+            compare(f"{n}-images",receipt)
+            assert receipt["attempted"] and receipt["body"] and receipt["id"]
+            assert receipt["transport"] == ("rendered" if n in {10,27} else "offline")
+            reference = origin["report"] if n == 27 else row["replay"]
+            assert receipt["images"] == reference["images"] and not reference["saved"]
+            files = receipt["files"]
+            assert len(files) == len({f["order"] for f in files}) == receipt["saved"] <= receipt["images"]
+            assert receipt["saved"] == sum(1 for f in files if f["order"] >= 0)
+            assert receipt["unloaded"] == 0
+            for file in files:
+                assert file["role"] in {"image","thumbnail","cover"} and 0 < file["bytes"] <= 20 << 20
+                assert re.fullmatch("[0-9a-f]{64}",file["sha256"])
+            totals["files"] += len(files)
     assert set(records) == {n for n,r in previous.items() if r["route"] != "primary"}
     assert {n for n,r in records.items() if "source" in r} == {10,50,89,100,108,113,115}
-    assert totals == Counter(live=21, rejected=8, browserDOM=1, archivedDOM=1, archivedHTML=7)
-    if folder:
-        print("Pages OK:", len(records), "sources, 21 live negatives, 8 controls and 9 offline queue checks")
+    if media:
+        assert {n for n,r in records.items() if "attachments" in r} == {10,27,50,89,100,108,113}
+        files = totals.pop("files")
+        samples = [probe["sample"] for row in records.values() for probe in row.get("probes",[])]
+        assert len(set(samples)) == len(samples)
+        saved = [file for row in records.values() for file in row.get("attachments",{}).get("report",{}).get("files",[])]
+        assert len({file["sha256"] for file in saved}) == files == 23
+        assert sum(file["bytes"] for file in saved) == 7344070
+        assert totals == Counter(live=23, rejected=8, browserDOM=2, archivedDOM=1, archivedHTML=6)
+        if folder:
+            print("Media OK:",len(records),"sources, 23 live negatives, 9 queued DOM checks,",files,"restored images")
+    else:
+        assert totals == Counter(live=21, rejected=8, browserDOM=1, archivedDOM=1, archivedHTML=7)
+        if folder:
+            print("Pages OK:", len(records), "sources, 21 live negatives, 8 controls and 9 offline queue checks")
     return records
 
 
@@ -1060,6 +1106,7 @@ def render():
     link_checks = link_reports()
     details = detail_reports()
     pages = page_reports(previous=details)
+    media = page_reports(previous=pages,media=True)
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -1242,7 +1289,7 @@ def render():
         scope = "主样本直连" if direct else "仅补充类型直连" if observed else "仅回放" if ok else "需本人提供"
         # The latest work request and the best supplemental capture need
         # not be from the same review (e.g. a merchant vs a city guide).
-        link = pages.get(n,link)
+        link = media.get(n,link)
         tested = [p for p in link.get("probes", []) if p["scope"] == "work"]
         status_label = {"primary":"主类型直连通过","guarded":"地址检查中止","held":"沿用限制"}.get(
             link.get("route"), "主类型未通过" if tested else "")
@@ -1260,14 +1307,29 @@ def render():
         line.extend([latest.get("date",""),label," ".join(p["sample"] for p in latest.get("probes",[])),
                      latest.get("source",{}).get("sha256",""),observed["comments"] if observed else "",latest.get("note","")])
         if observed:
-            assert not direct and status_label in {"未请求主类型","主类型未通过"}
+            assert not direct and status_label in {"未请求主类型","主类型未通过","沿用限制","地址检查中止"}
         label = {"guarded":"地址检查中止","held":"沿用限制","primary":"主样本直连通过",
                  "unavailable":"未取目标正文","direct":"补充类型直连通过"}.get(link.get("route"),"")
         line.extend([label,link.get("source",{}).get("sha256",""),current.get("note","")])
-        evidence = pages.get(n,{}).get("pages",[])
+        evidence = media.get(n,{}).get("pages",[])
         kinds = {"browserDOM":"新取桌面 DOM 回放","archivedDOM":"历史实页 DOM 再投影","archivedHTML":"历史 HTML 离线投影"}
-        line.extend([" / ".join(kinds[p["kind"]] + " · " + p["report"]["kind"] + " · " + p["report"]["result"] for p in evidence),
+        labels = []
+        for p in evidence:
+            report = p["report"]
+            title = kinds[p["kind"]] + " · " + report["kind"] + " · " + report["result"]
+            if n == 27:
+                title += f' · 正文图地址 {report["inline"]}/{report["inline"]+report["unloaded"]}'
+            labels.append(title)
+        line.extend([" / ".join(labels),
                      " ".join(p["sample"] for p in evidence), " ".join(p["sha256"] for p in evidence)])
+        attachments = link.get("attachments",{}).get("report")
+        if attachments:
+            files = attachments["files"]
+            counts = Counter(f["role"] for f in files)
+            line.extend([f'{len(files)}/{attachments["images"]}', sum(f["bytes"] for f in files),
+                         " ".join(f"{label}{counts[k]}" for k,label in [("image","正文图"),("cover","封面"),("thumbnail","缩略图")] if counts[k])])
+        else:
+            line.extend([""] * 3)
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -1280,7 +1342,9 @@ def render():
 
 [29 项轮换](FORMAT_CHECKS.jsonl)、[社区及作品复查](PUBLIC_CHECKS.jsonl)、[链接复核](LINK_CHECKS.jsonl)与[原作品复核](DETAIL_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。Vimeo 和 Wikipedia 主样本改为直连，另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{stats['基础适配已验证']-stats['直接']-len(more)} 个仅有回放，4 个仍需本人提供。小黑盒游戏资料、知道日报文章、Dribbble Stories、Trakt 更新文章、CodePen Radio 简介、Yelp 社区指南及 eBay 社区讨论分别独立于论坛帖、问答、设计稿、影视详情、Pen 作品、商户及商品页。
 
-[公开作品与分享入队](PAGE_CHECKS.jsonl)单列 27 个来源的最新检查。21 次 Swift 直连均未取到目标正文。新取米游社桌面 DOM 1 份、既有实页 DOM 1 份、历史 HTML 离线投影 7 份通过已加载网页入队与恢复。没有增加直连数。
+[公开作品与分享入队](PAGE_CHECKS.jsonl)单列 27 个来源的上一轮检查。21 次 Swift 直连均未取到目标正文。新取米游社桌面 DOM 1 份、既有实页 DOM 1 份、历史 HTML 离线投影 7 份通过已加载网页入队与恢复。没有增加直连数。
+
+[新链接与图片复核](MEDIA_CHECKS.jsonl)轮换 20 个仅回放平台和 7 种主作品。23 次 Swift 页面请求均未取得目标正文。另用回放来源中的公开图片链接实测下载、导出和独立恢复，共 {sum(len(row["attachments"]["report"]["files"]) for row in media.values() if "attachments" in row)} 个正文图、封面和缩略图。最后三列单列这些附件，不计入正文直连数。米游社同帖滚动前后两份桌面 DOM 只计一个来源。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
@@ -1343,7 +1407,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-formats", type=Path, metavar="DIR", help="verify separate editorial and primary receipts")
     parser.add_argument("--check-details",type=Path,metavar="DIR",help="check original works, changelog and encyclopedia evidence")
     parser.add_argument("--check-pages", type=Path, metavar="DIR", help="verify page checks separately from direct requests")
+    parser.add_argument("--check-media", type=Path, metavar="DIR", help="check separate website, DOM and attachment receipts")
     args = parser.parse_args()
+    if args.check_media:
+        page_reports(args.check_media,media=True)
+        args.check = True
     if args.check_pages:
         page_reports(args.check_pages)
         args.check = True

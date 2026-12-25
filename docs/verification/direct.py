@@ -24,6 +24,8 @@ def check(folder, probe, distro, name="DIRECT"):
         if file.stat().st_size != source["bytes"] or hashlib.sha256(file.read_bytes()).hexdigest() != source["sha256"]:
             raise SystemExit(f"Source mismatch: {file.name}")
         flags = ["CLIPFLOW_REQUIRE_BODY=1"] if body else []
+        if "unloaded" in expected:
+            flags.append("CLIPFLOW_MEDIA_AUDIT=1")
         if expected["transport"] == "rendered":
             flags.append("CLIPFLOW_RENDERED=1")
         result = subprocess.run(
@@ -47,13 +49,13 @@ def check(folder, probe, distro, name="DIRECT"):
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
         n, route = record["number"], record["route"]
-        if name in {"DETAIL","PAGE"}:
+        if name in {"DETAIL","PAGE","MEDIA"}:
             for case in record.get("probes", []):
                 if "control" in case:
                     source = dict(case["control"], sample=case["sample"], expected=case["expected"])
                     run(folder / (case["key"]+"-first.html"), source, "HTML", source["report"])
                     tested += 1
-        if name == "PAGE":
+        if name in {"PAGE","MEDIA"}:
             for case in record.get("pages", []):
                 run(folder / case["file"], case, "PAGE", case["report"], body=True)
                 tested += 1
@@ -92,7 +94,7 @@ def check(folder, probe, distro, name="DIRECT"):
             run(file, dict(source, sample=record["sample"]), "DOCUMENT", record["document"])
             tested += 2
             continue
-        if name in {"PUBLIC","LINK","DETAIL","PAGE"} and "replay" in record:
+        if name in {"PUBLIC","LINK","DETAIL","PAGE","MEDIA"} and "replay" in record:
             source = dict(record["source"], sample=record["sample"], expected=record["expected"])
             suffix = {"offline":".html", "rendered":"-rendered.html", "offline-oembed":".json"}[record["replay"]["transport"]]
             file = folder / f"{n}{suffix}"
@@ -116,7 +118,7 @@ def check(folder, probe, distro, name="DIRECT"):
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
             tested += 1
-    if name == "PAGE" and tested != 30:
+    if name in {"PAGE","MEDIA"} and tested != 30:
         raise SystemExit("Expected eight controls, nine queued pages, one original DOM and six HTML pairs")
     if name == "DETAIL" and tested != 25:
         raise SystemExit("Expected ten controls, one DOM and seven HTML samples via both offline routes")
@@ -133,6 +135,7 @@ if __name__ == "__main__":
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument('--media', dest='batch', action='store_const', const='MEDIA', help='Check offline media references and loading states without contacting CDNs')
     group.add_argument('--pages', dest='batch', action='store_const', const='PAGE', help='Check loaded page queue, original works and rejected responses')
     group.add_argument('--details', dest='batch', action='store_const', const='DETAIL', help='Check original works, a wiki article and a changelog entry')
     group.add_argument('--links', dest='batch', action='store_const', const='LINK', help='Check the public game page, video card and five original works')
