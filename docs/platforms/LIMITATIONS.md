@@ -1,6 +1,23 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **112/120** 个基础闭环，含 49 个简介、摘要或资料卡等部分结果。Swift 直连 83 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 7 份原页 HTML、16 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。30 个来源合计 109 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **112/120** 个基础闭环，含 50 个简介、摘要或资料卡等部分结果。Swift 直连 84 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom、Medium RSS 和喜马拉雅专辑 RSS。其余来自 7 份原页 HTML、16 份历史原站 HTML、4 份桌面浏览器 DOM 和 Vimeo 官方 JSON。31 个来源合计 110 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 77da2c0 接续的 8 个缺口与 29 个回放来源
+
+[37 项记录](PATH_CHECKS.jsonl)中只有喜马拉雅更换主证据。以下结果按获取途径分列，未把多份输入累加为多个应用。
+
+|来源|本轮结果|边界|
+|---|---|---|
+|[喜马拉雅专辑](https://www.ximalaya.com/album/53996048)及[频道 RSS](https://www.ximalaya.com/album/53996048.xml)|Swift 直连，核对频道自链接、专辑原址、标题、作者、36 字符简介和封面 1/1。重开和 ZIP 恢复通过|公开频道信息。没有专辑发布日期，不使用最新单集的日期、联系方式或音频。前次单集仍仅 DOM。参见[平台播客同步说明](https://www.ximalaya.com/helper/questionPage?questionId=108)|
+|[快手短视频](https://www.kuaishou.com/short-video/3xxs6sh37x2isqa)|Swift 仅收到通用外壳。无登录浏览器预处理后仍为错误对象。两种输入均验证拒收正文|多个短视频卡片的定位、署名、时间和封面仅用构造页面核对|
+|[Chiphell 摄影帖](https://www.chiphell.com/thread-2598819-1-1.html)|仅返回 988 字节脚本页，不执行。未取到首楼|楼层标记、帖子编号、作者和时间仅模拟核对|
+|[雪球读书笔记](https://xueqiu.com/2109827009/272574185)|Swift 访问被拒。另用公开页面的可见文本投影，核对作者、时间和讨论区前的 4,266 字符|文本回放，不含网页 DOM、评论或图片，不计自动解析通过。未从其他平台补录|
+|[AllTrails 路线](https://www.alltrails.com/trail/us/utah/zion-narrows-trail-to-imlay-temple-and-big-spring)|Zion 网页拒绝访问。另用[夏威夷 Koko Crater Trail 公开 GPX](https://github.com/djfan/hawaii2019/blob/b1a92372cbfec3c898c1bab23906a524b8b04345/Trail/Koko%20Crater%20Trail.gpx)核对独立导入、70 个路线点、搜索及 6,980 字节原件恢复|两个不同地点。GPX 仅计主动文件输入，来源来自文件标记，不虚构路线网址。坐标留在原件，估算距离不用于导航。参见[官方导出说明](https://support.alltrails.com/hc/en-gb/articles/37230403315476-Downloading-and-exporting-files-from-AllTrails)|
+|[米游社](https://www.miyoushe.com/ys/article/4957262)|直连为站点外壳。桌面浏览器公开加载后运行分享预处理，断网重放 249 字符 Markdown、作者、日期及 2 条图片引用|仅 DOM 回放，未下载图片。主样本不变|
+
+本批 14 个 Swift 未命中记录包括上表五个网页及小黑盒、腾讯视频、NGA、网易新闻、腾讯新闻、Quora、Dribbble、Etsy、Fandom。另核对 [CodePen 官方 oEmbed](https://blog.codepen.io/docs/api/oembed/) 的单个 JSON 入口，HTTP 403 后停止，不执行嵌入内容。YouTube、Facebook、Reddit、Vimeo、Behance 和 Wikipedia 未通过地址检查。其余沿用旧限制，Google Maps 不外发坐标。微信视频号、朋友圈、QQ 空间、Discord 仍缺本人主动提供的真实材料。
+
+以下为历史记录。最新状态见[矩阵](COVERAGE_MATRIX.csv)。
 
 ## 从 48999c6 接续的 9 个缺口与 29 个回放来源
 

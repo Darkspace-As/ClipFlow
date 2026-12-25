@@ -1,5 +1,14 @@
 # 验证记录 · 2026-12-25
 
+## 37 项轮换与频道、页面、路线文件验证
+
+以 `77da2c0` 为基线。播客 RSS 见 `6f9e56c`，GPX 见 `d7b521b`，分区和作品定位见 `7aa5d77`，[逐项证据](../platforms/PATH_CHECKS.jsonl)见 `f68143c`。详见[限制](../platforms/LIMITATIONS.md)和[命令](../platforms/BREADTH_FIRST_PLAN.md)。
+
+- Windows、WSL Linux、Swift 6.1.2。CLIPFLOW_LIVE 启用后 Debug、Release 各 183 项零失败，含 W3C 真实文章。七进程测试核对 17,746 字符、1/2 落盘图片、搜索、重开、笔记、Markdown ZIP、独立恢复与字节一致性。ZIPFoundation 的 PrivacyInfo.xcprivacy 未处理警告仍在。
+- 喜马拉雅专辑公开 RSS 直连与封面 1/1 恢复通过。14 个无正文响应保留输入，CodePen oEmbed 的 403 单列。Chrome 使用无登录临时会话，限制站点范围，禁用媒体，米游社公开 DOM 回放通过，快手为错误对象。未将两者当作直连。雪球专栏仅做原站文本投影，AllTrails 仅本机 GPX 文件输入。
+- 断网比对七份不同类型输入，另有 112 份回归报告（110 个已通过主样本和两个失败对照）。17 个独立 HTML 文件均还原原件，旧贴吧文件仍仅多出首楼时间。矩阵核对本批 37 项、历次 38、39、48、28 项以及 11 份分区和原件、17 份主动输入报告。将临时 GPX 副本追加一个字节，或更改专辑主证据的实存数、获取途径、日期标志，均正确拒绝。
+- Safari 脚本语法、工程检查、plist、App、扩展、Widget 和 UI 测试 Swift 语法通过。Swift 6 扩展回调模拟覆盖 80 份有序文件、临时 URL、取消、数量限制和 Safari 字段。Apple 检查因无 Xcode 与 iOS SDK 退出 2。未执行 iOS 构建、模拟器、设备、真实分享、IPA 和 115 验收。未改数据库、云端授权和工作流。
+
 ## 38 项轮换与原件比对
 
 基线 `48999c6`，代码 `79ef041`，[矩阵与证据](../platforms/ACCESS_CHECKS.jsonl) `1901a93`。验证覆盖核心库和本机工具。操作方法见[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)，逐站范围见[限制说明](../platforms/LIMITATIONS.md)。

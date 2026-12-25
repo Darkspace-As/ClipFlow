@@ -15,7 +15,7 @@
 |comments.md|实取和页面显示总数、采集范围、停止原因，按楼层分组的 ID、父关系、时间、可见计数和原文|
 |metadata.json|Clip，包含正文及原始/规范链接、用户资料、附件、范围、适配器版本等。comments 数组置空|
 |comments.json|独立的评论数组，空数组也生成。comment_id、parent_id 为来源标识，允许父项在采集范围外|
-|assets/|本地保存的原件。无附件的 ZIP 可省略空目录，导入时自动建立|
+|assets/|本地保存的原件。无附件的 ZIP 可省略空目录，导入时自动建立。GPX 使用 document 角色和 .gpx 后缀，原件含坐标，按原始字节校验。旧版应用的附件白名单可能拒绝含 GPX 的新归档|
 |manifest.json|新写 version=2、snapshot、source、scope、missing、results 和 files。每项包含 path、字节数 size、十六进制 SHA-256。排除清单自身|
 
 补采生成新的快照 UUID，沿用条目标识和已有附件 UUID。附件的可选 failure 字段说明失败原因，不包含凭据。成功重试会清空该字段并写入本地路径与实际大小。若地址轮换，只有确认新链接属于同一帖子和同一图片规格、且文件已落盘时才替换 source。评论补采保留先前文字和顺序，追加新标识，scope 记录保留与补采范围，fetched 为当前版本去重后条数。父评论未取得时仍可保存其 ID。comments.json 保持采集顺序。scope.cursor 可能含已验证的同帖公开数字分页链接，导入时不发请求。手动选页的 requests 为 0，选页数量写入 scope.scope。补采临时基线不随导出复制。原有 v1 字段继续保留。新增 AVIF 静态图片后缀，旧版客户端可能拒绝含此后缀的归档。
