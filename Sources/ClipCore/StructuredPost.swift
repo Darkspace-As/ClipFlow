@@ -5,9 +5,11 @@ import Intake
 /// Interpret published schema.org descriptions as data. No page script is evaluated.
 struct StructuredPost {
     var data:JSON = [:]
+    private var hasWorkAddress = false
     init(_ document:Document, source:URL? = nil) throws {
         let types = Set(["Article","NewsArticle","BlogPosting","SocialMediaPosting","DiscussionForumPosting","VideoObject","TechArticle",
-                         "ReportageNewsArticle","Question","Answer","Review","Book","Movie","TVSeries",
+                         "ReportageNewsArticle","Question","Answer","Review","Book","Movie","TVSeries","TVEpisode","TVSeason",
+                         "CafeOrCoffeeShop","Bakery","Store",
                          "CreativeWork","Product","MusicAlbum","MusicRecording","MusicPlaylist","PodcastSeries",
                          "PodcastEpisode","AudioObject","VisualArtwork","VideoGame","ImageObject","SoftwareApplication",
                          "Restaurant","Hotel","Place","TouristAttraction","TouristTrip","SoftwareSourceCode","SportsEvent","LocalBusiness","LandmarksOrHistoricalBuildings"])
@@ -23,6 +25,8 @@ struct StructuredPost {
                     if let type = names.first(where:types.contains) {
                         // A graph commonly puts the publisher's logo before its article.
                         if type == "ImageObject" && graph.count > 1 { continue }
+                        if ["TVEpisode","TVSeason"].contains(type), PlatformRegistry.match(source)?.id != "trakt" { continue }
+                        if ["CafeOrCoffeeShop","Bakery","Store"].contains(type), PlatformRegistry.match(source)?.id != "yelp" { continue }
                         // New types describe the work. Never use executable examples
                         // or an itinerary as article text on unrelated pages.
                         if type == "SoftwareSourceCode" && PlatformRegistry.match(source)?.id != "codepen" { continue }
@@ -34,7 +38,18 @@ struct StructuredPost {
                             let adapter = PageAdapter.forURL(source)
                             let expected = adapter.contentID(source)
                             if site.id == "chiphell" && expected == nil { continue }
+                            if let allowed = Self.workTypes[site.id] {
+                                guard names.contains(where:allowed.contains) else { continue }
+                                if site.id == "zhidao" {
+                                    guard let expected, expected.contains("/answer/") ? type == "Answer" : type == "Question" else { continue }
+                                }
+                                if site.id == "ebay", let expected, !expected.hasPrefix("topic/"), type != "Product" { continue }
+                            }
                             var declared = [post.str("url").blankNil].compactMap { $0 }
+                            if Self.workTypes[site.id] != nil {
+                                declared = Self.addresses(post)
+                                if candidate["mainEntity"] is JSON { declared += Self.addresses(candidate) }
+                            }
                             if let identity = post.str("@id").blankNil, identity.hasPrefix("https://"),
                                let link = URL(string:identity), adapter.contentID(link) != nil {
                                 declared.append(identity)
@@ -42,9 +57,17 @@ struct StructuredPost {
                             guard declared.allSatisfy({ raw in
                                 guard let target = URL(string:raw,relativeTo:source)?.absoluteURL, target.web,
                                       PlatformRegistry.match(target)?.id == site.id else { return false }
+                                if site.id == "codepen", let owner = PageAdapter.penOwner(source),
+                                   PageAdapter.penOwner(target)?.lowercased() != owner.lowercased() { return false }
                                 if let expected { return adapter.contentID(target) == expected }
                                 return source.path == target.path
                             }) else { continue }
+                            if Self.workTypes[site.id] != nil,
+                               [candidate,post].contains(where:{ ["false","0"].contains($0.str("isAccessibleForFree").lowercased()) }) {
+                                data = ["isAccessibleForFree":false]
+                                return
+                            }
+                            hasWorkAddress = !declared.isEmpty && expected != nil
                         }
                         data = post
                         return
@@ -53,10 +76,52 @@ struct StructuredPost {
             }
         }
     }
+    /// A detail page can carry a publishing organization, reviews and
+    /// recommended works ahead of the entity that actually owns the URL.
+    private static let workTypes:[String:Set<String>] = [
+        "heybox":["DiscussionForumPosting","SocialMediaPosting","Article","BlogPosting"],
+        "zhidao":["Question","Answer"], "codepen":["SoftwareSourceCode","CreativeWork"],
+        "dribbble":["VisualArtwork","CreativeWork","ImageObject","VideoObject"],
+        "trakt":["Movie","TVSeries","TVEpisode","TVSeason","VideoObject"],
+        "yelp":["LocalBusiness","Place","Hotel","Restaurant","CafeOrCoffeeShop","Bakery","Store"],
+        "ebay":["Product","DiscussionForumPosting","Article","SocialMediaPosting","BlogPosting"]
+    ]
+
+    /// Reject conflicting page bindings even if the pen hash or numeric ID
+    /// happens to agree. Never copy code, iframe HTML or another question's answer.
+    private static func addresses(_ record:JSON) -> [String] {
+        let main = record["mainEntityOfPage"] as? JSON
+        return [record.str("url"),record.str("mainEntityOfPage"),main?.str("@id"),main?.str("url")]
+            .compactMap { $0?.blankNil }
+    }
+
+    func acceptedAnswer(for source:URL) -> String? {
+        guard source.host == "zhidao.baidu.com",
+              let question = source.path.wholeMatch(of:#//question/([1-9][0-9]{0,23})\.html/#),
+              data.str("@type") == "Question",
+              hasWorkAddress,
+              let answer = data["acceptedAnswer"] as? JSON, answer.str("@type") == "Answer",
+              !["false","0"].contains(answer.str("isAccessibleForFree").lowercased()),
+              let text = answer.str("text").blankNil, text.count <= 200_000,
+              !text.contains("<"), !text.contains("请登录") else { return nil }
+        var identities = Self.addresses(answer)
+        if let id = answer.str("@id").blankNil, !id.hasPrefix("#") { identities.append(id) }
+        for ref in identities {
+            guard let link = URL(string:ref,relativeTo:source)?.absoluteURL, link.web,
+                  link.host == source.host, link.port == nil else { return nil }
+            if link.path == source.path { continue }
+            guard let path = link.path.wholeMatch(of:#//question/([0-9]+)/answer/[0-9]+(?:\.html)?/#),
+                  path.1 == question.1 else { return nil }
+        }
+        let owner = (answer["author"] as? JSON)?.str("name").blankNil
+        let byline = owner.flatMap { $0.count <= 80 && !$0.contains("\n") ? " · " + Clip.sharedLiteral($0) : nil } ?? ""
+        return "采纳回答" + byline + "\n\n" + Clip.sharedLiteral(text)
+    }
+
     private static let scoped:Set<String> = [
         "ebay","etsy","tripadvisor","google-maps","yelp","alltrails","imdb","trakt",
         "ximalaya","qqmusic","tencent-video","producthunt","behance","dribbble","spotify","apple-podcasts",
-        "chiphell","kuaishou","xueqiu","codepen"
+        "chiphell","kuaishou","xueqiu","codepen","heybox","zhidao"
     ]
 
     /// Additional facts for a partial card. Do not concatenate reviews, lyrics,
@@ -100,7 +165,7 @@ struct StructuredPost {
                 add("路线地点",field(destination.str("name")))
             }
         case "tripadvisor","google-maps","yelp","alltrails":
-            let places = ["Place","LocalBusiness","TouristAttraction","Restaurant","Hotel","LandmarksOrHistoricalBuildings"]
+            let places = ["Place","LocalBusiness","TouristAttraction","Restaurant","Hotel","LandmarksOrHistoricalBuildings","CafeOrCoffeeShop","Bakery","Store"]
             guard types.contains(where:places.contains) else { return nil }
             if let address = data["address"] as? JSON {
                 let parts = ["streetAddress","addressLocality","addressRegion","postalCode","addressCountry"]
@@ -108,7 +173,12 @@ struct StructuredPost {
                 add("地址",parts.joined(separator:", ").blankNil)
             } else { add("地址",field(data.str("address"))) }
         case "imdb","trakt","tencent-video":
-            guard types.contains(where:["Movie","TVSeries","VideoObject"].contains) else { return nil }
+            guard types.contains(where:["Movie","TVSeries","TVEpisode","TVSeason","VideoObject"].contains) else { return nil }
+            if types.contains("TVEpisode") || types.contains("TVSeason") {
+                add("剧集",name("partOfSeries"))
+                add("季",name("partOfSeason"))
+                add("集号",field(data.str("episodeNumber")))
+            }
             add("导演",name("director"))
             add("类型",field((data["genre"] as? [String])?.prefix(6).joined(separator:"、") ?? data.str("genre")))
             add("时长",field(data.str("duration")))

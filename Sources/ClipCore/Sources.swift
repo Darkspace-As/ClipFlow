@@ -40,8 +40,9 @@ struct PageAdapter: SourceAdapter {
         case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Wikipedia": return "breadth/1.1"
         case "腾讯新闻", "Reddit": return "breadth/1.2"
         case "Chiphell", "雪球", "Trakt": return "breadth/1.3"
-        case "Dribbble", "CodePen", "Yelp", "eBay", "观察者网": return "breadth/1.4"
-        case "百度知道": return "breadth/1.5"
+        case "Yelp", "eBay", "观察者网": return "breadth/1.4"
+        case "Dribbble", "CodePen": return "breadth/1.5"
+        case "百度知道": return "breadth/1.6"
         case "米游社": return "breadth/1.6"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
@@ -163,8 +164,12 @@ struct PageAdapter: SourceAdapter {
             return digits("p").map { url.path + "?p=" + $0 }
         default: break
         }
-        if name == "小黑盒", let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "link_id"})?.value,
-           id.wholeMatch(of:#/(?:[0-9]+|[a-fA-F0-9]{12})/#) != nil { return id }
+        if name == "小黑盒", items.contains(where:{ $0.name == "link_id" }) {
+            let ids = items.filter { $0.name == "link_id" }
+            guard ids.count == 1, let id = ids.first?.value,
+                  id.wholeMatch(of:#/(?:[0-9]+|[a-fA-F0-9]{12})/#) != nil else { return nil }
+            return id
+        }
         if name == "YouTube", url.path == "/watch", items.filter({ $0.name == "v" }).count == 1,
            let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "v"})?.value,
            id.wholeMatch(of: #/[\w-]{11}/#) != nil { return id }
@@ -209,6 +214,19 @@ struct PageAdapter: SourceAdapter {
             // The redirect adds per-request tracking. The public share path works by itself.
             c.canonical = "https://www.iesdouyin.com" + url.path + (url.path.hasSuffix("/") ? "" : "/")
         }
+        if name == "小黑盒", c.sourceKind != "游戏", let url, let id = c.sourceID {
+            for node in try doc.select("head meta[property='og:url'],head link[rel=canonical]") {
+                guard let raw = node.field("content") ?? node.field("href"),
+                      let target = URL(string:raw,relativeTo:url)?.absoluteURL, target.web,
+                      let declared = contentID(target) else { continue }
+                if declared != id {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["页面与分享的帖子编号不一致，请打开原帖重新分享。"]
+                    return c
+                }
+            }
+        }
         if name == "小黑盒", c.sourceKind == "游戏", let url {
             if let card = try Self.gameShare(doc,target:url,clip:c) { return card }
             c.bodyResult = .failed
@@ -230,6 +248,12 @@ struct PageAdapter: SourceAdapter {
             douyin = DouyinShare(doc,url:source,id:id,includeComments:structured)
         }
         let schema = try StructuredPost(doc,source:url)
+        if name == "小黑盒", ["0","false"].contains(schema.data.str("isAccessibleForFree").lowercased()) {
+            c.title = name
+            c.bodyResult = .failed
+            c.warnings = ["此帖标注访问限制，请分享有权保存的可见内容。"]
+            return c
+        }
         var fragment:Element?
         var artwork:String?
         c.title = meta("og:title") ?? meta("twitter:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
@@ -1029,6 +1053,12 @@ struct PageAdapter: SourceAdapter {
         } else if let root, c.markdown.isEmpty {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
             if !c.markdown.isEmpty { c.bodyResult = .saved }
+        }
+        if c.markdown.isEmpty, definition?.id == "zhidao", let url,
+           let answer = schema.acceptedAnswer(for:url) {
+            c.markdown = answer
+            c.bodyResult = .partial
+            c.warnings.append("仅取得问题页公开标注的采纳回答，未采集其他回答。")
         }
         if c.markdown.isEmpty, let body = schema.text {
             c.markdown = body.replacingOccurrences(of:"<",with:"&lt;")

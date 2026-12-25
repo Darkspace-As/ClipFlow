@@ -711,6 +711,53 @@ final class RotationTests: XCTestCase {
         XCTAssertNil(mismatched.author)
     }
 
+    func testWorkBindingsAcrossSchemaAndPageMetadata() async throws {
+        func ld(_ data:String) -> String { "<title>Details</title><script type='application/ld+json'>" + data + "</script>" }
+        let question = "zhidao.baidu.com/question/343.html"
+        let json = """
+        {"@type":"QAPage","mainEntity":{"@type":"Question","name":"How does this work?",
+        "mainEntityOfPage":{"@id":"https://\(question)"},"acceptedAnswer":{"@type":"Answer",
+        "url":"/question/343/answer/33.html","author":{"name":"Reporter"},"text":"A verified example."},
+        "suggestedAnswer":{"@type":"Answer","text":"Do not promote this."}}}
+        """
+        let accepted = try await parse(question,ld(json))
+        XCTAssertEqual(accepted.markdown,"采纳回答 · Reporter\n\nA verified example.")
+        XCTAssertEqual(accepted.bodyResult,.partial)
+        for change in [json.replacingOccurrences(of:"/343/answer",with:"/344/answer"),
+                       json.replacingOccurrences(of:"343.html",with:"345.html"),
+                       json.replacingOccurrences(of:"\"author\":",with:"\"isAccessibleForFree\":false,\"author\":")] {
+            let mismatch = try await parse(question,ld(change))
+            XCTAssertFalse(mismatch.markdown.contains("verified example"))
+        }
+        let pen = try await parse("codepen.io/ada/pen/abc",ld("""
+            [{"@type":"SoftwareSourceCode","url":"/other/pen/abc","description":"Wrong account"},
+             {"@type":"SoftwareSourceCode","url":"/ada/details/abc","description":"Selected animation","text":"editor contents"}]
+            """))
+        XCTAssertEqual(pen.markdown,"Selected animation")
+        let shot = try await parse("dribbble.com/shots/55",ld("""
+            [{"@type":"VisualArtwork","mainEntityOfPage":"/shots/66","description":"Wrong"},
+             {"@type":"VisualArtwork","mainEntityOfPage":"/shots/55","description":"Right"}]
+            """))
+        XCTAssertEqual(shot.markdown,"Right")
+        let film = try await parse("trakt.tv/shows/test/seasons/1/episodes/2",ld("""
+            {"@type":"TVEpisode","name":"The trip","episodeNumber":2,"partOfSeries":{"name":"The journey"},"description":"On a train."}
+            """))
+        XCTAssertTrue(film.matches("The journey") && film.matches("集号 · 2"))
+        let shop = try await parse("www.yelp.com/biz/test",ld("""
+            {"@type":"Bakery","name":"Loaf","address":{"streetAddress":"14 First Street","addressLocality":"Oakland"}}
+            """))
+        XCTAssertTrue(shop.markdown.contains("14 First Street"))
+        let forum = try await parse("www.xiaoheihe.cn/bbs/post_share?link_id=123456",
+            "<link rel=canonical href='/app/bbs/link/999999'><div class=hb-article>Other article</div>")
+        XCTAssertEqual(forum.bodyResult,.failed)
+        XCTAssertTrue(forum.markdown.isEmpty)
+        let locked = try await parse("www.xiaoheihe.cn/app/bbs/link/123456",ld("""
+            {"@type":"DiscussionForumPosting","url":"/app/bbs/link/123456","isAccessibleForFree":false}
+            """) + "<div class=hb-article>Restricted text</div>")
+        XCTAssertEqual(locked.bodyResult,.failed)
+        XCTAssertTrue(locked.markdown.isEmpty)
+    }
+
     func testPublicWorkMetadataRejectsSiblingPostsAndActiveCode() async throws {
         func markup(_ record:String) -> String {
             "<title>Details</title><script type='application/ld+json'>" + record + "</script>"
