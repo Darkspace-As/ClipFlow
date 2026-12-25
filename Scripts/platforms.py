@@ -18,6 +18,7 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "前轮复查日期 前轮入口 前轮样本 核对词或文件SHA256 前轮分区字数 前轮文档字节 前轮结果与限制 "
           "主证据类型 28项轮换日期 28项轮换地址 历史HTML出处 解压HTML校验SHA256 文件单独导入 订阅地址 订阅校验SHA256 28项轮换结果与限制 "
           "48项复核日期 48项复核前主证据 48项复核路径 48项复核地址 48项回放文件SHA256 48项历史HTML出处 48项独立导入 48项直连与限制 "
+          "39项日期 39项前主证据 39项路径 39项地址 39项回放文件SHA256 39项历史HTML出处 39项独立导入 39项直连与限制 "
           "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
@@ -145,25 +146,34 @@ CYCLE_ROUTES = {"direct":"Swift 直连通过", "archive":"历史 HTML 通过", "
                 "held":"未重试旧限制", "guarded":"地址检查中止", "local":"坐标仅本机"}
 
 
+def access_reports(folder=None):
+    return review_rotation("ACCESS", read()[2], 38, 111, folder)
+
+
 def cycle_reports(folder=None):
-    """Keep an immutable view of the preceding matrix so previous checks stay reproducible."""
-    definitions, samples, checks = read()
+    # Reconstruct the preceding matrix even if a later sample replaced a primary report.
+    _, previous = access_reports()
+    return review_rotation("CYCLE", previous, 39, 108, folder)
+
+
+def review_rotation(name, checks, total, reviewed, folder):
+    definitions, samples, _ = read()
     rows = {}
     before = checks.copy()
 
     def compare(key, report):
         assert report["number"] == n and report["platform"] == row["platform"] and report["zip"]
         if folder and json.loads((folder / (key + ".json")).read_bytes()) != report:
-            raise SystemExit(f"Cycle report mismatch: {key}")
+            raise SystemExit(f"{name} report mismatch: {key}")
 
     def verify_source(key, source):
         assert source["bytes"] > 0 and re.fullmatch("[0-9a-f]{64}", source["sha256"])
         if folder:
             data = (folder / (key + ".html")).read_bytes()
             if len(data) != source["bytes"] or hashlib.sha256(data).hexdigest() != source["sha256"]:
-                raise SystemExit(f"Cycle input mismatch: {key}")
+                raise SystemExit(f"{name} input mismatch: {key}")
 
-    for line in (OUTPUT / "CYCLE_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
+    for line in (OUTPUT / f"{name}_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
         row = json.loads(line)
         n, route = row["number"], row["route"]
         assert n not in rows and row["platform"] == definitions[n][0]
@@ -180,7 +190,33 @@ def cycle_reports(folder=None):
         for probe in row.get("probes", []):
             assert re.fullmatch(str(n) + "[a-z]?", probe["key"]) and probe["sample"].startswith("https://")
             compare(probe["key"] + "-live", probe["report"])
-            assert not probe["report"]["body"] and not probe["report"]["title"]
+            failed = probe["report"]
+            assert not failed["body"]
+            if name == "CYCLE":
+                assert not failed["title"]
+            else:
+                # A keyword may match the hostname in a failed preview (e.g. "trail").
+                assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "ACCESS" and n == 3:
+            # An original press release and a repost excerpt are supplementary.
+            # Neither can satisfy the short video row.
+            assert not primary.get("review") and "report" not in row
+            for key in ("article", "excerpt"):
+                tag = f"{n}-{key}"
+                extra = row[key]
+                assert re.match(r"https://ir\.kuaishou\.com/(zh-hans/)?news-releases/", extra["sample"])
+                verify_source(tag, extra)
+                offline = extra["report"]
+                compare(tag + "-raw", offline)
+                assert offline["body"] and offline["kind"] == "文章" and not offline["video"]
+                assert offline["transport"] == "offline" and not offline["attempted"] and not offline["saved"]
+                if key == "article":
+                    live = extra["direct"]
+                    compare(tag + "-pic", live)
+                    assert live["transport"] == "html" and live["result"] == "已保存"
+                    assert all(live[k] == v for k,v in offline.items() if k not in {"transport","attempted"})
+                else:
+                    assert offline["result"] == "部分取得" and "direct" not in extra
         if "negative" in row:
             rejected = row["negative"]
             verify_source(str(n) + "-negative", rejected)
@@ -193,6 +229,13 @@ def cycle_reports(folder=None):
         assert samples[n] == (row["sample"], row["expected"])
         result = row["report"]
         assert result["body"] and result["length"] and all(primary[k] == v for k,v in result.items())
+        if name == "ACCESS":
+            assert primary["date"] == row["date"] and primary["note"] == row["note"]
+            assert result["id"] and result["author"] and result["time"]
+            if n == 62:
+                assert result["video"] and result["saved"] == result["images"] == 1
+            if n == 88:
+                assert result["result"] == "部分取得" and result["images"] == 9 and not result["saved"]
         verify_source(str(n), row.get("source") or row["archive"])
         offline = row.get("replay", result)
         compare(str(n) + "-raw", offline)
@@ -210,9 +253,9 @@ def cycle_reports(folder=None):
             assert doc["sha256"] == source["sha256"] and doc["body"] and doc["length"] == result["length"]
     assert set(rows) == {n for n,(_,item) in before.items()
                          if not item.get("review") or item["transport"] not in {"html","api","oembed","rss","atom"}}
-    assert len(rows) == 39 and sum(bool(r[1].get("review")) for r in before.values()) == 108
+    assert len(rows) == total and sum(bool(r[1].get("review")) for r in before.values()) == reviewed
     if folder:
-        print("Cycle OK:",len(rows),"sources,",sum(len(r.get("probes",[])) for r in rows.values()),"unsuccessful probes")
+        print(name, "OK:",len(rows),"sources,",sum(len(r.get("probes",[])) for r in rows.values()),"unsuccessful probes")
     return rows, before
 
 
@@ -406,6 +449,7 @@ def render():
     followups = share_reports()
     rounds = round_reports()
     cycle, _ = cycle_reports()
+    access, _ = access_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -443,14 +487,19 @@ def render():
         rotation = rotations.get(n,{})
         archive = rotation.get("archive",{})
         feed = rotation.get("feed",{})
-        if "document" in rotation:
-            documents.append("\t".join([str(n),rotation["sample"],rotation["expected"]]))
+        # One entry per platform, keeping the existing independent file cases
+        # stable even if a newer direct result replaces the main sample.
+        for document in (rotation, event, latest, access.get(n, {})):
+            if "document" in document:
+                documents.append("\t".join([str(n),document["sample"],document["expected"]]))
+                break
         fixture = ""
         if archive:
             fixture = f"https://github.com/{archive['repository']}/blob/{archive['commit']}/{quote(archive['path'])}"
         direct = method in {"html","oembed","api","atom","rss"}
         historical = event.get("archive")
-        archival = latest.get("archive")
+        audit = access.get(n,{})
+        archival = latest.get("archive") or audit.get("archive")
         if latest:
             stats["新批" + latest["route"]] += 1
         historical_link = ""
@@ -510,15 +559,18 @@ def render():
         line.extend([event.get("date",""),event.get("before",""),DIRECT_ROUTES.get(event.get("route"),""),
                      " ".join(addresses),source.get("sha256",""),historical_link,
                      "自动识别且原件恢复" if "document" in event else "",event.get("note","")])
-        link = ""
-        if archival:
-            link = f"https://github.com/{archival['repository']}/blob/{archival['commit']}/{quote(archival['path'])}"
-        attempts = [latest["sample"]] if latest.get("sample") else []
-        attempts.extend(p["sample"] for p in latest.get("probes",[]))
-        source = archival or latest.get("source", {})
-        line.extend([latest.get("date",""),latest.get("before",""),CYCLE_ROUTES.get(latest.get("route"),""),
-                     " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if latest.get("document") else "",
-                     latest.get("note","")])
+        for review in (latest, audit):
+            historical_page = review.get("archive")
+            link = ""
+            if historical_page:
+                link = f"https://github.com/{historical_page['repository']}/blob/{historical_page['commit']}/{quote(historical_page['path'])}"
+            attempts = [review["sample"]] if review.get("sample") else []
+            attempts.extend(p["sample"] for p in review.get("probes",[]))
+            attempts.extend(review[k]["sample"] for k in ("article","excerpt") if k in review)
+            source = historical_page or review.get("source", {})
+            line.extend([review.get("date",""),review.get("before",""),CYCLE_ROUTES.get(review.get("route"),""),
+                         " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if review.get("document") else "",
+                         review.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -533,11 +585,13 @@ def render():
 
 回放主证据分为原页 HTML {stats['原页 HTML 回放']} 项、第三方测试库历史原站 HTML {stats['历史原站 HTML 回放']} 项、实页 DOM {stats['实页 DOM 回放']} 项和官方 JSON {stats['官方 JSON 回放']} 项。基础闭环中的 {stats['片段']} 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
-[前轮记录](ROUND_CHECKS.jsonl)中的 {stats['readable']} 项原站公开文本投影与 {stats['pdf']} 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 {len(rotations)} 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。另有 {len(documents)} 个[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+[前轮记录](ROUND_CHECKS.jsonl)中的 {stats['readable']} 项原站公开文本投影与 {stats['pdf']} 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 {len(rotations)} 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 {len(documents)} 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
 [48 项直连复核](DIRECT_CHECKS.jsonl)覆盖前轮 14 个缺口与 34 个回放来源，新增 {stats['本轮direct']} 项 Swift 直连，另有 {stats['本轮archive']} 项历史原站 HTML 和 {stats['本轮text']} 项可见文本投影。文本不计入通过。主证据以各自的样本为准，先前图片实存结果不转记到新的直连报告。另测了一份不同的贴吧首楼 HTML，独立文件导入及原件恢复通过。
 
-[本轮记录](CYCLE_CHECKS.jsonl)覆盖此前 12 项缺口和 27 项回放。新增 {stats['新批direct']} 项 Swift 直连和 {stats['新批archive']} 项历史原站 HTML 独立文件导入。历史输入、可见文本、主动提供和受限页不计入直连。限制、失败对照及复查命令见[轮换说明](BREADTH_FIRST_PLAN.md)。
+[39 项轮换](CYCLE_CHECKS.jsonl)覆盖此前 12 项缺口和 27 项回放。新增 {stats['新批direct']} 项 Swift 直连和 {stats['新批archive']} 项历史原站 HTML 独立文件导入。历史输入、可见文本、主动提供和受限页不计入直连。限制、失败对照及复查命令见[轮换说明](BREADTH_FIRST_PLAN.md)。
+
+[38 项复核](ACCESS_CHECKS.jsonl)覆盖此前 9 项缺口和 29 项回放。TikTok 从原页回放升级到直连，Behance 新增历史 HTML 与独立文件恢复。快手公告直连和转载摘录单列，短视频仍缺有效原页。未重发的旧限制与新请求分列记录。
 
 ## 批次
 
@@ -567,7 +621,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-rotation", type=Path, metavar="DIR", help="verify historical HTML, XML and probe receipts")
     parser.add_argument("--check-direct", type=Path, metavar="DIR", help="verify the 48-source audit and corresponding probe files")
     parser.add_argument("--check-cycle", type=Path, metavar="DIR", help="verify the 39-source rotation and negative controls")
+    parser.add_argument("--check-access", type=Path, metavar="DIR", help="verify the 38-source review and supplementary evidence")
     args = parser.parse_args()
+    if args.check_access:
+        access_reports(args.check_access)
+        args.check = True
     if args.check_cycle:
         cycle_reports(args.check_cycle)
         args.check = True

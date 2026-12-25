@@ -2,17 +2,19 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 111 项，其中 Swift 直接联网 82 项，真实输入回放 29 项。部分可用 4 项，受限阻塞 1 项。实存正文图、封面或缩略图的来源 30 项，共 109 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 112 项，其中 Swift 直接联网 83 项，真实输入回放 29 项。部分可用 3 项，受限阻塞 1 项。实存正文图、封面或缩略图的来源 30 项，共 109 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-回放主证据分为原页 HTML 8 项、第三方测试库历史原站 HTML 15 项、实页 DOM 5 项和官方 JSON 1 项。基础闭环中的 48 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+回放主证据分为原页 HTML 7 项、第三方测试库历史原站 HTML 16 项、实页 DOM 5 项和官方 JSON 1 项。基础闭环中的 49 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
-[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。另有 13 个[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 17 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
 [48 项直连复核](DIRECT_CHECKS.jsonl)覆盖前轮 14 个缺口与 34 个回放来源，新增 9 项 Swift 直连，另有 1 项历史原站 HTML 和 1 项可见文本投影。文本不计入通过。主证据以各自的样本为准，先前图片实存结果不转记到新的直连报告。另测了一份不同的贴吧首楼 HTML，独立文件导入及原件恢复通过。
 
-[本轮记录](CYCLE_CHECKS.jsonl)覆盖此前 12 项缺口和 27 项回放。新增 1 项 Swift 直连和 3 项历史原站 HTML 独立文件导入。历史输入、可见文本、主动提供和受限页不计入直连。限制、失败对照及复查命令见[轮换说明](BREADTH_FIRST_PLAN.md)。
+[39 项轮换](CYCLE_CHECKS.jsonl)覆盖此前 12 项缺口和 27 项回放。新增 1 项 Swift 直连和 3 项历史原站 HTML 独立文件导入。历史输入、可见文本、主动提供和受限页不计入直连。限制、失败对照及复查命令见[轮换说明](BREADTH_FIRST_PLAN.md)。
+
+[38 项复核](ACCESS_CHECKS.jsonl)覆盖此前 9 项缺口和 29 项回放。TikTok 从原页回放升级到直连，Behance 新增历史 HTML 与独立文件恢复。快手公告直连和转载摘录单列，短视频仍缺有效原页。未重发的旧限制与新请求分列记录。
 
 ## 批次
 
@@ -22,7 +24,7 @@
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|9/12|
 |03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|11/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|12/12|
-|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|11/12|
+|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|12/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|12/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|10/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|12/12|
@@ -122,7 +124,7 @@
 |85|NicoNico |niconico|nicovideo.jp|nico.ms|视频|基础适配已验证|`^/(?:watch/)?((?:sm\|so\|nm)[0-9]+)(?=/\|$)`|
 |86|Pixiv |pixiv|pixiv.net|pixiv.me|图片|基础适配已验证|`/(?:artworks)/([0-9]+)(?=/\|$)`|
 |87|DeviantArt |deviantart|deviantart.com|fav.me|图片|基础适配已验证|`/art/[^/]*-([0-9]+)(?=/\|$)`|
-|88|Behance |behance|behance.net|be.net|图片|部分可用|`^/gallery/([0-9]+)(?=/\|$)`|
+|88|Behance |behance|behance.net|be.net|图片|基础适配已验证|`^/gallery/([0-9]+)(?=/\|$)`|
 |89|Dribbble |dribbble|dribbble.com|drbl.in|图片|基础适配已验证|`^/shots/([0-9]+)(?:-\|$)`|
 |90|Flickr |flickr|flickr.com|flic.kr|图片|基础适配已验证|`^/photos/[^/]+/([0-9]+)(?=/\|$)`|
 |91|Imgur |imgur|imgur.com|—|图片|基础适配已验证|`^/((?:a/\|gallery/)?[A-Za-z0-9_-]+)(?=/\|$)`|
