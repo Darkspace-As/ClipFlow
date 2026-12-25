@@ -18,7 +18,15 @@ struct StructuredPost {
             guard raw.utf8.count < 1 << 20, let object = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) else { continue }
             let rows = object as? [JSON] ?? (object as? JSON).map { [$0] } ?? []
             for row in rows {
-                let graph = [row] + (row["@graph"] as? [JSON] ?? [])
+                let graph: [JSON]
+                if let source, let site = PlatformRegistry.match(source),
+                   Self.workTypes[site.id] != nil, let target = Self.mainPage(row,source:source) {
+                    // Do not fall through to publisher or recommended nodes if
+                    // the explicitly linked work is missing or ambiguous.
+                    graph = [target]
+                } else {
+                    graph = [row] + (row["@graph"] as? [JSON] ?? [])
+                }
                 for candidate in graph {
                     let post = candidate["mainEntity"] as? JSON ?? candidate
                     let names = post["@type"] as? [String] ?? [post.str("@type")]
@@ -76,6 +84,57 @@ struct StructuredPost {
             }
         }
     }
+    /// Resolve one local WebPage -> work edge and a small set of byline and
+    /// answer references. No JSON-LD contexts, network loads or recursion.
+    private static func mainPage(_ row: JSON, source: URL) -> JSON? {
+        guard let graph = row["@graph"] as? [JSON] else { return nil }
+        let adapter = PageAdapter.forURL(source)
+        guard let expected = adapter.contentID(source) else { return nil }
+        let pages = ([row] + graph).filter { item in
+            let types = item["@type"] as? [String] ?? [item.str("@type")]
+            return types.contains(where:["QAPage","WebPage","ItemPage"].contains) && item["mainEntity"] != nil
+        }
+        guard !pages.isEmpty else { return nil }
+        guard pages.count == 1, graph.count <= 512, var page = pages.first else { return [:] }
+        var declared = addresses(page)
+        if let ref = page.str("@id").blankNil, !ref.hasPrefix("#") { declared.append(ref) }
+        guard !declared.isEmpty, declared.allSatisfy({ raw in
+            guard let link = URL(string:raw,relativeTo:source)?.absoluteURL, link.web,
+                  link.host == source.host, link.port == source.port else { return false }
+            return adapter.contentID(link) == expected
+        }) else { return [:] }
+
+        func resolve(_ input: Any?) -> JSON? {
+            guard let input else { return nil }
+            if let inline = input as? JSON, inline["@type"] != nil { return inline }
+            guard let ref = (input as? String) ?? ((input as? JSON)?["@id"] as? String),
+                  (input as? JSON)?.count ?? 1 == 1,
+                  let link = URL(string:ref,relativeTo:source)?.absoluteURL,
+                  link.web, link.host == source.host, link.port == source.port,
+                  link.fragment?.blankNil != nil, adapter.contentID(link) == expected else { return nil }
+            let rows = graph.filter { $0.str("@id") == ref }
+            return rows.count == 1 ? rows.first : nil
+        }
+        guard var work = resolve(page["mainEntity"]), work["@type"] != nil else { return [:] }
+        // Only a fragment reference can be replaced. Leave plain author names
+        // and existing embedded records intact.
+        func byline(_ record: inout JSON) {
+            guard let ref = record["author"] as? JSON, ref.count == 1,
+                  let author = resolve(ref), ["Person","Organization"].contains(author.str("@type")),
+                  !["false","0"].contains(author.str("isAccessibleForFree").lowercased()) else { return }
+            record["author"] = author
+        }
+        byline(&work)
+        if work.str("@type") == "Question", let ref = work["acceptedAnswer"] as? JSON,
+           var answer = resolve(ref), answer.str("@type") == "Answer" {
+            byline(&answer)
+            work["acceptedAnswer"] = answer
+        }
+        page["url"] = declared[0]
+        page["mainEntity"] = work
+        return page
+    }
+
     /// A detail page can carry a publishing organization, reviews and
     /// recommended works ahead of the entity that actually owns the URL.
     private static let workTypes:[String:Set<String>] = [

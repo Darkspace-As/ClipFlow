@@ -266,6 +266,13 @@ struct PageAdapter: SourceAdapter {
                 c.warnings = ["快手提示“" + issue + "”。已保留来源，可从可访问的原页分享文字或截图。"]
                 return c
             }
+            if definition?.id == "tencent-news", url?.host == "view.inews.qq.com",
+               get("div[class*=not-found_notFoundText]") == "页面不存在" {
+                c.title = url?.host ?? name
+                c.bodyResult = .failed
+                c.warnings = ["腾讯新闻提示页面不存在，已保留链接。请核对原文地址或补充已保存的网页。"]
+                return c
+            }
             if try blockedPage(doc,title:get("title") ?? c.title,url:url) {
                 var failure = c
                 failure.title = url?.host ?? name
