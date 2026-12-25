@@ -37,6 +37,8 @@ extension PageAdapter {
                 }
             }
         }
+        if declarations.isEmpty(), try !doc.select(".content.all-txt").isEmpty(),
+           let article = try guanchaArticle(doc) { return article.url }
         if declarations.isEmpty(), try doc.title() == "快手", try !doc.select(KuaishouWork.selector).isEmpty() {
             guard let work = try KuaishouWork(doc) else {
                 throw Problem("快手分享页缺少匹配的作品编号或可见说明，请核对文件。")
@@ -75,6 +77,27 @@ extension PageAdapter {
                post.path.wholeMatch(of:#//[0-9]+/[A-Za-z0-9]+/#) != nil { return post }
         }
         return declared
+    }
+
+    /// The publisher's article declaration is not present on user columns.
+    /// Use only a single dated permalink, never a related story or a tracking URL.
+    static func guanchaArticle(_ doc:Document) throws -> (url:URL, stamp:String?)? {
+        let scripts = try doc.select("script[type='application/ld+json']")
+        guard scripts.size() == 1, let raw = scripts.first()?.data(), raw.utf8.count < 131072,
+              let row = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? JSON,
+              row["@context"] as? String == "https://ziyuan.baidu.com/contexts/cambrian.jsonld",
+              let address = row["@id"] as? String, let source = URL(string:address),
+              source.scheme == "https", source.host == "www.guancha.cn", source.port == nil,
+              source.query == nil, source.fragment == nil, PublicWeb.allowed(source),
+              let parts = source.path.wholeMatch(of:#//[A-Za-z0-9_-]+/([0-9]{4}_[0-9]{2}_[0-9]{2})_[0-9]+\.shtml/#),
+              try doc.select(".content.all-txt").size() == 1 else { return nil }
+        let clocks = try doc.select(".time.fix > span:first-child")
+        guard clocks.size() == 1, let rawDate = row["pubDate"] as? String,
+              try clocks.first()?.text() == rawDate, localTime(rawDate) != nil,
+              rawDate.hasPrefix(String(parts.1).replacingOccurrences(of:"_",with:"-") + " ") else {
+            return (source,nil)
+        }
+        return (source,rawDate)
     }
 
     static func pageRequest(_ link: URL) -> URL {

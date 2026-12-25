@@ -500,6 +500,69 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testDatedNewsRequiresArticleAndVisibleClockAgreement() async throws {
+        let path = "www.guancha.cn/News/2026_01_02_123.shtml"
+        let html = """
+        <script type="application/ld+json">{"@context":"https://ziyuan.baidu.com/contexts/cambrian.jsonld",
+        "@id":"https://\(path)","pubDate":"2026-01-02 15:16:17"}</script>
+        <div class="time fix"><span>2026-01-02 15:16:17</span></div>
+        <div class="content all-txt"><p>【文/观察者网 甲】</p><p>本报记者从市政部门了解到的最新消息。</p></div>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.absoluteString,"https://" + path)
+        let news = try await parse(path,html)
+        XCTAssertEqual(news.author,"甲")
+        XCTAssertEqual(news.published,ISO8601DateFormatter().date(from:"2026-01-02T07:16:17Z"))
+        let conflict = try await parse(path,html.replacingOccurrences(of:"17</span>",with:"18</span>"))
+        XCTAssertNil(conflict.published)
+        let other = try await parse(path.replacingOccurrences(of:"123",with:"456"),html)
+        XCTAssertEqual(other.bodyResult,.failed)
+        XCTAssertNil(try PageAdapter.importedPostURL(html.replacingOccurrences(of:"www.guancha.cn",with:"www.guancha.cn.example")))
+    }
+
+    func testSpecificAnswerIgnoresQuestionAndOtherAuthors() async throws {
+        let path = "zhidao.baidu.com/question/123/answer/789"
+        let html = """
+        <link rel=canonical href="https://\(path).html"><meta name=author content=提问者>
+        <meta itemprop=datePublished content="2024-01-02 13:14:15">
+        <div id=best-answer-123><span class=wgt-replyer-all-uname>其他用户</span></div>
+        <div id=best-answer-789><span class=wgt-replyer-all-uname>答主</span>
+        <span class=wgt-replyer-all-time>2025-01-02</span><div id=target-content-789>指定的回答正文。</div></div>
+        """
+        for suffix in ["",".html"] {
+            let clip = try await parse(path + suffix,html)
+            XCTAssertEqual(clip.sourceID,"123/answer/789")
+            XCTAssertEqual(clip.author,"答主")
+            XCTAssertEqual(clip.publishedText,"2025-01-02")
+            XCTAssertEqual(clip.markdown,"指定的回答正文。")
+        }
+        let missing = try await parse(path,html.replacingOccurrences(of:"best-answer-789",with:"best-answer-456"))
+        XCTAssertNil(missing.author)
+        XCTAssertNil(missing.publishedText)
+        let duplicate = try await parse(path,html + "<div id=target-content-789>另一个版本</div>")
+        XCTAssertEqual(duplicate.bodyResult,.failed)
+        let other = try await parse(path,html.replacingOccurrences(of:"789.html",with:"456.html"))
+        XCTAssertEqual(other.bodyResult,.failed)
+    }
+
+    func testLegacyRedditTimeCannotCrossPostsOrExposeHiddenAuthors() async throws {
+        let path = "www.reddit.com/r/test/comments/abc/topic/"
+        let html = """
+        <div class=Post id=t3_abc><a data-click-id=timestamp href="https://\(path)">yesterday</a>
+        <h1>Topic</h1><div data-test-id=post-content><p>Body of a public post.</p></div></div>
+        <script id=data>window.___r = {"posts":{"models":{"t3_abc":{"author":"Hidden","created":1364669184000,
+        "id":"t3_abc","title":"Topic","isSponsored":false,"permalink":"https://\(path)"}}}};</script>
+        """
+        let clip = try await parse(path,html)
+        XCTAssertEqual(clip.published?.timeIntervalSince1970,1_364_669_184)
+        XCTAssertNil(clip.author)
+        for bad in [html.replacingOccurrences(of:"\"Topic\"",with:"\"Other\""),
+                    html.replacingOccurrences(of:"false",with:"true"),
+                    html.replacingOccurrences(of:"};</script>",with:"};alert(1)</script>")] {
+            let other = try await parse(path,bad)
+            XCTAssertNil(other.published)
+        }
+    }
+
     func testKuaishouMobileWorkIsBoundToOneVisibleCaption() async throws {
         let page = """
         <title>快手</title><div class=work-info-bar><div class=work-info>

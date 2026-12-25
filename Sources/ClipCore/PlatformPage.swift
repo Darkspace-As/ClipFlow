@@ -128,6 +128,30 @@ struct PublicTrailWidget: Decodable {
 }
 
 extension PageAdapter {
+    /// Older Reddit permalinks render a relative time. Confirm the timestamp
+    /// against the visible post, title and permalink. Do not recover hidden authors.
+    func redditPostTime(_ doc:Document, id:String?) throws -> Date? {
+        guard let id, id.wholeMatch(of:#/[A-Za-z0-9]+/#) != nil else { return nil }
+        let key = "t3_" + id
+        let entries = try doc.select(".Post#\(key)")
+        guard entries.size() == 1, let entry = entries.first(),
+              let anchor = try entry.select("a[data-click-id=timestamp]").first(),
+              let href = anchor.field("href"), let link = URL(string:href),
+              link.host == "www.reddit.com", contentID(link) == id,
+              let heading = try entry.select("h1").first()?.text().blankNil else { return nil }
+        let scripts = try doc.select("script#data")
+        let prefix = "window.___r = "
+        guard scripts.size() == 1, let raw = scripts.first()?.data(),
+              raw.utf8.count < 2_000_000, raw.hasPrefix(prefix), raw.hasSuffix(";"),
+              let root = try? JSONSerialization.jsonObject(with:Data(raw.dropFirst(prefix.count).dropLast().utf8)) as? JSON,
+              let posts = root["posts"] as? JSON, let models = posts["models"] as? JSON,
+              let post = models[key] as? JSON, post["id"] as? String == key,
+              post["permalink"] as? String == href, post["title"] as? String == heading,
+              post["isSponsored"] as? Bool == false,
+              let ms = post["created"] as? Int64, (1_100_000_000_000...4_102_444_800_000).contains(ms) else { return nil }
+        return Date(timeIntervalSince1970:Double(ms)/1000)
+    }
+
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.
     func platformRoot(_ doc:Document, url:URL?) throws -> Element? {

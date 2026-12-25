@@ -36,8 +36,8 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "观察者网", "腾讯视频", "QQ音乐": return "breadth/1.1"
-        case "腾讯新闻": return "breadth/1.2"
+        case "网易新闻", "百度知道", "Reddit", "腾讯视频", "QQ音乐": return "breadth/1.1"
+        case "腾讯新闻", "观察者网": return "breadth/1.2"
         case "Chiphell", "雪球": return "breadth/1.3"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
@@ -227,7 +227,7 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -241,6 +241,13 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if definition?.id == "zhidao", let key = c.sourceID, key.contains("/answer/"),
+               let answer = key.split(separator:"/").last, try doc.select("#target-content-\(answer)").size() != 1 {
+                c.title = name
+                c.bodyResult = .failed
+                c.warnings = ["未找到唯一的指定回答，请打开该回答后分享可见文字。"]
+                return c
             }
             if definition?.id == "kuaishou", try !doc.select(KuaishouWork.selector).isEmpty() {
                 guard !restricted, let work = try KuaishouWork(doc), work.id == c.sourceID else {
@@ -441,7 +448,12 @@ struct PageAdapter: SourceAdapter {
                     } else if value.hasPrefix("最后编辑：") { c.modifiedText = value }
                 }
             case "ximalaya": c.publishedText = c.publishedText ?? get(".sound-detail .category .time")
-            case "reddit": c.publishedText = c.publishedText ?? get("shreddit-post","created-timestamp")
+            case "reddit":
+                c.publishedText = c.publishedText ?? get("shreddit-post","created-timestamp")
+                if c.publishedText == nil, let date = try redditPostTime(doc,id:c.sourceID) {
+                    c.publishedText = ISO8601DateFormatter().string(from:date)
+                    c.published = date
+                }
             case "weibo":
                 c.publishedText = c.publishedText ?? get(".card-wrap time[datetime]","datetime") ?? get(".weibo-top .time")
                 c.publishedText = c.publishedText ?? get("article header a[class*=head-info_time]")
@@ -470,6 +482,39 @@ struct PageAdapter: SourceAdapter {
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
             switch definition?.id {
+            case "zhidao":
+                if let key = c.sourceID, key.contains("/answer/"), let answer = key.split(separator:"/").last {
+                    // Page-level author and time may identify the questioner.
+                    let cards = try doc.select("#best-answer-\(answer)")
+                    c.author = nil
+                    c.publishedText = nil
+                    if cards.size() == 1, let card = cards.first(),
+                       try card.select("#target-content-\(answer)").size() == 1,
+                       try card.select(".wgt-replyer-all-uname").size() == 1 {
+                        c.author = get(".wgt-replyer-all-uname",nil,card)
+                        if try card.select(".wgt-replyer-all-time").size() == 1,
+                           let stamp = get(".wgt-replyer-all-time",nil,card),
+                           stamp.wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil,
+                           Self.localTime(stamp + " 00:00:00") != nil { c.publishedText = stamp }
+                    }
+                }
+            case "guancha" where url?.host == "www.guancha.cn":
+                if let article = try Self.guanchaArticle(doc) {
+                    guard contentID(article.url) == c.sourceID else {
+                        c.title = name
+                        c.bodyResult = .failed
+                        c.warnings = ["新闻编号与原址不一致，请重新分享原文。"]
+                        return c
+                    }
+                    if let stamp = article.stamp {
+                        c.publishedText = stamp
+                        c.published = Self.localTime(stamp)
+                    }
+                    if let first = get(".content.all-txt p"),
+                       let by = first.wholeMatch(of:#/【文/观察者网\s+([^】]{1,50})】/#) {
+                        c.author = String(by.1)
+                    }
+                }
             case "lofter" where url?.path == "/selection":
                 // The publisher tag and the first featured artist do not identify the editor.
                 c.author = nil
@@ -547,7 +592,7 @@ struct PageAdapter: SourceAdapter {
                 if id == "imdb" {
                     c.publishedText = c.publishedText ?? get(".title_wrapper [itemprop=datePublished]","content")
                 }
-            } else {
+            } else if definition?.id != "zhidao" || c.sourceID?.contains("/answer/") != true {
                 c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
             }
         }

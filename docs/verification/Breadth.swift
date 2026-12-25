@@ -165,6 +165,19 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            switch (c.platformID, c.sourceID) {
+            case ("guancha", "913893"):
+                try require(checked.author == "夏曼波" && checked.publishedText == "2026-12-25 11:21:41")
+                try require(checked.published != nil && checked.markdown.contains("方向盘加热"))
+            case ("zhidao", "1551795850018152027/answer/4494525567"):
+                try require(checked.author == "繁星" && checked.publishedText == "2023-10-12")
+                try require(checked.markdown.contains("带父母旅行"))
+            case ("reddit", "1bbbwk") where checked.markdown.contains("PyPI"):
+                try require(checked.author == nil && checked.published?.timeIntervalSince1970 == 1_364_669_184)
+            default: break
+            }
+        }
         if c.platformID == "kuaishou", c.sourceID == "3xqensd76nig6nw", probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             try require(checked.author == "丨狐说" && checked.title == checked.markdown)
             try require(checked.markdown.count == 56 && checked.markdown.contains("老铁说热点"))

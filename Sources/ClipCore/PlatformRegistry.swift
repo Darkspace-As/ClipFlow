@@ -116,7 +116,7 @@ public enum PlatformRegistry {
         .init(47, "sohu-news", "搜狐新闻", "sohu.com", "", "新闻", "^/a/([0-9]+_[0-9]+)(?=/|$)", "#mp-editor, .article"),
         .init(48, "ifeng", "凤凰新闻", "ifeng.com", "", "新闻", "^/c/([A-Za-z0-9]+)(?=/|$)", ".main_content, #main_content, .article-content"),
         .init(49, "guancha", "观察者网", "guancha.cn", "", "新闻", "_([0-9]+)\\.shtml$", ".content.all-txt, .all-txt"),
-        .init(50, "zhidao", "百度知道", "zhidao.baidu.com", "", "问答", "^/question/([0-9]+/answer/[0-9]+|[0-9]+\\.html)$", ".target-text, .best-text, .best-answer, .line.content"),
+        .init(50, "zhidao", "百度知道", "zhidao.baidu.com", "", "问答", "^/question/([0-9]+/answer/[0-9]+(?=(?:\\.html)?$)|[0-9]+\\.html$)", ".target-text, .best-text, .best-answer, .line.content"),
         .init(51, "dianping", "大众点评", "dianping.com", "", "地点", "^/((?:shop|review)/[A-Za-z0-9]+)(?=/|$)", ".shop-info .address, .shop-info, .review-words, .brief-info"),
         .init(52, "meituan", "美团", "meituan.com", "dpurl.cn", "地点", "^/(?:i/)?(?:meishi|poi)/(?:album/)?([0-9]+)(?=/|$)", ".pic-cont, .shop-info, .details"),
         .init(53, "ctrip", "携程旅行", "ctrip.com", "t.ctrip.cn", "旅行", "^/(sight/[^/]+/[0-9]+)\\.html$", ".article-content, .detailModuleRef, .poi-detail"),
