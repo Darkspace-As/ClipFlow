@@ -36,12 +36,12 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "Dribbble", "CodePen", "Reddit", "腾讯视频", "QQ音乐": return "breadth/1.1"
-        case "百度知道", "腾讯新闻", "观察者网": return "breadth/1.2"
-        case "Chiphell", "雪球": return "breadth/1.3"
+        case "网易新闻", "Dribbble", "CodePen", "腾讯视频", "QQ音乐": return "breadth/1.1"
+        case "百度知道", "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
-        case "米游社": return "breadth/1.3"
+        case "米游社": return "breadth/1.4"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -116,6 +116,8 @@ struct PageAdapter: SourceAdapter {
             guard videos.count == 1, let vid = videos.first?.value,
                   vid.wholeMatch(of:#/[a-zA-Z0-9]{11}/#) != nil else { return nil }
             return vid
+        case "guancha" where host == "trade.guancha.cn":
+            return url.path.wholeMatch(of:#//content/([1-9][0-9]{0,17})\.html/#).map { "trade/" + $0.1 }
         case "guancha" where host == "user.guancha.cn" && url.path == "/main/content":
             return digits("id").map { "column/" + $0 }
         case "nga" where url.path == "/read.php": return digits("tid")
@@ -228,7 +230,19 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble"].contains(site),
+            if definition?.id == "reddit", let url, let community = Self.redditCommunity(url) {
+                for node in try doc.select("head link[rel=canonical], head meta[property='og:url']") {
+                    if let raw = node.field("content") ?? node.field("href"),
+                       let declared = URL(string:raw,relativeTo:url)?.absoluteURL,
+                       let declaredCommunity = Self.redditCommunity(declared), declaredCommunity != community {
+                        c.title = name
+                        c.bodyResult = .failed
+                        c.warnings = ["页面声明了另一社区，请确认原帖。"]
+                        return c
+                    }
+                }
+            }
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","reddit"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -472,7 +486,17 @@ struct PageAdapter: SourceAdapter {
         if broad {
             switch definition?.id {
             case "miyoushe":
-                c.profile = md.resolve(get("a.mhy-user-card__link","href")) ?? c.profile
+                // Do not mistake a commenter's account or a recommendation
+                // for the author when the detail page has more than one card.
+                let writers = try doc.select("a.mhy-user-card__link")
+                if writers.size() == 1, let path = writers.first()?.field("href"),
+                   let raw = md.resolve(path), let link = URL(string:raw), link.host == url?.host,
+                   link.port == nil, link.fragment == nil, let key = c.sourceID?.split(separator:"/").first,
+                   ["/\(key)/accountCenter/postList","/\(key)/user"].contains(link.path),
+                   let query = link.query?.wholeMatch(of:#/id=([1-9][0-9]{0,20})/#) {
+                    c.profile = raw
+                    c.handle = String(query.1)
+                }
                 for stamp in try doc.select(".mhy-article-page-updatetime span") {
                     let value = try stamp.text()
                     if let match = value.wholeMatch(of:#/文章发表：([0-9]{4}-[0-9]{2}-[0-9]{2})/#) {

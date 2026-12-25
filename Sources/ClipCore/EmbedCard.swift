@@ -131,7 +131,20 @@ private extension EmbedCard {
               url.pathComponents.count == 5 || url.pathComponents.count == 6,
               url.pathComponents.prefix(5).map({ $0.lowercased() }) == ["/","r",community.lowercased(),"comments",id],
               try link.text().blankNil == title else { return nil }
-        return page(source,head:tag("og:title",title) + tag("author",author) + tag("og:description","r/" + community))
+        // A creator's public profile is optional. Rebuild the profile anchor
+        // from its matching path and visible label, never copy embed markup.
+        var profile = ""
+        let writers = try quotes.select("a[href]").array().filter {
+            $0.field("href").flatMap(URL.init(string:))?.path.hasPrefix("/user/") == true
+        }
+        if writers.count == 1, let node = writers.first, let address = node.field("href").flatMap(URL.init(string:)),
+           PublicWeb.allowed(address), address.port == nil, address.fragment == nil, address.query == nil,
+           ["reddit.com","www.reddit.com"].contains(address.host),
+           let path = address.path.wholeMatch(of:#//user/([a-zA-Z0-9_-]{1,32})/?/#),
+           String(path.1).lowercased() == author.lowercased(), try node.text().lowercased() == "u/" + author.lowercased() {
+            profile = "<a rel=\"author\" data-author-id=\"\(path.1)\" href=\"\(escaped(address.absoluteString))\"></a>"
+        }
+        return page(source,head:tag("og:title",title) + tag("author",author) + tag("og:description","r/" + community),body:profile)
     }
 
     static func question(_ row:JSON,source:URL,id:String) throws -> Fetch? {

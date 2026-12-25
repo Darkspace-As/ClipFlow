@@ -106,6 +106,19 @@ extension PageAdapter {
         return (source,rawDate)
     }
 
+    /// Fragments never reach an HTTP server. For a known public mobile post,
+    /// request its equivalent article path. The original link remains the
+    /// archive source and is still used for interactive WebKit capture.
+    static func publicArticle(_ link:URL) -> URL? {
+        guard link.scheme == "https", link.host == "m.miyoushe.com", link.web,
+              link.port == nil, link.query == nil,
+              let route = link.path.wholeMatch(of:#//(ys|sr)/?/#),
+              let article = link.fragment?.wholeMatch(of:#//article/([1-9][0-9]{0,23})/#),
+              let endpoint = URL(string:"https://www.miyoushe.com/\(route.1)/article/\(article.1)"),
+              let id = forURL(link).contentID(link), forURL(endpoint).contentID(endpoint) == id else { return nil }
+        return endpoint
+    }
+
     static func pageRequest(_ link: URL) -> URL {
         let site = forURL(link)
         var parts = URLComponents(url:link,resolvingAgainstBaseURL:false)

@@ -145,6 +145,19 @@ final class SharedEvidenceTests:XCTestCase {
                      "discord.com/channels/1/2/3","user.qzone.qq.com/123","weibo.com.example.org/123/abc"] {
             XCTAssertFalse(RenderedPage.canOpen(source(path)),path)
         }
+        let answer = source("zhidao.baidu.com/question/15/answer/28")
+        XCTAssertTrue(RenderedPage.canOpen(answer))
+        XCTAssertTrue(RenderedPage.matches(URL(string:"https://zhidao.baidu.com/question/15/answer/28.html")!,clip:answer))
+        for path in ["zhidao.baidu.com/question/15.html","zhidao.baidu.com/question/15/answer/29",
+                     "zhidao.baidu.com/question/15/answer/28#other","zhidao.baidu.com/user"] {
+            XCTAssertFalse(RenderedPage.matches(URL(string:"https://" + path)!,clip:answer))
+        }
+        let trade = source("trade.guancha.cn/content/1332.html")
+        XCTAssertEqual(trade.sourceID,"trade/1332")
+        XCTAssertTrue(RenderedPage.canOpen(trade))
+        XCTAssertFalse(RenderedPage.matches(URL(string:"https://trade.guancha.cn/content/1333.html")!,clip:trade))
+        XCTAssertFalse(RenderedPage.canOpen(source("zhidao.baidu.com/daily/view?id=4076")))
+        XCTAssertFalse(RenderedPage.canOpen(source("fake.guancha.cn/Tech/2026_01_01_1332.shtml")))
         var archived = source("tieba.baidu.com/p/123")
         archived.original = "http://tieba.baidu.com/p/123"
         XCTAssertTrue(RenderedPage.canOpen(archived))

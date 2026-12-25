@@ -419,6 +419,15 @@ final class BreadthTests:XCTestCase {
         let card = try await parse(r,reddit)
         XCTAssertEqual(card.bodyResult,.partial)
         XCTAssertEqual(card.markdown,"r/test")
+        let stub = String(decoding:r,as:UTF8.self)
+        for (host, valid) in [("www.reddit.com",true),("www.reddit.com.example.org",false)] {
+            let author = "<a href='https://\(host)/user/Maker/'>u/Maker</a>"
+            let data = Data(stub.replacingOccurrences(of:"</blockquote>",with:author + "</blockquote>").utf8)
+            let linked = try await parse(data,reddit)
+            XCTAssertEqual(linked.profile,valid ? "https://www.reddit.com/user/Maker/" : nil)
+            XCTAssertEqual(linked.handle,valid ? "Maker" : nil)
+            XCTAssertEqual(linked.markdown,"r/test")
+        }
         XCTAssertNil(EmbedCard.decode(r,source:URL(string:"https://www.reddit.com/r/other/comments/ab12")!))
         XCTAssertTrue(EmbedCard.emptyDiscussion(Data("<title>Reddit</title><body><script>boot()</script></body>".utf8)))
         for html in ["<form hidden></form>","<article>content</article>","<p>Login</p>"] {

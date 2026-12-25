@@ -500,6 +500,31 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testPublicArticleAndSharedWorkIdentity() async throws {
+        let mobile = try XCTUnwrap(URL(string:"https://m.miyoushe.com/ys/#/article/51181478"))
+        XCTAssertEqual(PageAdapter.publicArticle(mobile)?.absoluteString,"https://www.miyoushe.com/ys/article/51181478")
+        for suffix in ["?invite=secret","/replies","?access_token=omit"] {
+            XCTAssertNil(PageAdapter.publicArticle(try XCTUnwrap(URL(string:mobile.absoluteString + suffix))))
+        }
+        let post = """
+        <a class=mhy-user-card__link href="/ys/accountCenter/postList?id=123"><span class=mhy-account-title__name>A</span></a>
+        <div class=mhy-article-page__content>Official text</div>
+        """
+        let match = try await parse("www.miyoushe.com/ys/article/51181478",post)
+        XCTAssertEqual(match.handle,"123")
+        XCTAssertEqual(match.profile,"https://www.miyoushe.com/ys/accountCenter/postList?id=123")
+        let mismatch = try await parse("www.miyoushe.com/ys/article/51181478",
+                                        "<link rel=canonical href='/sr/article/51181478'>" + post)
+        XCTAssertEqual(mismatch.bodyResult,.failed)
+        let thread = "www.reddit.com/r/swift/comments/abc/public/"
+        let text = "<shreddit-post id=t3_abc author=Writer><div slot=text-body>Public text</div></shreddit-post>"
+        for other in ["/r/another/comments/abc/public/","/r/swift/comments/xyz/other/"] {
+            let wrong = try await parse(thread,"<meta property='og:url' content='\(other)'>" + text)
+            XCTAssertEqual(wrong.bodyResult,.failed)
+            XCTAssertTrue(wrong.markdown.isEmpty)
+        }
+    }
+
     func testDailyRequiresThePublishedIssueAndExactTitle() async throws {
         let path = "zhidao.baidu.com/daily/view?id=21"
         let html = """

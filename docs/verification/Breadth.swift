@@ -165,6 +165,16 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if probe.transport == "offline-oembed", c.platformID == "reddit", c.sourceID == "1s7onkx" {
+            try require(checked.author == "fatbobman3000" && checked.handle == "fatbobman3000")
+            try require(checked.profile == "https://www.reddit.com/user/fatbobman3000/")
+            try require(checked.markdown == "r/swift" && checked.bodyResult == .partial)
+            try require(checked.comments.isEmpty && !md.contains("widgets.js"))
+        }
+        if probe.transport == "rendered", c.platformID == "miyoushe" {
+            if c.sourceID == "ys/article/4957262" { try require(checked.handle == "81866909") }
+            if c.sourceID == "ys/article/60287844" { try require(checked.handle == "75276550") }
+        }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
             case ("zhidao", "daily/4076"):

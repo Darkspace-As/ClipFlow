@@ -81,6 +81,9 @@ public struct PublicWeb: WebClient {
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
+        if !image, let article = PageAdapter.publicArticle(url) {
+            return try await fetch(article,image:false,page:nil)
+        }
         if !image, let endpoint = PublicFeed.request(for:url) {
             // A rotating feed can miss an older article. Only ever retry the original URL.
             do {
@@ -445,6 +448,9 @@ public actor Library {
                 }
                 c.sourceID = c.sourceID ?? input.resolvedPostID
                 c.provenance = origin
+                if c.platformID == "reddit", origin == "官方 oEmbed 公开资料" {
+                    c.warnings.append("仅取得官方来源卡片，社区名不是帖子正文。")
+                }
             } else if let pin {
                 c.title = pin.label
                 c.markdown = pin.body

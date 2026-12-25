@@ -10,7 +10,7 @@ public struct RenderedPage {
     // for the three established adapters separate from the exact-host policy.
     private static let manualSites:Set<String> = [
         "kuaishou","weibo","tieba","wechat","tencent-video","nga","lofter","chiphell","xueqiu",
-        "miyoushe","ximalaya","qqmusic","reddit","medium","behance","dribbble","imdb","trakt",
+        "miyoushe","zhidao","guancha","ximalaya","qqmusic","reddit","medium","behance","dribbble","imdb","trakt",
         "producthunt","google-maps","tripadvisor","yelp","ebay","etsy","fandom","alltrails"
     ]
 
@@ -42,13 +42,21 @@ public struct RenderedPage {
         let adapter = PageAdapter.forURL(entry)
         guard let id = adapter.contentID(entry), id == adapter.contentID(url),
               clip.sourceID == nil || clip.sourceID == id else { return false }
+        if site.id == "zhidao" {
+            // Keep a question separate from any individual answer. The public
+            // daily column needs its full HTML declaration, removed by Safari.
+            guard host == "zhidao.baidu.com", entry.path.hasPrefix("/question/"),
+                  url.path.hasPrefix("/question/"), entry.fragment == nil, url.fragment == nil else { return false }
+            return entry.path == url.path || (id.contains("/answer/") &&
+                (entry.path + ".html" == url.path || entry.path == url.path + ".html"))
+        }
+        if site.id == "guancha" {
+            guard ["www.guancha.cn","m.guancha.cn","user.guancha.cn","trade.guancha.cn"].contains(host),
+                  entry.path == url.path else { return false }
+        }
         if site.id == "reddit" {
             // A permalink without its optional slug often redirects to the same thread.
-            func thread(_ link:URL) -> String? {
-                link.path.wholeMatch(of:#//r/([A-Za-z0-9_]+)/comments/[a-z0-9]+(?:/[a-zA-Z0-9_-]+)?/?/#)
-                    .map { $0.1.lowercased() }
-            }
-            guard let subreddit = thread(entry), thread(url) == subreddit else { return false }
+            guard let subreddit = PageAdapter.redditCommunity(entry), PageAdapter.redditCommunity(url) == subreddit else { return false }
         } else if entry.path != url.path {
             // Trail, Explore and widget permalinks can designate the same
             // itinerary. The host and complete route key were checked above.

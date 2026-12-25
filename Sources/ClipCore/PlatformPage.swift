@@ -140,6 +140,11 @@ struct PublicTrailWidget: Decodable {
 }
 
 extension PageAdapter {
+    static func redditCommunity(_ link:URL) -> String? {
+        link.path.wholeMatch(of:#//r/([A-Za-z0-9_]+)/comments/[a-z0-9]+(?:/[a-zA-Z0-9_-]+)?/?/#)
+            .map { $0.1.lowercased() }
+    }
+
     /// Older Reddit permalinks render a relative time. Confirm the timestamp
     /// against the visible post, title and permalink. Do not recover hidden authors.
     func redditPostTime(_ doc:Document, id:String?) throws -> Date? {
@@ -585,7 +590,9 @@ extension PageAdapter {
     func byline(_ doc:Document) throws -> String? {
         let selector:String
         switch definition?.id {
-        case "miyoushe": selector = ".mhy-user-card__link .mhy-account-title__name"
+        case "miyoushe":
+            guard try doc.select(".mhy-user-card__link").size() == 1 else { return nil }
+            selector = ".mhy-user-card__link .mhy-account-title__name"
         case "kuaishou": selector = ".video-detail .user-name, .photo-detail .author-name"
         case "wechat": selector = "#js_name"
         case "nga": selector = "#postauthor0"
