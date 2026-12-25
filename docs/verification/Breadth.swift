@@ -177,6 +177,15 @@ private final class Probe: WebClient {
         }
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("vimeo", "1084537"):
+                try require(["oembed","offline-oembed"].contains(probe.transport))
+                try require(checked.title == "Big Buck Bunny" && checked.author == "Blender")
+                try require(checked.profile == "https://vimeo.com/yourown3dsoftware")
+                try require(checked.uploadedText == "2008-05-29 05:08:02" && checked.published == nil)
+                try require(checked.markdown.contains("giant rabbit") && checked.bodyResult == .partial)
+                try require(checked.pictures.map(\.role) == [.thumbnail])
+                try require(checked.assets.contains { $0.role == .video && $0.path == nil && $0.source == args[2] })
+                if probe.transport == "oembed" { try require(checked.provenance == "官方 oEmbed 公开资料") }
             case ("ebay", "topic/470601"):
                 try require(checked.title == "Combined shipping questions" && checked.category == "讨论")
                 try require(checked.author == "krskvl_9" && checked.published != nil)

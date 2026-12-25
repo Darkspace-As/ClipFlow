@@ -11,6 +11,38 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testVimeoPublicShareProtectsHiddenIDsAndSeparatesUploadTime() async throws {
+        let link = URL(string:"https://vimeo.com/12345")!
+        let player = URL(string:"https://player.vimeo.com/video/12345")!
+        let endpoint = try XCTUnwrap(EmbedCard.request(for:link))
+        XCTAssertEqual(EmbedCard.request(for:player),endpoint)
+        XCTAssertEqual(EmbedCard.request(for:URL(string:link.absoluteString + "?share=copy")!),endpoint)
+        for value in ["12345/private","12345?share=copy&h=secret","12345?share=secret","12345#private"] {
+            XCTAssertNil(EmbedCard.request(for:URL(string:"https://vimeo.com/" + value)!))
+        }
+        XCTAssertNil(EmbedCard.request(for:URL(string:player.absoluteString + "?h=private")!))
+        let json = """
+        {"provider_name":"Vimeo","type":"video","video_id":12345,"uri":"/videos/12345",
+         "title":"Tutorial","description":"One scene","author_name":"Studio","author_url":"https://vimeo.com/studio",
+         "upload_date":"2020-03-01 09:05:06","thumbnail_url":"https://i.vimeocdn.com/video/a.jpg","html":"<iframe></iframe>"}
+        """
+        let page = try XCTUnwrap(EmbedCard.decode(Data(json.utf8),source:player))
+        let post = try await parse("player.vimeo.com/video/12345",String(decoding:page.data,as:UTF8.self))
+        XCTAssertEqual(post.markdown,"One scene")
+        XCTAssertEqual(post.uploadedText,"2020-03-01 09:05:06")
+        XCTAssertNil(post.published)
+        XCTAssertEqual(post.handle,"studio")
+        XCTAssertEqual(post.pictures.map(\.role),[.thumbnail])
+        let other = json.replacingOccurrences(of:"/videos/12345",with:"/videos/321")
+        XCTAssertNil(EmbedCard.decode(Data(other.utf8),source:link))
+        let malformed = json.replacingOccurrences(of:"vimeo.com/studio",with:"vimeo.com.example.org/studio")
+            .replacingOccurrences(of:"2020-03-01",with:"2020-02-31")
+        let invalid = try XCTUnwrap(EmbedCard.decode(Data(malformed.utf8),source:link))
+        let checked = try await parse("vimeo.com/12345",String(decoding:invalid.data,as:UTF8.self))
+        XCTAssertNil(checked.profile)
+        XCTAssertNil(checked.uploadedText)
+    }
+
     func testTopicUsesBoundPublicTextAndKeepsRepliesSeparate() async throws {
         let path = "community.ebay.com/forum/selling-12/topic/delivery-345/"
         let html = """

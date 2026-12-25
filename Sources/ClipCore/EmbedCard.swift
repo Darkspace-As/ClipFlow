@@ -7,11 +7,19 @@ import SwiftSoup
 enum EmbedCard {
     static func request(for url:URL) -> URL? {
         guard url.web, url.scheme == "https", url.port == nil, url.fragment == nil else { return nil }
+        // The public player and "copy link" forms both name a single video.
+        // Never forward player settings, unlisted hashes or arbitrary parameters.
+        if url.host == "player.vimeo.com", url.query == nil,
+           let match = url.path.wholeMatch(of:#//video/([1-9][0-9]{0,18})/?/#),
+           let work = URL(string:"https://vimeo.com/\(match.1)") {
+            return request(for:work)
+        }
         // Known social share parameters never leave the device in an embed
         // request. Unknown keys and unlisted-video query strings stay ineligible.
         if url.query != nil {
             let allowed:Set<String>
             switch PlatformRegistry.match(url)?.id {
+            case "vimeo" where url.query == "share=copy": allowed = ["share"]
             case "x": allowed = ["s","t"]
             case "reddit": allowed = ["utm_source","utm_medium","utm_name","utm_campaign","utm_term","utm_content"]
             default: return nil
@@ -70,7 +78,14 @@ enum EmbedCard {
         let field = site.name == "TikTok" ? "embed_product_id" : "video_id"
         guard row.str(field) == id else { return nil }
         var head = tag("og:title",title) + tag("author",row.str("author_name"))
-        head += tag("og:description",row.str("description").blankNil ?? title)
+        if site.name == "Vimeo" {
+            if let uri = row.str("uri").blankNil, uri != "/videos/" + id { return nil }
+            head += tag("clipflow:vimeo",id) + tag("og:description",row.str("description"))
+            head += tag("clipflow:uploaded",row.str("upload_date"))
+            head += tag("clipflow:creator",row.str("author_url"))
+        } else {
+            head += tag("og:description",row.str("description").blankNil ?? title)
+        }
         if let photo = URL(string:row.str("thumbnail_url")), PublicWeb.allowed(photo) {
             head += tag("og:image",photo.absoluteString)
         }

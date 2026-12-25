@@ -36,7 +36,7 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "腾讯视频", "QQ音乐", "Yelp", "eBay": return "breadth/1.1"
+        case "网易新闻", "腾讯视频", "QQ音乐", "Yelp", "eBay", "Vimeo": return "breadth/1.1"
         case "Dribbble", "CodePen", "腾讯新闻", "Reddit": return "breadth/1.2"
         case "百度知道", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "快手": return "breadth/1.6"
@@ -507,6 +507,20 @@ struct PageAdapter: SourceAdapter {
         c.profile = c.profile ?? md.resolve(get("a[rel=author], .author a","href"))
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
+        let vimeoCard = definition?.id == "vimeo" && c.sourceID != nil && meta("clipflow:vimeo") == c.sourceID
+        if vimeoCard {
+            // Provider timestamps have no zone. Preserve the upload label, not a guessed publication instant.
+            if let stamp = meta("clipflow:uploaded"),
+               stamp.wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/#) != nil,
+               Self.localTime(stamp) != nil { c.uploadedText = stamp }
+            if let raw = meta("clipflow:creator"), let address = URL(string:raw),
+               PublicWeb.allowed(address), address.host == "vimeo.com", address.port == nil,
+               address.query == nil, address.fragment == nil,
+               let path = address.path.wholeMatch(of:#//([a-zA-Z][a-zA-Z0-9_.-]{0,63})/?/#) {
+                c.handle = String(path.1)
+                c.profile = "https://vimeo.com/" + String(path.1)
+            }
+        }
         if broad {
             switch definition?.id {
             case "miyoushe":
@@ -1078,7 +1092,7 @@ struct PageAdapter: SourceAdapter {
                key.1 == id { _ = md.add(shot,.thumbnail,nil) }
             poster = nil
         }
-        if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }
+        if poster != thumbnail { _ = md.add(poster, (name == "YouTube" || vimeoCard) ? .thumbnail : .cover, nil) }
         if broad, c.sourceKind == "视频", !c.markdown.isEmpty || poster != nil || (c.sourceID != nil && c.title != url?.host && c.title != name) {
             _ = md.add(c.canonical,.video,nil)
         }
