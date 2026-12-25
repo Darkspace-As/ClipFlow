@@ -3,7 +3,7 @@ import plistlib
 import re
 from xml.etree import ElementTree
 
-from verify_ipa import ROOT, check_app_permissions, source_settings
+from verify_ipa import ROOT, check_app_permissions, check_document_handling, source_settings
 
 project = ROOT / "ClipFlow.xcodeproj"
 text = (project / "project.pbxproj").read_text(encoding="utf-8")
@@ -63,6 +63,7 @@ for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
         info = plistlib.loads((ROOT / directory / "Info.plist").read_bytes())
         if directory == "App":
             check_app_permissions(info)
+            check_document_handling(info)
             require(info.get("ClipFlowICloudContainer") == "$(CLIPFLOW_ICLOUD_CONTAINER)", "app iCloud key")
         require(info["GroupIdentifier"] == "$(CLIP_GROUP)", target + " app group mismatch")
     native = next(key for key, line in ids if "isa = PBXNativeTarget;" in line and field(key, "name") == target)

@@ -110,6 +110,40 @@ public struct Inbox {
 
     public func start() throws -> Receipt { try Receipt(inbox: self) }
 
+    /// External documents never execute a URL command or restore an archive
+    /// on arrival. The provider's lease is held only until the copy commits.
+    @discardableResult public func enqueueDocument(_ url:URL, destination:String? = nil) throws -> UUID {
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost",
+              url.query == nil, url.fragment == nil, ["md","markdown","txt","pdf","zip"].contains(ext) else {
+            throw Problem("请打开 Markdown、TXT、PDF 或摘存 ZIP。其他文件可在收录中导入。")
+        }
+        try Task.checkCancellation()
+        let receipt = try start()
+        receipt.input.destination = destination
+        #if os(iOS)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let inboxURL = URL.documentsDirectory.appending(path:"Inbox",directoryHint:.isDirectory)
+        guard scoped || url.resolvingSymlinksInPath().deletingLastPathComponent().path == inboxURL.resolvingSymlinksInPath().path
+        else { throw Problem("未取得文件访问权限，请在「收录」中重新选择。") }
+        let coordinator = NSFileCoordinator()
+        var error:NSError?
+        var copied:Result<Receipt.Attachment,Error>?
+        let plan = try receipt.nextCopy()
+        coordinator.coordinate(readingItemAt:url,options:[],error:&error) { readable in
+            copied = Result { try plan.copy(readable,fallback:ext,suggestedName:url.lastPathComponent) }
+        }
+        if let error { throw error }
+        guard let copied else { throw Problem("文件尚不可读，请先在「文件」中下载原件。") }
+        try receipt.accept(copied.get())
+        #else
+        try receipt.copy(url)
+        #endif
+        try Task.checkCancellation()
+        return try receipt.commit()
+    }
+
     @discardableResult public func enqueue(_ text: String, link: String? = nil) throws -> UUID {
         let receipt = try start()
         receipt.input.text = text
@@ -383,7 +417,7 @@ public final class Receipt {
         }
         #endif
         try freeze?(staging.appendingPathComponent("baseline"))
-        if input.files.contains(where:{ $0.hasSuffix(".md") }), input.providedSource == nil {
+        if input.providedSource == nil, input.isSharedArchive || input.files.contains(where:{ $0.hasSuffix(".md") }) {
             input.fileNames = fileNames
         }
         try input.persist(to: staging.appendingPathComponent("input.json"))

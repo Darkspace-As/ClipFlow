@@ -67,6 +67,19 @@ def check_app_permissions(info):
               f"missing or unresolved app permission purpose: {key}")
 
 
+def check_document_handling(info):
+    expected = {"net.daringfireball.markdown", "public.plain-text", "public.zip-archive", "com.adobe.pdf"}
+    types = {kind for doc in info.get("CFBundleDocumentTypes", [])
+             if doc.get("CFBundleTypeRole") == "Viewer" and doc.get("LSHandlerRank") == "Alternate"
+             for kind in doc.get("LSItemContentTypes", [])}
+    check(expected <= types and info.get("LSSupportsOpeningDocumentsInPlace") is True,
+          "missing Files document handlers")
+    check(any(item.get("UTTypeIdentifier") == "net.daringfireball.markdown" and
+              {"md", "markdown"} <= set(item["UTTypeTagSpecification"]["public.filename-extension"])
+              for item in info.get("UTImportedTypeDeclarations", [])), "missing Markdown file extensions")
+    check(not info.get("UIFileSharingEnabled"), "unexpected exposure of the app Documents directory")
+
+
 def source_settings():
     config = (ROOT / "Config/Project.xcconfig").read_text(encoding="utf-8")
     settings = dict(re.findall(r"^(\w+)\s*=[ \t]*(.*)$", config, re.M))
@@ -165,6 +178,7 @@ def verify(path, revision, number, *, development=None):
                 else:
                     check(not info.get("DriveAppID"), "unexpected 115 configuration")
                 check_app_permissions(info)
+                check_document_handling(info)
                 check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")
                 icons = []
                 for key in ("CFBundleIcons", "CFBundleIcons~ipad"):

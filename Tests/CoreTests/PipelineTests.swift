@@ -44,6 +44,41 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    func testDocumentLaunchStagesBeforeRestoreAndSurvivesSourceRemoval() async throws {
+        try base.mkdir()
+        let doc = base.at("外部文档.md")
+        let content = "# 断网阅读\n\n来自文件的正文。保留 https://example.org/quote 作为文字。"
+        try Data(content.utf8).write(to:doc)
+        let id = try inbox.enqueueDocument(doc,destination:"本地资料")
+        XCTAssertEqual(try String(contentsOf:doc,encoding:.utf8),content)
+        try fm.removeItem(at:doc)
+        let store = Library(inbox:inbox)
+        let preview = try await store.processCommitted(id,options:Options())
+        XCTAssertNil(preview.original)
+        XCTAssertEqual(preview.title,"断网阅读")
+        XCTAssertEqual(preview.personal.collection,"本地资料")
+        let saved = try await store.save(preview)
+        let zip = try await store.export(saved,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let destination = Inbox(root:base.at("空白资料区"))
+        XCTAssertThrowsError(try destination.enqueueDocument(URL(string:"https://example.org/remote.zip")!))
+        XCTAssertThrowsError(try destination.enqueueDocument(base.at("未知格式.exe")))
+        let staged = try destination.enqueueDocument(zip)
+        try fm.removeItem(at:zip)
+        let relaunched = Library(inbox:destination)
+        let before = try await relaunched.readableEntries()
+        XCTAssertTrue(before.clips.isEmpty)
+        let queue = try await relaunched.captureQueue(summariesOnly:true)
+        XCTAssertEqual(queue.inputs.map(\.id),[staged])
+        XCTAssertTrue(queue.inputs[0].isSharedArchive)
+        XCTAssertEqual(queue.inputs[0].fileNames?["0.zip"],zip.lastPathComponent)
+        let report = try await relaunched.restoreSharedArchive(staged)
+        XCTAssertEqual(report.added,1)
+        let reopened = try await Library(inbox:destination).entries()
+        XCTAssertEqual(reopened.first?.markdown,saved.markdown)
+        XCTAssertTrue(try destination.list().isEmpty)
+    }
+
     func testQueueSummaryReloadsOriginalSafariPayload() async throws {
         let delivery = try inbox.start()
         delivery.input.link = "https://example.org/saved"

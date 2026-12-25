@@ -263,7 +263,7 @@ private struct PendingArchive:View {
 
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
-            Label("待恢复的 ZIP",systemImage:"doc.zipper").font(.headline)
+            Label(input.fileNames?["0.zip"] ?? "待恢复的 ZIP",systemImage:"doc.zipper").font(.headline).lineLimit(2)
             Text(input.received.formatted()).font(.caption).foregroundStyle(.secondary)
             if store.restoringID == input.id {
                 Button("取消恢复") { store.cancelImport() }.buttonStyle(.borderless)

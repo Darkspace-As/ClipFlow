@@ -79,7 +79,7 @@ struct Home:View {
     @AppStorage("automaticPaste") var paste = false
     @AppStorage("lastPasteChange") var previous = -1
     @State private var cover:Color = .teal
-    @State private var nextURL:URL?
+    @State private var deferredURLs = [URL]()
     @State private var unlocked = false
     @AppStorage("lockEnabled") var protect = false
     private var compact:Bool { size != .regular }
@@ -98,7 +98,7 @@ struct Home:View {
                 if enabled { unlocked = true }
             }
             .onOpenURL { url in
-                if locked { nextURL = url } else { store.route(url) }
+                if locked { deferredURLs.append(url) } else { handleURL(url) }
             }
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
                 if !locked, let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
@@ -169,10 +169,20 @@ struct Home:View {
         OpenClipFlowArea.defaults.removeObject(forKey:OpenClipFlowArea.key)
         store.go(area == .capture ? .inbox : .search)
     }
+    private func handleURL(_ url:URL) {
+        if url.isFileURL { store.openDocument(url) }
+        else { store.route(url) }
+    }
+
     private func activate() {
         consumeLaunch()
         store.resume()
-        if let url = nextURL { nextURL = nil; store.route(url) }
+        if !deferredURLs.isEmpty {
+            let pending = deferredURLs
+            deferredURLs.removeAll()
+            for url in pending { handleURL(url) }
+            return
+        }
         if paste && phase == .active {
             let board = UIPasteboard.general
             if board.changeCount != previous {
@@ -279,7 +289,7 @@ struct Home:View {
             let remote = values.filter { $0.web }
             if !remote.isEmpty { store.pendingDrop = remote.map(\.absoluteString).joined(separator:"\n") }
             let local = values.filter { $0.isFileURL }
-            if !local.isEmpty { store.receive(local,screenshots:false) }
+            if !local.isEmpty { store.receive(local,screenshots:false,stageZIP:true) }
             if !remote.isEmpty || !local.isEmpty { store.go(.inbox); return true }
             return false
         }

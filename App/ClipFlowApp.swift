@@ -67,6 +67,7 @@ struct SaveToInboxIntent: AppIntent {
         }
     }
     private var importWork:Task<ImportSummary,Error>?
+    private var incomingDocuments = [URL]()
     func cancelImport() { importWork?.cancel() }
     @Published var paused = UserDefaults.standard.bool(forKey:"capture.paused") {
         didSet { UserDefaults.standard.set(paused,forKey:"capture.paused") }
@@ -317,6 +318,32 @@ struct SaveToInboxIntent: AppIntent {
         }
     }
     @Published private(set) var restoringID:UUID?
+    func openDocument(_ url:URL) {
+        guard url.isFileURL, !incomingDocuments.contains(url) else { return }
+        incomingDocuments.append(url)
+        if area == .favorites, selected == nil, !selecting, group == nil, definition == nil {
+            go(.inbox)
+        }
+        receiveNextDocument()
+    }
+
+    private func receiveNextDocument() {
+        guard !busy, !incomingDocuments.isEmpty else { return }
+        let url = incomingDocuments.removeFirst()
+        let inbox = library.inbox
+        let destination = Self.defaults.string(forKey:"futureDestination")
+        busy = true
+        restoredSummary = nil
+        monitorImport(Task.detached(priority:.userInitiated) {
+            do {
+                try inbox.enqueueDocument(url,destination:destination)
+                return ImportSummary(received:1)
+            } catch is CancellationError { throw CancellationError() }
+            catch let problem as Problem { throw problem }
+            catch { throw Problem("无法接收文档。请在「文件」中下载原件，检查可用空间后重试。") }
+        })
+    }
+
     func restorePending(_ id:UUID) {
         guard !busy else { return }
         busy = true
@@ -327,7 +354,7 @@ struct SaveToInboxIntent: AppIntent {
             return ImportSummary(added:report.added,existing:report.existing)
         })
     }
-    func receive(_ urls:[URL], screenshots: Bool, destination:String? = nil, links:Bool = false) {
+    func receive(_ urls:[URL], screenshots: Bool, destination:String? = nil, links:Bool = false, stageZIP:Bool = false) {
         guard !urls.isEmpty else { return }
         guard !busy else { alert = "正在导入，请稍后再试。"; return }
         busy = true
@@ -349,6 +376,12 @@ struct SaveToInboxIntent: AppIntent {
                     batch.input.destination = destination
                     try batch.commit(additionalLinks:Array(list.dropFirst()))
                     summary.received += list.count
+                } else if stageZIP && url.pathExtension.lowercased() == "zip" {
+                    let staged = try inbox.start()
+                    try staged.copy(url)
+                    try Task.checkCancellation()
+                    try staged.commit()
+                    summary.received += 1
                 } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
                     let report = try await library.restoreExport(url)
                     summary.added += report.added
@@ -380,6 +413,7 @@ struct SaveToInboxIntent: AppIntent {
                 self.importWork = nil
                 self.busy = false
                 self.resume()
+                self.receiveNextDocument()
             }
             do {
                 let summary = try await work.value
