@@ -49,7 +49,7 @@ def check(folder, probe, distro, name="DIRECT"):
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
         n, route = record["number"], record["route"]
-        if name in {"DETAIL","PAGE","MEDIA"}:
+        if name in {"DETAIL","PAGE","MEDIA","PROVIDER"}:
             for case in record.get("probes", []):
                 if "control" in case:
                     source = dict(case["control"], sample=case["sample"], expected=case["expected"])
@@ -118,6 +118,8 @@ def check(folder, probe, distro, name="DIRECT"):
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
             tested += 1
+    if name == "PROVIDER" and tested != 8:
+        raise SystemExit("Expected eight fresh non-content controls")
     if name in {"PAGE","MEDIA"} and tested != 30:
         raise SystemExit("Expected eight controls, nine queued pages, one original DOM and six HTML pairs")
     if name == "DETAIL" and tested != 25:
@@ -136,6 +138,7 @@ if __name__ == "__main__":
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--media', dest='batch', action='store_const', const='MEDIA', help='Check offline media references and loading states without contacting CDNs')
+    group.add_argument('--providers', dest='batch', action='store_const', const='PROVIDER', help='Check rejected public pages without contacting the providers')
     group.add_argument('--pages', dest='batch', action='store_const', const='PAGE', help='Check loaded page queue, original works and rejected responses')
     group.add_argument('--details', dest='batch', action='store_const', const='DETAIL', help='Check original works, a wiki article and a changelog entry')
     group.add_argument('--links', dest='batch', action='store_const', const='LINK', help='Check the public game page, video card and five original works')
