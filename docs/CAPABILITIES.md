@@ -2,9 +2,11 @@
 
 当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。
 
-[链接轮换](platforms/LINK_CHECKS.jsonl)复核 24 个仅回放来源及 5 个原作品类型。116 项样本中主样本直连 88 个，另有 6 个来源通过其他类型直连，合计 94 个。Vimeo breadth/1.1 通过官方 oEmbed 取得作品资料，保留上传时间原文。小黑盒/game/1 处理公开游戏分享页。Yelp 与 eBay 为 breadth/1.2，Dribbble、CodePen 为 breadth/1.3，百度知道为 breadth/1.4。五个原作品类型的字段增强仅由留存 HTML 验证，参见[限制说明](platforms/LIMITATIONS.md)。四个仅限本人提供的来源仍无真实授权样本。
+[原作品、词条和更新文章](platforms/DETAIL_CHECKS.jsonl)轮换 22 个仅回放来源和 6 种原作品。累计 89 个主样本直连，7 个平台另有其他类型直连，共 96 个。Wikipedia 和 Trakt 为 breadth/1.1。小黑盒论坛 dom/2.8 仍仅有 DOM 证据，百度知道 breadth/1.5 由留存原页验证，Dribbble、CodePen breadth/1.4 和 Yelp、eBay breadth/1.3 由历史原站 HTML 验证。实际字段和限制见[本轮说明](platforms/LIMITATIONS.md)。
 
-此前[分类型复核](platforms/FORMAT_CHECKS.jsonl)及[社区与作品轮换](platforms/PUBLIC_CHECKS.jsonl)保留 116 项原样本，当时，主样本直连 87 个，其他类型另有 5 个，按至少一种类型统计共 92 个平台。Yelp 与 eBay 为 breadth/1.1，Dribbble、CodePen、Reddit 为 breadth/1.2，百度知道、观察者网为 breadth/1.3，米游社为 breadth/1.4。新入口的实测链接、图片与原有受限入口见[限制说明](platforms/LIMITATIONS.md)。四个仅限本人提供的来源仍无真实授权样本。
+此前[链接轮换](platforms/LINK_CHECKS.jsonl)复核 24 个仅回放来源及 5 个原作品类型。116 项样本中主样本直连 88 个，另有 6 个来源通过其他类型直连，合计 94 个。Vimeo breadth/1.1 通过官方 oEmbed 取得作品资料，保留上传时间原文。小黑盒/game/1 处理公开游戏分享页。Yelp 与 eBay 为 breadth/1.2，Dribbble、CodePen 为 breadth/1.3，百度知道为 breadth/1.4。五个原作品类型的字段增强仅由留存 HTML 验证，参见[限制说明](platforms/LIMITATIONS.md)。四个仅限本人提供的来源仍无真实授权样本。
+
+此前[分类型复核](platforms/FORMAT_CHECKS.jsonl)及[社区与作品轮换](platforms/PUBLIC_CHECKS.jsonl)保留 116 项原样本，当时主样本直连 87 个，其他类型另有 5 个，按至少一种类型统计共 92 个平台。Yelp 与 eBay 为 breadth/1.1，Dribbble、CodePen、Reddit 为 breadth/1.2，百度知道、观察者网为 breadth/1.3，米游社为 breadth/1.4。新入口的实测链接、图片与原有受限入口见[限制说明](platforms/LIMITATIONS.md)。四个仅限本人提供的来源仍无真实授权样本。
 
 此前[作品与署名复核](platforms/CAPTION_CHECKS.jsonl)后累计 116 项样本闭环，87 项 Swift 直连、29 项仅回放。该轮没有新增直连。快手 breadth/1.6 新增历史移动页说明与独立文件恢复，另单测该旧页经过分享预处理的结果。观察者网 breadth/1.2 补署名和时间，百度知道、Reddit breadth/1.1 分别补指定回答与旧首帖的资料。本人提供 TXT、MD、图片和视频的合成测试不计平台实测。
 

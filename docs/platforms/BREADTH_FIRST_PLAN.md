@@ -227,3 +227,11 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - 仅在允许联网时，用新文件名运行 `CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/vimeo.json" bash docs/verification/breadth.sh 81`。小黑盒公开游戏资料用 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/game.json" bash docs/verification/breadth.sh 10`。输出目录须存在。新结果单独保存，失败时保留旧证据。
 - 仓库内运行 `python3 Scripts/platforms.py --check` 校验生成文件。持有外部输入与原始收据时运行 `python3 Scripts/platforms.py --check-links "$archive"`。用 `python3 docs/verification/direct.py "$archive" "$probe" --links` 比较 81.json 和编号 10、50、89、108、113、115 的 HTML。13 项隔离检查包括一次官方 JSON 回放与六次 HTML 回放及六次独立导入。原始文件留在本机。
 - 下一批按“平台直连范围”筛选 22 个仅回放来源和 6 个仅补充类型直连来源。有新公开样本或访问条件变化再核对。
+
+## 原作品、词条与单篇更新 · 2026-12-25
+
+从 `32852b4` 接续。先看[原作品记录](DETAIL_CHECKS.jsonl)和[限制](LIMITATIONS.md)。每个编号的首次请求分为目标样本、另一个内容类型、发现入口和修复前对照。只把有正文与恢复证据的主样本或补充类型计入直连。已升级的 Vimeo 没有重复请求。矩阵显示各来源最近一次轮换，原始记录按批保留。
+
+- Linux 下复核正文可运行 `CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 CLIPFLOW_REPORT_FILE="$dir/wiki.json" bash docs/verification/breadth.sh 117`。此命令不下载图片。Trakt 单篇更新用 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/update.json" bash docs/verification/breadth.sh 100`。新报告使用不存在的文件名，目录须已创建。
+- `python3 Scripts/platforms.py --check` 核对矩阵，保有原始文件时用 `python3 Scripts/platforms.py --check-details "$archive"` 检查来源摘要和收据。`python3 docs/verification/direct.py "$archive" "$probe" --details` 隔离比较 10 份初次响应、1 份旧 DOM、7 份完整 HTML 及对应独立文件导入。原页数据不提交。
+- 后续筛选 20 个仅回放来源和 7 种仅补充类型直连的主作品。优先有新公开样本、真实加载页面或访问条件变化的来源。
