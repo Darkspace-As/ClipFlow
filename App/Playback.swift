@@ -52,7 +52,9 @@ import Intake
         guard source !== store else { return }
         source = store
         let library = store.library
-        sync(store.clips, library: library)
+        // The cold-start placeholder is not evidence that a saved video vanished.
+        self.library = library
+        if !store.loadingLibrary || !store.clips.isEmpty { sync(store.clips,library:library) }
         catalog = store.$clips.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] entries in self?.sync(entries, library: library) }
     }

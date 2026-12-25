@@ -183,7 +183,7 @@ struct Shelf:View {
         .scrollPosition(id:$position,anchor:mode == .covers ? .center : .top)
         .background(paper.ignoresSafeArea())
         .overlay {
-            if rows.isEmpty && filters.isEmpty && query.isEmpty {
+            if !store.loadingLibrary && store.recoveryNotice == nil && rows.isEmpty && filters.isEmpty && query.isEmpty {
                 ContentUnavailableView {
                     Label(definition?.name ?? group?.title ?? "还没有收藏",systemImage:store.area.icon)
                 } description: {
@@ -195,7 +195,7 @@ struct Shelf:View {
         }
     }
     @ViewBuilder private func contents(_ rows:[Clip]) -> some View {
-        if rows.isEmpty && ((searching && !store.query.isEmpty) || !filters.isEmpty) {
+        if !store.loadingLibrary && rows.isEmpty && ((searching && !store.query.isEmpty) || !filters.isEmpty) {
             Text("没有匹配的收藏").foregroundStyle(.secondary)
         }
         switch mode {

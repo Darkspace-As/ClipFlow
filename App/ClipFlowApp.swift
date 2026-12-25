@@ -123,7 +123,10 @@ struct SaveToInboxIntent: AppIntent {
         if !snapshot.unreadable.isEmpty { issues.append("有 \(snapshot.unreadable.count) 条收件记录损坏，原件已保留。") }
         if snapshot.pendingDelivery { issues.append("有分享批次尚未送达，请检查可用空间并重试。") }
         recoveryNotice = issues.isEmpty ? nil : issues.joined(separator:"\n")
-        if libraryView.unreadable.isEmpty { index.sync(clips) }
+        if libraryView.unreadable.isEmpty {
+            index.loadCacheIfNeeded(for:self)
+            index.sync(clips)
+        }
         if selection == nil { selected = nil }
     }
     func resume() {

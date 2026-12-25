@@ -31,11 +31,31 @@ enum LocalRecognition {
     private var generation = UUID()
     private let defaults = UserDefaults.standard
     private let domain = "ClipFlow.library"
-    init() {
-        if defaults.bool(forKey:"localOCR"), let data = try? Data(contentsOf:cache),
-           let index = try? JSONDecoder().decode([UUID:String].self,from:data) {
-            text = index
-            status = "已载入 \(index.count) 条图片文字"
+    private var needsCache = true
+
+    // Opening the app must not synchronously decode an entire OCR library.
+    // Only publish after the real catalogue is available. A clear or a
+    // rebuild invalidates an in-flight disk read.
+    func loadCacheIfNeeded(for store:Store) {
+        guard needsCache, defaults.bool(forKey:"localOCR") else { return }
+        needsCache = false
+        let file = cache, token = generation
+        status = "正在读取本机图片索引"
+        Task { [weak self,weak store] in
+            let loaded = await Task.detached(priority:.utility) { () -> [UUID:String]? in
+                guard FileManager.default.fileExists(atPath:file.path) else { return [:] }
+                guard let data = try? Data(contentsOf:file,options:.mappedIfSafe) else { return nil }
+                return try? JSONDecoder().decode([UUID:String].self,from:data)
+            }.value
+            guard let self, let store, generation == token, defaults.bool(forKey:"localOCR") else { return }
+            guard let loaded else {
+                status = "图片索引读取失败，可在设置中重建。"
+                return
+            }
+            let allowed = Set(store.items.map(\.item))
+            text = loaded.filter { allowed.contains($0.key) }
+            status = "已载入 \(text.count) 条图片文字"
+            store.objectWillChange.send()
         }
     }
     func matches(_ query:String) -> Set<UUID> {
@@ -43,6 +63,7 @@ enum LocalRecognition {
         return Set(text.compactMap { $0.value.localizedCaseInsensitiveContains(query) ? $0.key : nil })
     }
     func clear() {
+        needsCache = false
         worker?.cancel()
         generation = UUID()
         scanning = false
@@ -55,6 +76,7 @@ enum LocalRecognition {
     func stop() { worker?.cancel() }
     func rebuild(_ store:Store) {
         guard !scanning, defaults.bool(forKey:"localOCR") else { return }
+        needsCache = false
         let token = UUID()
         generation = token
         let images = store.items.flatMap { row in
