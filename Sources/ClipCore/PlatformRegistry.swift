@@ -41,6 +41,7 @@ public struct PlatformDefinition {
         switch id {
         case "kuaishou" where url?.host == "ir.kuaishou.com" || path.hasPrefix("/help/feedback/"),
              "chiphell" where path.hasPrefix("/article-"),
+             "guancha" where url?.host == "user.guancha.cn" && path == "/main/content",
              "alltrails" where path.hasPrefix("/blog/"): return "文章"
         case "xueqiu" where url?.host == "stockn.xueqiu.com" && path.hasSuffix(".pdf"): return "文档"
         case "weibo" where path == "/ttarticle/p/show": return "文章"

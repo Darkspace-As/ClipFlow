@@ -443,6 +443,26 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(itinerary.markdown,"路线地点 · The Gorge")
     }
 
+    func testNewsPermalinksRespectArticleIdentityAcrossHosts() async throws {
+        let story = "news.qq.com/rain/a/20261225A068WK00"
+        let meta = "<meta property='og:url' content='https://view.inews.qq.com/k/20261225A068WK00'>"
+        let body = "<article>A single news story</article>"
+        let article = try await parse(story,meta + body)
+        XCTAssertEqual(article.markdown,"A single news story")
+        let other = try await parse("new.qq.com/rain/a/20240716A02WBD00",meta + body)
+        XCTAssertEqual(other.bodyResult,.failed)
+
+        let column = "user.guancha.cn/main/content?id=505352"
+        let post = try await parse(column + "&from=share",body)
+        XCTAssertEqual(post.sourceID,"column/505352")
+        XCTAssertEqual(post.sourceKind,"文章")
+        let ambiguous = try await parse(column + "&id=4",body)
+        XCTAssertNil(ambiguous.sourceID)
+        let wrong = try await parse(column,"<link rel=canonical href='https://www.guancha.cn/news/2025_11_12_505352.shtml'>" + body)
+        XCTAssertEqual(wrong.bodyResult,.failed)
+        XCTAssertTrue(wrong.markdown.isEmpty)
+    }
+
     func testExploreLandingPageIsNotATrail() async throws {
         let url = "www.alltrails.com/explore/trail/us/colorado/burning-bear-trail"
         let meta = "<meta name=description content='Search over 100,000 trails with maps'>"

@@ -36,10 +36,10 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻": return "breadth/1.1"
+        case "网易新闻", "腾讯新闻", "观察者网": return "breadth/1.1"
         case "Chiphell", "雪球": return "breadth/1.3"
-        case "快手": return "breadth/1.4"
-        case "AllTrails", "米游社": return "breadth/1.3"
+        case "快手", "AllTrails": return "breadth/1.4"
+        case "米游社": return "breadth/1.3"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -94,6 +94,8 @@ struct PageAdapter: SourceAdapter {
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "lofter" where host == "www.lofter.com" && url.path == "/selection":
             return digits("id").map { "selection/" + $0 }
+        case "guancha" where host == "user.guancha.cn" && url.path == "/main/content":
+            return digits("id").map { "column/" + $0 }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "chiphell" where url.path == "/forum.php":
             guard items.filter({ $0.name == "mod" }).map(\.value) == ["viewthread"],
@@ -204,7 +206,7 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
