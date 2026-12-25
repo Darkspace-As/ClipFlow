@@ -62,4 +62,47 @@ final class WebRoundTests: XCTestCase {
         let other = try await parse(html.replacingOccurrences(of:"selected\">公开课",with:"selected\">其他课"),url)
         XCTAssertFalse(other.markdown.contains("53:37"))
     }
+
+    func testVisibleProductSectionsStayBoundToListing() async throws {
+        let link = "https://www.etsy.com/listing/123/demo"
+        let html = """
+        <h1>Original</h1><h2>Item details</h2><h3>Highlights</h3>
+        <div>Made by <a>Artist</a></div><p>Materials: Porcelain</p>
+        <p>Deep blue glazed cup, handmade in the studio.</p>
+        <button>Learn more about this item</button><h2>Shipping and return policies</h2>
+        <section>Another seller's red cup</section>
+        """
+        let listing = try await parse(html,link)
+        XCTAssertEqual(listing.author,"Artist")
+        XCTAssertEqual(listing.bodyResult,.partial)
+        XCTAssertTrue(listing.markdown.contains("Deep blue"))
+        XCTAssertFalse(listing.markdown.contains("red cup"))
+        for variant in [html+html, "<div>This item is unavailable</div>"+html,
+                        "<link rel=canonical href='https://www.etsy.com/listing/456/wrong'>"+html] {
+            let invalid = try await parse(variant,link)
+            XCTAssertFalse(invalid.markdown.contains("Deep blue"))
+        }
+        let wrong = try await parse("""
+        <p>eBay item number:77</p><p>Item specifics</p><div>Brand</div><div>Other company</div>
+        <div>Type</div><div>Wrong item</div><h2>Item description from the seller</h2>
+        ""","https://www.ebay.com/itm/88")
+        XCTAssertTrue(wrong.markdown.isEmpty)
+    }
+
+    func testVisibleThreadFallbackStopsAtShareAndHonorsExistingPost() async throws {
+        let link = "https://www.reddit.com/r/swift/comments/xyz/example/"
+        let text = """
+        <div>r/swift</div><div>5y ago</div><span>u/reader</span><h1>Design notes</h1>
+        <p>A long enough original paragraph about making charts accessible.</p>
+        <div>Share</div><div>Sort by:</div><p>Someone else's reply</p>
+        """
+        let clip = try await parse(text,link)
+        XCTAssertEqual(clip.author,"u/reader")
+        XCTAssertFalse(clip.markdown.contains("reply"))
+        XCTAssertTrue(clip.markdown.contains("accessible"))
+        let outside = try await parse(text.replacingOccurrences(of:"r/swift",with:"r/unrelated"),link)
+        XCTAssertTrue(outside.markdown.isEmpty)
+        let existing = try await parse(text+"<shreddit-post id=t3_xyz><div slot=text-body>Preferred post</div></shreddit-post>",link)
+        XCTAssertEqual(existing.markdown,"Preferred post")
+    }
 }

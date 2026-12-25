@@ -474,6 +474,9 @@ struct PageAdapter: SourceAdapter {
             c.markdown = body.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
         }
+        if broad, root == nil, c.markdown.isEmpty {
+            try visibleSection(doc,url:url,clip:&c)
+        }
         if c.markdown.isEmpty {
             let card = meta("og:description") ?? meta("twitter:description") ?? schema.data.str("description").blankNil
             let summary = caption ?? card ?? (domestic ? nil : meta("description"))

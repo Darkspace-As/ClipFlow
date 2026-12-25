@@ -61,6 +61,15 @@ private final class Probe: WebClient {
             let receipt = try inbox.start()
             receipt.input.text = "「" + args[2] + "」"
             receipt.input.link = Inbox.links(receipt.input.text).first
+            if let path = env["CLIPFLOW_READABLE_FILE"] {
+                // Full original-page text projection only. No fabricated DOM,
+                // injected headings, author, hints, selections or HTML markup.
+                try require(env["CLIPFLOW_HTML_FILE"] == nil && !probe.localOnly && env["CLIPFLOW_IMAGES"] != "1")
+                let raw = try String(contentsOfFile:path,encoding:.utf8)
+                receipt.input.html = raw.replacingOccurrences(of:"&",with:"&amp;")
+                    .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;")
+                probe.transport = "readable"
+            }
             if let path = env["CLIPFLOW_HTML_FILE"] {
                 let data = try Data(contentsOf:URL(fileURLWithPath:path))
                 if path.hasSuffix(".json") {
@@ -117,6 +126,13 @@ private final class Probe: WebClient {
         }
         func hit(_ text:String) -> Bool {
             args[3].split(separator:"|").contains { text.localizedCaseInsensitiveContains(String($0)) }
+        }
+        if probe.transport == "readable" {
+            try require(c.excerptOnly != true && c.selection == nil && c.bodyResult == .partial)
+            try require(c.warnings.contains(where:{ $0.contains("可见分区") }) && hit(checked.markdown))
+            let keyword = args[3].split(separator:"|").first(where:{ checked.markdown.localizedCaseInsensitiveContains(String($0)) })!
+            let restored = try await dest.entries()
+            try require(Clip.catalog(restored,folder:.platform(platform.name),search:String(keyword)).count == 1)
         }
         if probe.localOnly {
             try require(checked.provenance == c.provenance && checked.bodyResult == .partial && hit(checked.markdown))
