@@ -2,11 +2,11 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 114 项，其中 Swift 直接联网 85 项，真实输入回放 29 项。部分可用 2 项，受限阻塞 0 项。实存正文图、封面或缩略图的来源 32 项，共 113 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 115 项，其中 Swift 直接联网 87 项，真实输入回放 28 项。部分可用 1 项，受限阻塞 0 项。实存正文图、封面或缩略图的来源 32 项，共 113 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-回放主证据分为原页 HTML 6 项、第三方测试库历史原站 HTML 18 项、实页 DOM 4 项和官方 JSON 1 项。基础闭环中的 50 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+回放主证据分为原页 HTML 6 项、第三方测试库历史原站 HTML 18 项、实页 DOM 3 项和官方 JSON 1 项。基础闭环中的 51 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
 [前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 19 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
@@ -22,6 +22,8 @@
 
 [移动页与文件复核](MOBILE_CHECKS.jsonl)覆盖 6 项缺口和 30 个回放来源。网易新闻移动文章新增 Swift 直连，恢复 3 张图片。快手附文与 AllTrails KML 只计主动输入，历史首页只作拒收对照。其余来源的请求失败、地址检查和未重试分别列出。
 
+[35 项嵌入与分享页复核](EMBED_CHECKS.jsonl)从 6 项缺口和 29 项回放继续。腾讯视频移动分享页和 AllTrails 公开路线嵌入页新增直连资料卡。两条路线只计一个平台，复测时地址检查中止。快手两条短链仍未取得作品。微信视频号、朋友圈、QQ 空间、Discord 仍需本人提供。
+
 ## 批次
 
 |批次|平台|通过数|
@@ -35,7 +37,7 @@
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|12/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|12/12|
 |09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|12/12|
-|10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|11/12|
+|10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|12/12|
 
 ## 网址分派
 
@@ -45,7 +47,7 @@
 |---|---|---|---|---|---|---|---|
 |01|小红书 |rednote|xiaohongshu.com|xhslink.com|图文|基础适配已验证|`/(?:explore\|discovery/item)/([a-zA-Z0-9]+)(?:/\|$)`|
 |02|抖音 |douyin|douyin.com iesdouyin.com|v.douyin.com|视频|基础适配已验证|`^/(?:share/)?(?:video\|note)/([0-9]+)(?:/\|$)`|
-|03|快手 |kuaishou|kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
+|03|快手 |kuaishou|kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video kphm5nf3.m.chenzhongtech.com/fw/photo|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
 |05|微博 |weibo|weibo.com weibo.cn|—|帖子|基础适配已验证|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
@@ -88,7 +90,7 @@
 |43|36氪 |36kr|36kr.com|—|新闻|基础适配已验证|`^/(?:zh/)?p/([0-9]+)(?=/\|$)`|
 |44|澎湃新闻 |thepaper|thepaper.cn|—|新闻|基础适配已验证|`^/newsDetail_forward_([0-9]+)(?=/\|$)`|
 |45|网易新闻 |netease-news|www.163.com news.163.com m.163.com 3g.163.com sports.163.com money.163.com ent.163.com tech.163.com|—|新闻|基础适配已验证|`/article/([A-Z0-9]+)\.html(?=/\|$)`|
-|46|腾讯新闻 |tencent-news|news.qq.com new.qq.com view.inews.qq.com|—|新闻|基础适配已验证|`/(?:rain/a\|omn\|a\|k)/([A-Za-z0-9]+)(?=/\|$)`|
+|46|腾讯新闻 |tencent-news|news.qq.com new.qq.com view.inews.qq.com|—|新闻|基础适配已验证|`^/(?:rain/a\|a\|k)/([A-Za-z0-9]+)(?=/\|$)`|
 |47|搜狐新闻 |sohu-news|sohu.com|—|新闻|基础适配已验证|`^/a/([0-9]+_[0-9]+)(?=/\|$)`|
 |48|凤凰新闻 |ifeng|ifeng.com|—|新闻|基础适配已验证|`^/c/([A-Za-z0-9]+)(?=/\|$)`|
 |49|观察者网 |guancha|guancha.cn|—|新闻|基础适配已验证|`_([0-9]+)\.shtml$`|
@@ -162,4 +164,4 @@
 |117|Wikipedia |wikipedia|wikipedia.org|w.wiki|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |118|Fandom |fandom|fandom.com wikia.com|—|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |119|Strava |strava|strava.com|strava.app.link|运动|基础适配已验证|`^/((?:activities\|routes\|segments)/[0-9]+)(?=/\|$)`|
-|120|AllTrails |alltrails|alltrails.com|—|旅行|部分可用|`^/(?:(?:[a-z]{2}(?:-[a-z]{2})?)/)?(?:(?:widget\|explore)/)?trail/([^/?#]+(?:/[^/?#]+)+)/?$`|
+|120|AllTrails |alltrails|alltrails.com|—|旅行|基础适配已验证|`^/(?:(?:[a-z]{2}(?:-[a-z]{2})?)/)?(?:(?:widget\|explore)/)?trail/([^/?#]+(?:/[^/?#]+)+)/?$`|

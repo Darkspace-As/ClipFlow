@@ -22,7 +22,9 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "38项日期 38项前主证据 38项路径 38项地址 38项回放文件SHA256 38项历史HTML出处 38项独立导入 38项直连与限制 "
           "37项日期 37项前主证据 37项路径 37项地址 37项附加验证 37项附加出处 37项回放文件SHA256 37项直连与限制 "
           "作品复核日期 作品复核前主证据 作品复核路径 作品复核地址 作品回放SHA256 作品历史HTML出处 作品独立导入 作品直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮附加验证 本轮附加出处 本轮直连与限制").split()
+          "移动复核日期 移动复核前主证据 移动复核路径 移动复核地址 移动回放SHA256 移动附加验证 移动附加出处 移动直连与限制 "
+          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 补充实测地址 补充回放SHA256 本轮直连与限制").split()
+assert len(set(HEADER)) == len(HEADER)
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -98,7 +100,10 @@ ROUND_ROUTES = {"provided":"本人提供 · 模拟", "blocked":"未获原页", "
 
 def round_reports(folder=None):
     """Keep prior observations independent from later HTML and feed results."""
-    definitions, _, checks = read()
+    definitions, _, _ = read()
+    # Tencent Video's earlier browser DOM must remain reproducible when the
+    # main sample switches to a different mobile video.
+    _, checks = embed_reports()
     history = share_reports()
     rows = {}
     for line in (OUTPUT / "ROUND_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
@@ -157,8 +162,13 @@ SUPPLEMENTS = {
 }
 
 
+def embed_reports(folder=None):
+    return review_rotation("EMBED", read()[2], 35, 114, folder)
+
+
 def mobile_reports(folder=None):
-    return review_rotation("MOBILE", read()[2], 36, 114, folder)
+    _, previous = embed_reports()
+    return review_rotation("MOBILE", previous, 36, 114, folder)
 
 
 def work_reports(folder=None):
@@ -223,6 +233,37 @@ def review_rotation(name, checks, total, reviewed, folder):
             else:
                 # A keyword may match the hostname in a failed preview (e.g. "trail").
                 assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "EMBED":
+            assert (route == "direct") == (n in {17, 120}) and route != "archive"
+            assert ("negative" in row) == (n == 17) and ("second" in row) == (n == 120)
+            if n in {17, 120}:
+                assert primary["date"] == row["date"] and primary["note"] == row["note"]
+                assert primary["id"] and primary["result"] == "部分取得" and not primary["time"]
+            if n == 17:
+                assert prior["transport"] == "rendered"
+                assert primary["video"] and primary["title"] and primary["author"]
+                assert primary["saved"] == primary["images"] == 1
+                failed = row["negative"]["beforeFix"]
+                compare("17b-live", failed)
+                assert failed["transport"] == "html" and not failed["length"] and failed["video"]
+                assert not row["negative"]["report"]["video"]
+            if n == 120:
+                assert not prior.get("review") and row["recheck"] == "guarded"
+                extra = row["second"]
+                assert extra["sample"] != row["sample"]
+                verify_source("120x", extra)
+                compare("120x-pic", extra["report"])
+                compare("120x-raw", extra["replay"])
+                assert extra["replay"] == dict(extra["report"],transport="offline",attempted=False)
+                for trial in (row, extra):
+                    assert trial["sample"].startswith("https://www.alltrails.com/widget/trail/")
+                    card = trial["report"]
+                    assert card["id"] and card["body"] and card["length"] > 0 and card["result"] == "部分取得"
+                    assert card["transport"] == "html" and card["attempted"] and not card["images"]
+                    assert not any(card[key] for key in ("author","time","video","saved","comments"))
+            if n == 3:
+                assert len(row["probes"]) == 2
+                assert all(p["report"]["id"] and p["report"]["transport"] == "html" for p in row["probes"])
         if name == "MOBILE":
             assert (route == "direct") == (n == 45) and route != "archive"
             assert ("negative" in row) == (n == 120)
@@ -563,6 +604,7 @@ def render():
     paths, _ = path_reports()
     works, _ = work_reports()
     mobile, _ = mobile_reports()
+    embedded, _ = embed_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -649,6 +691,10 @@ def render():
         if private:
             retry = "本人自愿提供文字或文件"
         observed = "关键词命中" if row.get("title") else "未核实或未命中"
+        if n == 120 and embedded.get(n, {}).get("sample") == url:
+            # The search keywords target the overview. The strict offline
+            # archive check separately compares each title with its literal value.
+            observed = "同次 HTML 恢复后逐字核对"
         receipt = "文字模拟" if private else "链接收件"
         line = [f"{n:02}", name, platform, domains or "无", short or "未单列", kind, row.get("kind","—"),
                 entry, receipt if row else "待测", "手动标明" if n == 13 else "规则已测", yn("id"),
@@ -710,6 +756,11 @@ def render():
             observations.append({"share":"主动分享附文，正文跳过","kml":"主动 KML 文件，原件恢复","negative":"历史首页错页拒收"}[key])
         line.extend([entry.get("date",""),entry.get("before",""),CYCLE_ROUTES.get(entry.get("route"),""),
                      " ".join(addresses)," ".join(digests),"、".join(observations)," ".join(links),entry.get("note","")])
+        entry = embedded.get(n, {})
+        fields = review_fields(entry)
+        control = entry.get("second") or entry.get("negative", {})
+        fields[5:7] = [control.get("sample",""),control.get("sha256","")]
+        line.extend(fields)
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -737,6 +788,8 @@ def render():
 [36 项轮换](WORK_CHECKS.jsonl)从 8 项缺口和 28 个回放来源继续。Chiphell 首楼、雪球单帖新增历史原站 HTML 和独立文件恢复，当前直连仍失败。快手的两条短链仅确认跳转及作品 ID。未将回放、主动文件或分享附文升级为直连。
 
 [移动页与文件复核](MOBILE_CHECKS.jsonl)覆盖 6 项缺口和 30 个回放来源。网易新闻移动文章新增 Swift 直连，恢复 3 张图片。快手附文与 AllTrails KML 只计主动输入，历史首页只作拒收对照。其余来源的请求失败、地址检查和未重试分别列出。
+
+[35 项嵌入与分享页复核](EMBED_CHECKS.jsonl)从 6 项缺口和 29 项回放继续。腾讯视频移动分享页和 AllTrails 公开路线嵌入页新增直连资料卡。两条路线只计一个平台，复测时地址检查中止。快手两条短链仍未取得作品。微信视频号、朋友圈、QQ 空间、Discord 仍需本人提供。
 
 ## 批次
 
@@ -770,7 +823,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-paths", type=Path, metavar="DIR", help="verify the 37-source review with feed, DOM, text and GPX evidence")
     parser.add_argument("--check-works", type=Path, metavar="DIR", help="verify the 36-source review with historical pages and unsuccessful live probes")
     parser.add_argument("--check-mobile", type=Path, metavar="DIR", help="verify mobile probes, shares and route files")
+    parser.add_argument("--check-embed", type=Path, metavar="DIR", help="verify mobile video and public trail card evidence")
     args = parser.parse_args()
+    if args.check_embed:
+        embed_reports(args.check_embed)
+        args.check = True
     if args.check_mobile:
         mobile_reports(args.check_mobile)
         args.check = True

@@ -44,6 +44,12 @@ private final class Probe: WebClient {
     static func main() async throws {
         let args = CommandLine.arguments
         let env = ProcessInfo.processInfo.environment
+        // Never open a previous live receipt for truncation before a rerun.
+        let reportURL = env["CLIPFLOW_REPORT_FILE"].map { URL(fileURLWithPath:$0) }
+        if let output = reportURL, output.pathExtension != "json" || FileManager.default.fileExists(atPath:output.path) {
+            FileHandle.standardError.write(Data("Choose a new .json report path.\n".utf8))
+            exit(9)
+        }
         // Keep the exact historical permalink when replaying old HTML. A
         // plaintext HTTP URL is never permission to contact the origin.
         let fileInput = env["CLIPFLOW_DOCUMENT_FILE"]
@@ -299,6 +305,15 @@ private final class Probe: WebClient {
             report["attachments"] = checked.assets.count
             report["localBytes"] = checked.assets.reduce(0) { $0 + ($1.size ?? 0) }
         }
-        print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:.sortedKeys),as:UTF8.self))
+        var encoded = try JSONSerialization.data(withJSONObject:report,options:.sortedKeys)
+        encoded.append(0x0a)
+        if let reportURL {
+            do { try encoded.write(to:reportURL,options:.withoutOverwriting) }
+            catch {
+                FileHandle.standardError.write(Data("Could not create a new report.\n".utf8))
+                exit(9)
+            }
+        }
+        FileHandle.standardOutput.write(encoded)
     }
 }
