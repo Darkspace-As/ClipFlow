@@ -11,6 +11,81 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testSavedProjectSeparatesDisplayCandidatesAndOwnerFromPublisher() async throws {
+        let address = "www.behance.net/gallery/42/Design"
+        let credit = """
+        <div class="project-owner-info single-owner-info"><div class=profile-list-name>
+        <a href="https://www.behance.net/creator">Studio</a></div></div>
+        """
+        let page = """
+        <meta name=author content=Behance><meta property='og:description' content='Concept notes'>
+        <div class=project-published><span class=js-format-timestamp data-timestamp=1454371200>Feb 2, 2016</span></div>
+        <div id=project-modules><img src="./My%20project_files/image.jpg"
+        srcset="https://example.org/bad.jpg 300w, https://mir-s3-cdn-cf.behance.net/project_modules/disp/one.jpg 600w">
+        <img src="backup_files/two.jpg"><p>Second module</p></div>
+        """
+        let saved = try await parse(address,credit + credit + page)
+        XCTAssertEqual(saved.author,"Studio")
+        XCTAssertEqual(saved.handle,"creator")
+        XCTAssertEqual(saved.published?.timeIntervalSince1970,1454371200)
+        XCTAssertTrue(saved.markdown.hasPrefix("Concept notes"))
+        XCTAssertTrue(saved.markdown.contains("Second module"))
+        XCTAssertEqual(saved.pictures.compactMap(\.source),["https://mir-s3-cdn-cf.behance.net/project_modules/disp/one.jpg"])
+        let uncertain = try await parse(address,page + credit + credit.replacingOccurrences(of:"creator",with:"other"))
+        XCTAssertNil(uncertain.handle)
+        XCTAssertNil(uncertain.author)
+    }
+
+    func testEditorialPagesAreNotVideoPostsThreadRepliesOrRouteReviews() async throws {
+        let address = "ir.kuaishou.com/news-releases/news-release-details/example/"
+        let markup = """
+        <article class=node--type-nir-news>
+        <div class=field--name-field-nir-news-title><div class=field__item>Announcement</div></div>
+        <div class=field--name-field-nir-news-date><div class=field__item>2024.06.16</div></div>
+        <div class=node__content><p>News item</p><p id=PURL><img src=/icon.png></p></div></article>
+        """
+        let news = try await parse(address,markup)
+        XCTAssertEqual(news.markdown,"News item")
+        XCTAssertEqual(news.sourceKind,"文章")
+        XCTAssertEqual(news.publishedText,"2024.06.16")
+        XCTAssertTrue(news.assets.isEmpty)
+        let teaser = try await parse(address,markup.replacingOccurrences(of:"News item",with:"<a href='https://mp.weixin.qq.com/s/example'>Excerpt</a>"))
+        XCTAssertEqual(teaser.bodyResult,.partial)
+        let forum = try await parse("www.chiphell.com/article-34069-2.html","<div id=article_content>Review section</div><div class=t_f>Other reply</div>")
+        XCTAssertEqual(forum.sourceID,"review/34069/2")
+        XCTAssertEqual(forum.markdown,"Review section")
+        let journal = try await parse("www.alltrails.com/blog/walk","<div class=trail-description>Another route</div><article>Blog post</article>")
+        XCTAssertEqual(journal.sourceID,"blog/walk")
+        XCTAssertEqual(journal.markdown,"Blog post")
+    }
+
+    func testXueqiuSharedTimelineNeedsOneMatchingPermalink() async throws {
+        let path = "xueqiu.com/123/456"
+        func card(_ post:String) -> String {
+            """
+            <article><header><a href="/123/\(post)"><time>Today</time></a></header>
+            <div class=status-content>Post \(post)</div></article>
+            """
+        }
+        let focused = try await parse(path,card("123") + card("456"))
+        XCTAssertEqual(focused.markdown,"Post 456")
+        for html in [card("123"),card("456") + card("456"),"<div class=status-content>A</div><div class=status-content>B</div>"] {
+            let failed = try await parse(path,html)
+            XCTAssertTrue(failed.markdown.isEmpty)
+            XCTAssertEqual(failed.bodyResult,.failed)
+        }
+    }
+
+    func testDiscordNeverFallsBackToTheChannelOrAnotherMessage() async throws {
+        let address = "discord.com/channels/1/2/3"
+        let post = "<div id=message-content-3>Message</div>"
+        for markup in [post + post,"<div id=message-content-4>Other</div>","<div hidden>\(post)</div>"] {
+            let item = try await parse(address,"<meta property='og:description' content='Private'><article>Channel</article>" + markup)
+            XCTAssertEqual(item.bodyResult,.failed)
+            XCTAssertTrue(item.markdown.isEmpty && item.assets.isEmpty)
+        }
+    }
+
     func testLofterEditorialSelectionDoesNotAdoptFirstArtistOrRecommendations() async throws {
         let html = """
         <title>Editorial title | LOFTER（乐乎）</title><meta name=author content=netease>

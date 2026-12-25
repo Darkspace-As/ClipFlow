@@ -26,6 +26,17 @@ extension PageAdapter {
                 }
             } else { declared = url }
         }
+        // A saved conversation without a trustworthy permalink must never
+        // fall through to a generic article with remote image fetching.
+        if declared == nil, try !doc.select("[id^=message-content-]").isEmpty(),
+           try !doc.select("link[rel=canonical],meta[property='og:url']").isEmpty() {
+            for node in try doc.select("link[rel=canonical],meta[property='og:url']") {
+                if let value = node.field("href") ?? node.field("content"),
+                   let target = URL(string:value), PlatformRegistry.match(target)?.id == "discord" {
+                    throw Problem("无法确定这份会话中的目标消息，请分享单条消息或提供选文。")
+                }
+            }
+        }
         // Older attraction pages list regional alternates instead of a canonical URL.
         // Accept one explicit English permalink corroborated by the listing ID.
         if declarations.isEmpty(), let page = try tripListing(doc) { return page }
@@ -264,6 +275,25 @@ extension PageAdapter {
 }
 
 extension Element {
+    /// A "Save Page As" companion folder is not a relative path on the
+    /// original site. A published display candidate can still survive in srcset.
+    func archivedPictureSource(page:URL?) -> String? {
+        guard let raw = pictureSource else { return nil }
+        let path = (raw.removingPercentEncoding ?? raw).replacingOccurrences(of:"\\",with:"/")
+        guard !path.hasPrefix("/"), URL(string:raw)?.scheme == nil,
+              path.split(separator:"/").dropLast().contains(where:{ $0.hasSuffix("_files") }) else { return raw }
+        guard PlatformRegistry.match(page)?.id == "behance",
+              let set = field("srcset"), set.utf8.count <= 16384 else { return nil }
+        for entry in set.split(separator:",") {
+            let parts = entry.split(whereSeparator:\.isWhitespace)
+            guard parts.count == 2, parts[1].wholeMatch(of:#/[1-9][0-9]{0,4}w/#) != nil,
+                  let url = URL(string:String(parts[0])), PublicWeb.allowed(url), url.port == nil,
+                  url.host == "mir-s3-cdn-cf.behance.net", url.path.hasPrefix("/project_modules/") else { continue }
+            return url.absoluteString
+        }
+        return nil
+    }
+
     var pictureSource: String? {
         field("data-original") ?? field("data-src") ?? field("data-lazy-src") ?? field("lz_src") ?? field("src")
     }

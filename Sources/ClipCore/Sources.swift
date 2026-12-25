@@ -35,6 +35,7 @@ struct PageAdapter: SourceAdapter {
     var version: String {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
+        case "快手", "Chiphell", "雪球", "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
     }
@@ -57,6 +58,14 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "kuaishou" where host == "ir.kuaishou.com":
+            guard let path = url.path.wholeMatch(of:#//(?:(?:zh-hans|zh-hant)/)?news-releases/news-release-details(?:-[0-9]+|/[a-zA-Z0-9-]{1,220})/?/#) else { return nil }
+            return "news/" + path.0.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+        case "chiphell" where url.path.hasPrefix("/article-"):
+            // A review can span multiple pages. Never merge page two into page one.
+            return url.path.wholeMatch(of:#//article-([0-9]+)-([1-9][0-9]*)\.html/#).map { "review/" + $0.1 + "/" + $0.2 }
+        case "alltrails" where url.path.hasPrefix("/blog/"):
+            return url.path.wholeMatch(of:#//blog/([a-zA-Z0-9-]{1,200})/?/#).map { "blog/" + $0.1 }
         case "kuaishou" where host == "www.kuaishou.com" && url.path.hasPrefix("/help/feedback/"):
             return url.path.wholeMatch(of:#//help/feedback/([0-9]+)/#).map { "guide/" + $0.1 }
         case "xueqiu" where host == "stockn.xueqiu.com":
@@ -173,7 +182,7 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -187,6 +196,26 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if definition?.id == "discord" {
+                // A user-provided conversation may include multiple messages and
+                // unrelated previews. Only keep the one the link points to.
+                try doc.select("script,style,noscript,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
+                c.title = name
+                guard !restricted, let url, let key = contentID(url),
+                      let message = key.split(separator:"/").last,
+                      let matches = try? doc.select("#message-content-\(message)"), matches.size() == 1,
+                      let node = matches.first(), try node.select("[id^=message-content-]").size() == 1 else {
+                    c.bodyResult = .failed
+                    c.warnings = ["无法确认指定消息，请分享该条可见文字或截图。"]
+                    return c
+                }
+                c.markdown = try md.render(node).trimmingCharacters(in:.whitespacesAndNewlines)
+                c.assets = md.assets
+                c.title = String(try node.text().prefix(100)).blankNil ?? name
+                c.bodyResult = c.markdown.isEmpty ? .failed : .partial
+                c.warnings = [c.markdown.isEmpty ? "消息没有可见内容，请补充文字或截图。" : "仅保留主动提供的目标消息，不读取其他会话。"]
+                return c
             }
             if definition?.id == "tripadvisor", let page = try Self.tripListing(doc), contentID(page) != c.sourceID {
                 c.bodyResult = .failed
@@ -266,7 +295,9 @@ struct PageAdapter: SourceAdapter {
             case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
             case "tieba": c.title = get(".core_title_txt") ?? c.title
             case "nga": c.title = get("#postsubject0") ?? c.title
-            case "chiphell": c.title = get("#thread_subject") ?? c.title
+            case "chiphell": c.title = get("#thread_subject") ?? get("#ct h1.ph") ?? c.title
+            case "kuaishou" where url?.host == "ir.kuaishou.com":
+                c.title = get("article.node--type-nir-news .field--name-field-nir-news-title .field__item") ?? c.title
             case "fandom": c.title = get("#firstHeading, .page-header__title") ?? c.title
             case "qqmusic": c.title = get(".data__name h1, h1.data__name, .data__tit") ?? c.title
             case "pixiv": c.title = meta("twitter:title") ?? c.title
@@ -351,6 +382,13 @@ struct PageAdapter: SourceAdapter {
                 if let title = meta("twitter:title"), let label = meta("twitter:description"),
                    label.hasPrefix(title + " by "), let by = String(label.dropFirst(title.count + 4)).blankNil,
                    by.count <= 100, !by.contains("\n"), !by.contains("://") { c.author = by }
+            case "kuaishou" where url?.host == "ir.kuaishou.com":
+                if let displayed = get("article.node--type-nir-news .field--name-field-nir-news-date .field__item"),
+                   displayed.wholeMatch(of:#/[0-9]{4}\.[0-9]{2}\.[0-9]{2}/#) != nil {
+                    c.publishedText = displayed
+                }
+            case "behance" where c.sourceID != nil:
+                try behanceCredits(doc,clip:&c)
             case "apple-podcasts":
                 let labels = try doc.select("li > div.title").array().filter {
                     try ["创作者","創作者","Creator"].contains($0.text())
@@ -646,6 +684,24 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
         }
+        if definition?.id == "behance", c.sourceID != nil, let root,
+           root.id() == "project-modules" || root.hasClass("project-modules") {
+            let summary = cleanSummary(meta("og:description"),title:c.title)
+            if !summary.isEmpty, !c.markdown.contains(summary) {
+                c.markdown = summary.replacingOccurrences(of:"<",with:"&lt;")
+                    .replacingOccurrences(of:"![",with:"!&#91;") + "\n\n" + c.markdown
+            }
+            if !c.markdown.isEmpty {
+                c.bodyResult = .partial
+                c.warnings.append("已收录作品介绍与页面可见的作品模块，图片可能为展示尺寸。")
+            }
+        }
+        if definition?.id == "kuaishou", url?.host == "ir.kuaishou.com", let root,
+           let first = try root.select("p").first(), let raw = get("a[href]","href",first),
+           URL(string:raw)?.host == "mp.weixin.qq.com", c.bodyResult == .saved {
+            c.bodyResult = .partial
+            c.warnings.append("此页引用公众号文章，仅保存当前页可见的摘录。")
+        }
         if definition?.id == "qqmusic", c.bodyResult == .saved {
             c.bodyResult = .partial
             c.warnings.append("仅保存公开资料简介，不获取音频、歌词或曲目列表。")
@@ -788,7 +844,8 @@ private final class MarkdownDOM {
             if e.hasClass("feed-emoji"), PageAdapter.forURL(base).name == "酷安" {
                 return alt.replacingOccurrences(of:"<",with:"&lt;")
             }
-            guard let url = add(e.pictureSource,.image,alt) else { return alt }
+            let source = e.archivedPictureSource(page:base)
+            guard let url = add(source,.image,alt) else { return alt.replacingOccurrences(of:"<",with:"&lt;") }
             return "![\(alt)](\(url))"
         case "video":
             _ = add(e.field("poster"),.cover,nil)

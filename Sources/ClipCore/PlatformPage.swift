@@ -23,8 +23,25 @@ extension PageAdapter {
             }
             if !numbered.isEmpty { return numbered.first(where:{ $0.id() == "postcontent0" }) }
         }
-        if definition?.id == "chiphell", let url {
+        if definition?.id == "kuaishou", url?.host == "ir.kuaishou.com" {
+            guard let url, contentID(url) != nil else { return nil }
+            let contents = try doc.select("article.node--type-nir-news .node__content")
+            guard contents.size() == 1, let article = contents.first() else { return nil }
+            try article.select("p#PURL").remove()
+            return article
+        }
+        if definition?.id == "alltrails", let url, url.path.hasPrefix("/blog/") {
             guard contentID(url) != nil else { return nil }
+            let articles = try doc.select("article")
+            guard articles.size() == 1, let article = articles.first() else { return nil }
+            return try article.select("[itemprop=articleBody]").first() ?? article
+        }
+        if definition?.id == "chiphell", let url {
+            guard let key = contentID(url) else { return nil }
+            if key.hasPrefix("review/") {
+                let contents = try doc.select("#article_content")
+                return contents.size() == 1 ? contents.first() : nil
+            }
             if let first = try doc.select("#postlist > [id^=post_]").first() {
                 return try first.select(".t_f").first()
             }
@@ -109,6 +126,35 @@ extension PageAdapter {
               let hit = parts[1].prefix(2048).firstMatch(of:#/^\s*=\s*\{"detail":\{"title":"([^"\\]{1,240})","picurl":"[^"]{1,1024}","id":[0-9]+,"albumMid":"([A-Za-z0-9]{14})",/#),
               String(hit.1) == title else { return nil }
         return String(hit.2)
+    }
+
+    /// Desktop captures can repeat the same owner above and below the canvas.
+    /// Neither the platform publisher nor a suggested designer owns the work.
+    func behanceCredits(_ doc:Document, clip:inout Clip) throws {
+        if clip.author?.lowercased() == "behance" { clip.author = nil }
+        let links = try doc.select(".project-owner-info.single-owner-info .profile-list-name > a[href]")
+        var credits = [URL:String]()
+        for link in links {
+            guard let raw = link.field("href"), let url = URL(string:raw), PublicWeb.allowed(url),
+                  ["www.behance.net","behance.net"].contains(url.host),
+                  url.path.wholeMatch(of:#//[a-zA-Z0-9_.-]{1,80}/?/#) != nil,
+                  url.query == nil, url.fragment == nil, let owner = try link.text().blankNil,
+                  owner.count <= 120, credits[url] == nil || credits[url] == owner else { return }
+            credits[url] = owner
+        }
+        if credits.count == 1, let owner = credits.first {
+            clip.author = owner.value
+            clip.profile = owner.key.absoluteString
+            clip.handle = owner.key.lastPathComponent
+        }
+        let dates = try doc.select(".project-published .js-format-timestamp").array()
+        let labels = try Set(dates.compactMap { try $0.text().blankNil })
+        let seconds = Set(dates.compactMap { $0.field("data-timestamp") })
+        if labels.count == 1, let label = labels.first, label.count <= 64 {
+            clip.publishedText = label
+            if seconds.count == 1, let raw = seconds.first, raw.wholeMatch(of:#/[0-9]{10}/#) != nil,
+               let time = Double(raw) { clip.published = Date(timeIntervalSince1970:time) }
+        }
     }
 
     struct WeiboArticle {
@@ -199,6 +245,31 @@ extension PageAdapter {
     func scopeSharedPost(_ doc:Document,id:String?) throws -> Bool {
         guard let id else { return true }
         switch definition?.id {
+        case "xueqiu":
+            // A timeline and the shared status may be in the same snapshot.
+            // A link inside the prose can be a citation, never a permalink.
+            let sections = ".article__bd__detail, .status-content"
+            let cards = try doc.select("article").array().filter { try !$0.select(sections).isEmpty() }
+            var marked = false
+            var matches = [Element]()
+            for card in cards {
+                let links = try card.select("header a[rel=bookmark][href], header a[href]:has(time)")
+                if links.isEmpty() { continue }
+                marked = true
+                let ids = Set(links.compactMap { link -> String? in
+                    guard let raw = link.field("href"),
+                          let url = URL(string:raw,relativeTo:URL(string:"https://xueqiu.com"))?.absoluteURL,
+                          PublicWeb.allowed(url) else { return nil }
+                    return contentID(url)
+                })
+                if ids == [id] { matches.append(card) }
+            }
+            if marked {
+                guard matches.count == 1 else { return false }
+                for card in cards where card !== matches[0] { try card.remove() }
+            }
+            if try doc.select(".article__bd__detail").size() > 1 { return false }
+            if try doc.select(".article__bd__detail").isEmpty(), try doc.select(".status-content").size() > 1 { return false }
         case "dribbble":
             let media = try doc.select(".shot-media-container[data-shot-id]").array()
             if !media.isEmpty && (media.count != 1 || media[0].field("data-shot-id") != id) { return false }
@@ -519,6 +590,9 @@ extension PageAdapter {
             clip.title = String(text.prefix(120))
             clip.author = user?.str("nickname").blankNil
             clip.handle = user?.str("uniqueId").blankNil
+            if let handle = clip.handle, handle.wholeMatch(of:#/[A-Za-z0-9_.]{1,32}/#) != nil {
+                clip.profile = "https://www.tiktok.com/@" + handle
+            }
             if let seconds = item.int("createTime"), seconds > 0 {
                 clip.publishedText = ISO8601DateFormatter().string(from:Date(timeIntervalSince1970:Double(seconds)))
             }

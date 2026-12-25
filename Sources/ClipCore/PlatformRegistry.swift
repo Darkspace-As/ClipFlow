@@ -34,7 +34,9 @@ public struct PlatformDefinition {
     func category(_ url:URL?) -> String {
         let path = url?.path ?? ""
         switch id {
-        case "kuaishou" where path.hasPrefix("/help/feedback/"): return "文章"
+        case "kuaishou" where url?.host == "ir.kuaishou.com" || path.hasPrefix("/help/feedback/"),
+             "chiphell" where path.hasPrefix("/article-"),
+             "alltrails" where path.hasPrefix("/blog/"): return "文章"
         case "xueqiu" where url?.host == "stockn.xueqiu.com" && path.hasSuffix(".pdf"): return "文档"
         case "weibo" where path == "/ttarticle/p/show": return "文章"
         case "trakt" where url?.host == "forums.trakt.tv" && path.hasPrefix("/t/"): return "讨论"

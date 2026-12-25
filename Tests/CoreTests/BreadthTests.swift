@@ -219,7 +219,7 @@ final class BreadthTests:XCTestCase {
         let tiktok = URL(string:"https://www.tiktok.com/@name/video/234")!
         let html = """
         <title>TikTok - Make Your Day</title><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">
-        {"__DEFAULT_SCOPE__":{"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{"id":"234","desc":"First post","author":{"nickname":"Maker"},"video":{"cover":"/c.jpg","playAddr":"/stream"},"secret":false,"privateItem":false,"forFriend":false,"isProhibited":false,"takeDown":0}}}}}
+        {"__DEFAULT_SCOPE__":{"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{"id":"234","desc":"First post","author":{"nickname":"Maker","uniqueId":"name"},"video":{"cover":"/c.jpg","playAddr":"/stream"},"secret":false,"privateItem":false,"forFriend":false,"isProhibited":false,"takeDown":0}}}}}
         </script>
         """
         func parsed(_ page:String) async throws -> Clip {
@@ -228,6 +228,7 @@ final class BreadthTests:XCTestCase {
         let video = try await parsed(html)
         XCTAssertEqual(video.markdown,"First post")
         XCTAssertEqual(video.author,"Maker")
+        XCTAssertEqual(video.profile,"https://www.tiktok.com/@name")
         XCTAssertEqual(video.assets.compactMap(\.source),["https://www.tiktok.com/c.jpg",tiktok.absoluteString])
         for changed in [html.replacingOccurrences(of:"234",with:"235"),html.replacingOccurrences(of:"false",with:"true")] {
             let result = try await parsed(changed)
@@ -400,10 +401,14 @@ final class BreadthTests:XCTestCase {
         let input = try inbox.start()
         let first = "https://discord.com/channels/123/456/789"
         let doc = "<link rel=canonical href='\(first)'><div id='message-content-789'>本人提供<img src='https://example.org/test.jpg'></div>"
-        input.input.html = doc
+        let sibling = "<div id=message-content-788>其他消息<img src='/other.png'></div>"
+        XCTAssertThrowsError(try PageAdapter.importedPostURL(sibling + doc))
+        input.input.html = doc.replacingOccurrences(of:"<div",with:sibling + "<div")
         try input.commit()
         let clip = try await library.prepare(input.input)
         XCTAssertEqual(clip.original,first)
+        XCTAssertFalse(clip.markdown.contains("其他消息"))
+        XCTAssertEqual(clip.pictures.count,1)
         XCTAssertEqual(clip.platformID,"discord")
         XCTAssertTrue(clip.markdown.contains("本人提供"))
         XCTAssertEqual(clip.pictures.first?.result,.skipped)
