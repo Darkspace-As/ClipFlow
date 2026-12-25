@@ -66,7 +66,13 @@ public struct PublicWeb: WebClient {
         }
     }
     public func get(_ url: URL, image: Bool) async throws -> Fetch {
-        try await fetch(url,image:image,page:nil)
+        if !image, let target = EmbedCard.request(for:url) {
+            do {
+                let data = try await fetch(target,image:false,page:nil,metadata:true)
+                if let result = EmbedCard.decode(data.data,source:url) { return result }
+            } catch { try Task.checkCancellation() }
+        }
+        return try await fetch(url,image:image,page:nil)
     }
     public func picture(_ url: URL, page: URL?) async throws -> Fetch {
         try await fetch(url,image:true,page:page)
@@ -89,12 +95,12 @@ public struct PublicWeb: WebClient {
         request.setValue("ClipFlow/1.0 (iOS) Mobile",forHTTPHeaderField:"User-Agent")
         return request
     }
-    private func fetch(_ source: URL, image: Bool, page: URL?) async throws -> Fetch {
+    private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false) async throws -> Fetch {
         var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
         guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         guard await WebAccess.publicHost(url) else { throw Problem("地址无法解析或不是公共网络地址。") }
         try Task.checkCancellation()
-        request.setValue(image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
+        request.setValue(metadata ? "application/json" : image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
         if !image, PageAdapter.forURL(url).domestic {
             request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
         }
@@ -105,7 +111,7 @@ public struct PublicWeb: WebClient {
         let route = Route(start:url,image:image)
         let session = URLSession(configuration:config,delegate:Redirects(route),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
-        let limit = image ? 20 << 20 : 5 << 20
+        let limit = metadata ? 256 << 10 : image ? 20 << 20 : 5 << 20
         #if os(Linux)
         let (data,response) = try await session.data(for:request)
         #else
@@ -119,7 +125,7 @@ public struct PublicWeb: WebClient {
         #endif
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
-              let mime = response.mimeType, image ? mime.hasPrefix("image/") : ["text/html","application/xhtml+xml"].contains(mime)
+              let mime = response.mimeType, metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
         return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
     }
@@ -300,7 +306,12 @@ public actor Library {
                 html = decoded
                 origin = "用户导入 HTML"
             }
-            if html == nil, let link, !options.sourceOnly, PlatformRegistry.match(link)?.acceptsNetwork(link) == false {
+            let provided = PlatformRegistry.provided(input.text)
+            if provided != nil || link.map({ PlatformRegistry.match($0)?.acceptsNetwork($0) == false }) == true {
+                // Do not let a private HTML receipt start third-party image requests.
+                options.pictures = false
+            }
+            if html == nil, let link, !options.sourceOnly, provided != nil || PlatformRegistry.match(link)?.acceptsNetwork(link) == false {
                 options.sourceOnly = true
                 c.warnings.append("此来源仅接收你主动提供的内容。可附上已打开的页面、文字或截图。")
             }
@@ -317,7 +328,7 @@ public actor Library {
                 final = fetch.finalURL
                 guard let decoded = WebAccess.decode(fetch.data) else { throw Problem("无法识别网页编码。") }
                 html = decoded
-                origin = "公开链接"
+                origin = fetch.type == "application/json" ? "官方 oEmbed 公开元数据" : "公开链接"
             }
             if let html, !options.sourceOnly {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
@@ -339,7 +350,7 @@ public actor Library {
         } catch {
             try Task.checkCancellation()
             c.bodyResult = .failed
-            c.warnings.append("未取得网页，请检查网络、重试或从 Safari 分享已打开的页面。")
+            c.warnings.append((error as? Problem)?.message ?? "未取得网页，请检查网络、重试或从 Safari 分享已打开的页面。")
         }
         if c.bodyResult == .failed, let link {
             let source = PageAdapter.forURL(link)

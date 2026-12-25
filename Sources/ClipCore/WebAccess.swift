@@ -30,7 +30,9 @@ enum WebAccess {
 
     private static func resolve(_ host:String) -> Bool {
         var result:UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host,nil,nil,&result) == 0, let first = result else { return false }
+        var hints = addrinfo()
+        hints.ai_flags = AI_ADDRCONFIG
+        guard getaddrinfo(host,nil,&hints,&result) == 0, let first = result else { return false }
         defer { freeaddrinfo(first) }
         var cursor = result
         while let node = cursor {

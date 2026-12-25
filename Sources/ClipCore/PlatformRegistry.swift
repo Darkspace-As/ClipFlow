@@ -21,9 +21,9 @@ public struct PlatformDefinition {
         self.selectors = selectors
     }
 
-    public var shareOnly: Bool { ["moments","channels","qzone","discord","snapchat"].contains(id) }
+    public var shareOnly: Bool { ["moments","channels","qzone","discord"].contains(id) }
     func acceptsNetwork(_ url:URL) -> Bool {
-        if id == "snapchat" { return url.path.wholeMatch(of:#//spotlight/[A-Za-z0-9_-]+/?/#) != nil }
+        if id == "snapchat" { return url.path.wholeMatch(of:#//(?:@[A-Za-z0-9_.-]+/)?spotlight/[A-Za-z0-9_-]+/?/#) != nil }
         guard !shareOnly else { return false }
         if id == "telegram" {
             // Public channel permalinks only. Never resolve invite codes or private /c/ links.
@@ -79,7 +79,7 @@ public enum PlatformRegistry {
         .init(23, "hupu", "虎扑", "hupu.com", "", "讨论", "^/([0-9]+)\\.html$", ".post-message, .thread-content"),
         .init(24, "nga", "NGA玩家社区", "nga.cn nga.178.com ngabbs.com", "", "讨论", "", "#postcontent0, .postcontent"),
         .init(25, "taptap", "TapTap", "taptap.cn taptap.com", "", "游戏", "^/(app/[0-9]+|moment/[0-9]+|topic/[0-9]+)(?=/|$)", ".app-description, .moment-content, .topic-content"),
-        .init(26, "3839", "好游快爆", "3839.com 3839app.com", "", "游戏", "^/(wenda/[0-9]+/[0-9]+)\\.htm$", ".game-intro, .game_detail, .game-desc"),
+        .init(26, "3839", "好游快爆", "3839.com 3839app.com", "", "游戏", "^/(wenda/[0-9]+/[0-9]+)\\.htm$", ".artCon > .content, .game-intro, .game_detail, .game-desc"),
         .init(27, "miyoushe", "米游社", "miyoushe.com mys.mihoyo.com", "", "帖子", "^/([a-z]+/article/[0-9]+)(?=/|$)", ".mhy-article-page__content, .mhy-article__content"),
         .init(28, "gcores", "机核", "gcores.com", "", "文章", "^/((?:articles|radios|videos)/[0-9]+)(?=/|$)", ".original-content, .article-content, .richText"),
         .init(29, "jike", "即刻", "okjike.com", "", "帖子", "^/(?:originalPosts|originalPost)/([a-f0-9]+)(?=/|$)", ".post-content, .post-text, .text > .wrap"),
@@ -99,16 +99,16 @@ public enum PlatformRegistry {
         .init(43, "36kr", "36氪", "36kr.com", "", "新闻", "^/(?:zh/)?p/([0-9]+)(?=/|$)", ".articleDetailContent, .common-width, .article-content"),
         .init(44, "thepaper", "澎湃新闻", "thepaper.cn", "", "新闻", "^/newsDetail_forward_([0-9]+)(?=/|$)", ".news_txt, .newscontent, [class*=index_cententWrap]"),
         .init(45, "netease-news", "网易新闻", "www.163.com news.163.com m.163.com 3g.163.com sports.163.com money.163.com ent.163.com tech.163.com", "", "新闻", "/article/([A-Z0-9]+)\\.html(?=/|$)", ".post_body, #endText"),
-        .init(46, "tencent-news", "腾讯新闻", "news.qq.com new.qq.com view.inews.qq.com", "", "新闻", "/(?:rain/a|omn|a)/([A-Za-z0-9]+)(?=/|$)", ".rich_media_content, .content-article, .article-content"),
+        .init(46, "tencent-news", "腾讯新闻", "news.qq.com new.qq.com view.inews.qq.com", "", "新闻", "/(?:rain/a|omn|a|k)/([A-Za-z0-9]+)(?=/|$)", ".rich_media_content, .content-article, .article-content"),
         .init(47, "sohu-news", "搜狐新闻", "sohu.com", "", "新闻", "^/a/([0-9]+_[0-9]+)(?=/|$)", "#mp-editor, .article"),
         .init(48, "ifeng", "凤凰新闻", "ifeng.com", "", "新闻", "^/c/([A-Za-z0-9]+)(?=/|$)", ".main_content, #main_content, .article-content"),
         .init(49, "guancha", "观察者网", "guancha.cn", "", "新闻", "_([0-9]+)\\.shtml$", ".content.all-txt, .all-txt"),
-        .init(50, "zhidao", "百度知道", "zhidao.baidu.com", "", "问答", "^/question/([0-9]+/answer/[0-9]+|[0-9]+\\.html)$", ".best-text, .best-answer, .line.content"),
+        .init(50, "zhidao", "百度知道", "zhidao.baidu.com", "", "问答", "^/question/([0-9]+/answer/[0-9]+|[0-9]+\\.html)$", ".target-text, .best-text, .best-answer, .line.content"),
         .init(51, "dianping", "大众点评", "dianping.com", "", "地点", "^/((?:shop|review)/[A-Za-z0-9]+)(?=/|$)", ".shop-info .address, .shop-info, .review-words, .brief-info"),
         .init(52, "meituan", "美团", "meituan.com", "dpurl.cn", "地点", "^/(?:i/)?(?:meishi|poi)/(?:album/)?([0-9]+)(?=/|$)", ".pic-cont, .shop-info, .details"),
         .init(53, "ctrip", "携程旅行", "ctrip.com", "t.ctrip.cn", "旅行", "^/(sight/[^/]+/[0-9]+)\\.html$", ".article-content, .detailModuleRef, .poi-detail"),
         .init(54, "mafengwo", "马蜂窝", "mafengwo.cn mafengwo.com", "mfw.cn", "旅行", "^/(hotel/feature/[0-9]+/[0-9]+|(?:i|poi)/[0-9]+\\.html)(?=/|$)", ".vc_article, ._j_content_box, .summary"),
-        .init(55, "fliggy", "飞猪", "fliggy.com alitrip.com", "", "旅行", "", ".detail-content, .product-desc"),
+        .init(55, "fliggy", "飞猪", "fliggy.com alitrip.com market.m.taobao.com/app/trip/rx-fliggy-geo/pages/detail", "", "旅行", "", ".detail-content, .product-desc"),
         .init(56, "xiaoyuzhou", "小宇宙", "xiaoyuzhoufm.com", "", "播客", "^/((?:episode|podcast)/[a-zA-Z0-9]+)(?=/|$)", ".sn-content article, .episode-description, .show-notes"),
         .init(57, "ximalaya", "喜马拉雅", "ximalaya.com", "xima.tv", "播客", "^/((?:sound|album)/[0-9]+)(?=/|$)", ".sound-intro, .album-intro, .rich-text"),
         .init(58, "netease-music", "网易云音乐", "music.163.com", "163cn.tv", "音乐", "", ".n-cdplay .cnt, .f-brk.desc"),
@@ -123,7 +123,7 @@ public enum PlatformRegistry {
         .init(67, "reddit", "Reddit", "reddit.com", "redd.it", "讨论", "/comments/([A-Za-z0-9]+)(?=/|$)", "shreddit-post [slot=text-body], .sitetable.linklisting .usertext-body, [data-test-id=post-content]"),
         .init(68, "pinterest", "Pinterest", "pinterest.com pinterest.co.uk pinterest.ca pinterest.jp", "pin.it", "图片", "/pin/(?:[^/]*--)?([0-9]+)(?=/|$)", "[data-test-id=main-pin-description-text], [data-test-id=pinDescription]"),
         .init(69, "tumblr", "Tumblr", "tumblr.com", "tmblr.co", "图文", "^/(?:post|[^/]+)/([0-9]+)(?=/|$)", ".post-body, .post-content"),
-        .init(70, "snapchat", "Snapchat", "snapchat.com", "t.snapchat.com", "视频", "^/spotlight/([A-Za-z0-9_-]+)(?=/|$)", ".spotlight-description"),
+        .init(70, "snapchat", "Snapchat", "snapchat.com", "t.snapchat.com", "视频", "^/(?:@[A-Za-z0-9_.-]+/)?spotlight/([A-Za-z0-9_-]+)(?=/|$)", ".spotlight-description"),
         .init(71, "linkedin", "LinkedIn", "linkedin.com", "lnkd.in", "帖子", "/feed/update/urn:li:activity:([0-9]+)(?=/|$)", ".article-main__content, .commentary"),
         .init(72, "bluesky", "Bluesky", "bsky.app", "", "帖子", "^/profile/([^/]+/post/[A-Za-z0-9]+)(?=/|$)", "[data-testid=postText]"),
         .init(73, "mastodon", "Mastodon", "mastodon.social mastodon.online fosstodon.org mstdn.jp infosec.exchange hachyderm.io", "", "帖子", "^/@[^/]+/([0-9]+)(?=/|$)", ".status__content, .entry-content"),
@@ -196,6 +196,6 @@ public enum PlatformRegistry {
 
     /// Opt-in label for private content which has no publicly identifiable URL.
     static func provided(_ text:String) -> PlatformDefinition? {
-        all.first { $0.shareOnly && (text.hasPrefix("【" + $0.name + "】") || text.hasPrefix("[" + $0.name + "]")) }
+        Inbox.privateSource(text).flatMap { byName[$0] }
     }
 }

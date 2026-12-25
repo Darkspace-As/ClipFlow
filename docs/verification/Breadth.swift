@@ -1,5 +1,5 @@
 import Foundation
-import ClipCore
+@testable import ClipCore
 import Intake
 
 // Only run on the public examples in samples/*.tsv. Never emit page text, tokens or redirect URLs.
@@ -8,7 +8,7 @@ private final class Probe: WebClient {
     func get(_ url:URL, image:Bool) async throws -> Fetch {
         do {
             let reply = try await PublicWeb().get(url,image:image)
-            if !image { transport = "html" }
+            if !image { transport = reply.type == "application/json" ? "oembed" : "html" }
             return reply
         } catch {
             if !image {
@@ -36,13 +36,23 @@ private final class Probe: WebClient {
         let inbox = Inbox(root:dir)
         let env = ProcessInfo.processInfo.environment
         let probe = Probe()
-        let id = try inbox.enqueue("「" + args[2] + "」")
-        guard let input = try inbox.list().first, input.id == id, input.link == args[2] else { exit(3) }
-        var incoming = input
+        let receipt = try inbox.start()
+        receipt.input.text = "「" + args[2] + "」"
+        receipt.input.link = Inbox.links(receipt.input.text).first
         if let path = env["CLIPFLOW_HTML_FILE"] {
-            incoming.html = try String(contentsOfFile:path,encoding:.utf8)
-            probe.transport = "offline"
+            let data = try Data(contentsOf:URL(fileURLWithPath:path))
+            if path.hasSuffix(".json") {
+                guard let card = EmbedCard.decode(data,source:url) else { exit(4) }
+                receipt.input.html = String(decoding:card.data,as:UTF8.self)
+                probe.transport = "offline-oembed"
+            } else {
+                guard let html = WebAccess.decode(data) else { exit(4) }
+                receipt.input.html = html
+                probe.transport = "offline"
+            }
         }
+        let id = try receipt.commit()
+        guard let incoming = try inbox.list().first, incoming.id == id, incoming.link == args[2] else { exit(3) }
         var options = Options()
         options.pictures = env["CLIPFLOW_IMAGES"] == "1"
         options.mode = .first

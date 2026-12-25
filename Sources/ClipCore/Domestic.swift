@@ -232,6 +232,6 @@ extension PageAdapter {
 
 extension Element {
     var pictureSource: String? {
-        field("data-original") ?? field("data-src") ?? field("data-lazy-src") ?? field("src")
+        field("data-original") ?? field("data-src") ?? field("data-lazy-src") ?? field("lz_src") ?? field("src")
     }
 }

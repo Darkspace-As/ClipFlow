@@ -6,6 +6,10 @@ extension PageAdapter {
     /// plausible candidates falls back to the page's own card instead of the first.
     func platformRoot(_ doc:Document, url:URL?) throws -> Element? {
         try doc.select(".related-posts,.recommended-posts,.recommend-list,.post-recommend,.related-articles,.advertisement,.ad-container,.sidebar,.comment-list,.comments,#comments,[role=banner],[role=navigation],ins.adsbygoogle").remove()
+        if definition?.id == "zhidao", let link = url, let id = contentID(link)?.components(separatedBy:"/answer/").last,
+           id.wholeMatch(of:#/[0-9]+/#) != nil {
+            return try doc.select("#target-content-\(id)").first()
+        }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
         var selectors = body.components(separatedBy:", ")
@@ -35,6 +39,7 @@ extension PageAdapter {
         let selector:String
         switch definition?.id {
         case "wechat": selector = "#js_name"
+        case "3839": selector = ".artInfo .sp3"
         case "bilibili": selector = ".up-name, .username"
         case "weibo": selector = ".card-wrap .name, .weibo-top .m-text-cut"
         case "zhihu": selector = ".AuthorInfo-name"
@@ -105,5 +110,46 @@ extension PageAdapter {
               let body = try SwiftSoup.parseBodyFragment(raw).body() else { return nil }
         try body.select("script,style,noscript,nav,aside,footer,form,iframe,object,embed,svg,template,[hidden],[aria-hidden=true],.advertisement,.related-posts").remove()
         return (body,cover)
+    }
+}
+
+extension PageAdapter {
+    /// Only read JSON published for the exact item. No executable assignments,
+    /// media stream addresses, app state, cookies or accounts are copied.
+    func publicDetails(_ doc:Document,clip:inout Clip) throws -> (text:String,cover:String?,result:Outcome)? {
+        guard let id = clip.sourceID else { return nil }
+        func state(_ key:String) throws -> JSON? {
+            let candidates = try doc.select("script#"+key+"[type='application/json']")
+            guard candidates.size() == 1, let text = try candidates.first()?.html(), text.utf8.count <= 2 << 20 else { return nil }
+            return try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? JSON
+        }
+        switch definition?.id {
+        case "tiktok":
+            guard let json = try state("__UNIVERSAL_DATA_FOR_REHYDRATION__"),
+                  let scope = json["__DEFAULT_SCOPE__"] as? JSON,
+                  let video = scope["webapp.video-detail"] as? JSON, video.int("statusCode") == 0,
+                  let info = video["itemInfo"] as? JSON, let item = info["itemStruct"] as? JSON,
+                  item.str("id") == id, let text = item.str("desc").blankNil,
+                  ["secret","privateItem","forFriend","isProhibited","takeDown"].allSatisfy({ item.int($0) == 0 })
+            else { return nil }
+            let user = item["author"] as? JSON
+            clip.title = String(text.prefix(120))
+            clip.author = user?.str("nickname").blankNil
+            clip.handle = user?.str("uniqueId").blankNil
+            if let seconds = item.int("createTime"), seconds > 0 {
+                clip.publishedText = ISO8601DateFormatter().string(from:Date(timeIntervalSince1970:Double(seconds)))
+            }
+            return (text, (item["video"] as? JSON)?.str("cover").blankNil,.saved)
+        case "strava":
+            guard id.hasPrefix("segments/"), let json = try state("__NEXT_DATA__"),
+                  let props = json["props"] as? JSON, let page = props["pageProps"] as? JSON,
+                  let segment = page["segment"] as? JSON, "segments/" + segment.str("id") == id,
+                  let metadata = segment["metadata"] as? JSON, let title = metadata.str("name").blankNil,
+                  let location = segment["startLocation"] as? JSON, let place = location.str("displayLocation").blankNil,
+                  let activity = metadata.str("activityType").blankNil else { return nil }
+            clip.title = title
+            return ("路段类型 · " + activity + "\n\n起点 · " + place,nil,.partial)
+        default: return nil
+        }
     }
 }

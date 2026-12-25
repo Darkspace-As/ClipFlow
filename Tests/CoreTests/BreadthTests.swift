@@ -95,9 +95,10 @@ final class BreadthTests:XCTestCase {
             XCTAssertNotNil(clip.sharedText)
             try await library.save(clip)
         }
-        try inbox.enqueue("【微信朋友圈】本人提供的说明")
+        try inbox.enqueue("【微信朋友圈】本人提供的说明 https://www.example.org/embedded")
         let manual = try await library.prepare(inbox.list()[0])
         XCTAssertEqual(manual.platformID,"moments")
+        XCTAssertNil(manual.original)
         XCTAssertEqual(manual.provenance,"用户指定来源")
         let record = try await library.save(manual)
         let reopened = try BundleIO.check(library.saved(record.id))
@@ -126,5 +127,32 @@ final class BreadthTests:XCTestCase {
         XCTAssertEqual(mix.bodyResult,.partial)
         let raw = Data("<meta charset=gbk>".utf8) + Data([0xd6,0xd0,0xce,0xc4])
         XCTAssertEqual(WebAccess.decode(raw),"<meta charset=gbk>中文")
+    }
+
+    func testEmbedAndJSONBoundaries() async throws {
+        let source = URL(string:"https://vimeo.com/12345")!
+        let data = Data(#"{"provider_name":"Vimeo","video_id":12345,"type":"video","title":"A & B","description":"Real summary","html":"<script>bad</script>","thumbnail_url":"https://cdn.example.org/a.jpg"}"#.utf8)
+        let card = try XCTUnwrap(EmbedCard.decode(data,source:source))
+        XCTAssertFalse(String(decoding:card.data,as:UTF8.self).contains("<script"))
+        XCTAssertNil(EmbedCard.decode(data,source:URL(string:"https://vimeo.com/12346")!))
+        XCTAssertNil(EmbedCard.request(for:URL(string:"https://vimeo.com/12345?h=unlisted")!))
+        XCTAssertNil(EmbedCard.request(for:URL(string:"https://vimeo.com/12345/private")!))
+        let tiktok = URL(string:"https://www.tiktok.com/@name/video/234")!
+        let html = """
+        <title>TikTok - Make Your Day</title><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">
+        {"__DEFAULT_SCOPE__":{"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{"id":"234","desc":"First post","author":{"nickname":"Maker"},"video":{"cover":"/c.jpg","playAddr":"/stream"},"secret":false,"privateItem":false,"forFriend":false,"isProhibited":false,"takeDown":0}}}}}
+        </script>
+        """
+        func parsed(_ page:String) async throws -> Clip {
+            try await PageAdapter.forURL(tiktok).parse(html:page,url:tiktok,original:tiktok.absoluteString,mode:.none,limit:0)
+        }
+        let video = try await parsed(html)
+        XCTAssertEqual(video.markdown,"First post")
+        XCTAssertEqual(video.author,"Maker")
+        XCTAssertEqual(video.assets.compactMap(\.source),["https://www.tiktok.com/c.jpg",tiktok.absoluteString])
+        for changed in [html.replacingOccurrences(of:"234",with:"235"),html.replacingOccurrences(of:"false",with:"true")] {
+            let result = try await parsed(changed)
+            XCTAssertTrue(result.markdown.isEmpty && result.assets.isEmpty)
+        }
     }
 }

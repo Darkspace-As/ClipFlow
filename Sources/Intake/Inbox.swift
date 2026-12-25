@@ -59,7 +59,17 @@ public struct Inbox {
     }
     #endif
 
+    /// A user can explicitly label a private text receipt. URLs embedded in
+    /// that text stay in the receipt instead of creating network jobs.
+    public static func privateSource(_ text:String) -> String? {
+        let label = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        return ["微信朋友圈","微信视频号","QQ空间","Discord","Snapchat","Telegram"].first {
+            label.hasPrefix("【" + $0 + "】") || label.hasPrefix("[" + $0 + "]")
+        }
+    }
+
     public static func links(_ text: String) -> [String] {
+        if privateSource(text) != nil { return [] }
         var seen = Set<String>()
         return text.matches(of: #/(?i:https?)://[^\s<>"“”，。！？、；「」《》【】（）]+/#).compactMap {
             var value = String($0.output)

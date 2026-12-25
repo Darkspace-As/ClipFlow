@@ -58,6 +58,14 @@ struct PageAdapter: SourceAdapter {
         }
         switch definition.id {
         case "nga" where url.path == "/read.php": return digits("tid")
+        case "twitch" where host == "clips.twitch.tv" && url.pathComponents.count == 2 && url.path != "/embed":
+            return "clip/" + url.lastPathComponent
+        case "google-maps":
+            guard let place = items.first(where:{ ["query_place_id","destination_place_id"].contains($0.name) })?.value,
+                  place.wholeMatch(of:#/[A-Za-z0-9_-]{5,256}/#) != nil,
+                  url.path == "/maps/search" else { return nil }
+            return "place/" + place
+        case "weibo" where host == "m.weibo.cn" && url.path == "/status": return digits("id")
         case "hackernews" where url.path == "/item": return digits("id")
         case "steam" where url.path.hasPrefix("/sharedfiles/filedetails"): return digits("id")
         case "fliggy" where host == "wiki.fliggy.com" && url.path == "/detail": return digits("id").map { "wiki/" + $0 }
@@ -73,7 +81,7 @@ struct PageAdapter: SourceAdapter {
         }
         if name == "小黑盒", let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "link_id"})?.value,
            id.wholeMatch(of:#/(?:[0-9]+|[a-fA-F0-9]{12})/#) != nil { return id }
-        if name == "YouTube", url.path == "/watch",
+        if name == "YouTube", url.path == "/watch", items.filter({ $0.name == "v" }).count == 1,
            let id = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "v"})?.value,
            id.wholeMatch(of: #/[\w-]{11}/#) != nil { return id }
         guard !idPattern.isEmpty, let regex = try? NSRegularExpression(pattern:idPattern),
@@ -106,6 +114,7 @@ struct PageAdapter: SourceAdapter {
         c.canonical = url?.absoluteString
         if let canonical = md.resolve(get("link[rel=canonical]","href")), let parsed = URL(string:canonical),
            parsed.host == url?.host, parsed.path != "/" || url?.path == "/",
+           definition == nil || (url.flatMap(contentID) == contentID(parsed) && (contentID(parsed) != nil || url?.path == parsed.path)),
            url?.query == nil || url?.query == parsed.query { c.canonical = canonical }
         c.sourceID = url.flatMap(contentID) ?? original.flatMap { URL(string:$0) }.flatMap(contentID)
         if name == "抖音", let url, original != url.absoluteString, url.host == "www.iesdouyin.com",
@@ -163,9 +172,15 @@ struct PageAdapter: SourceAdapter {
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
         if broad {
+            if definition?.id == "3839" { c.publishedText = c.publishedText ?? get(".artInfo .sp1") }
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
             c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
+        }
+        if let details = try publicDetails(doc,clip:&c) {
+            artwork = details.cover
+            c.markdown = details.text.replacingOccurrences(of:"<",with:"&lt;")
+            c.bodyResult = details.result
         }
         if let supplement = try supplement(doc,schema:schema,clip:&c) {
             fragment = supplement.body
@@ -220,7 +235,7 @@ struct PageAdapter: SourceAdapter {
             return failure
         }
         let inaccessible = name == "小黑盒" && (try? doc.select(".post-unavailable, .tcaptcha-transform, .login-required").first()) != nil
-        if blocked || gate || inaccessible || (fragment == nil && pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil && meta("twitter:description") == nil && meta("description") == nil) {
+        if blocked || gate || inaccessible || (fragment == nil && c.markdown.isEmpty && pageText.isEmpty && schema.data.isEmpty && douyin == nil && red == nil && meta("og:description") == nil && meta("twitter:description") == nil && meta("description") == nil) {
             return unavailable()
         }
         if name == "小黑盒" {
@@ -381,7 +396,7 @@ struct PageAdapter: SourceAdapter {
         if let description = red?.body ?? douyin?.text {
             c.markdown = description.replacingOccurrences(of:"<",with:"&lt;")
             c.bodyResult = .saved
-        } else if let root {
+        } else if let root, c.markdown.isEmpty {
             c.markdown = try md.render(root).trimmingCharacters(in:.whitespacesAndNewlines)
             if !c.markdown.isEmpty { c.bodyResult = .saved }
         }
@@ -463,7 +478,7 @@ struct PageAdapter: SourceAdapter {
             return unavailable()
         }
         if broad, c.markdown.isEmpty {
-            if looksLikeHome(c.title) { return unavailable() }
+            if looksLikeHome(c.title) || c.title == url?.host { return unavailable() }
             if !md.assets.contains(where:{ [.image,.video,.cover,.thumbnail].contains($0.role) }) {
                 c.bodyResult = .failed
             }
