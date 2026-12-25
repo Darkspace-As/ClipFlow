@@ -11,6 +11,32 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testPageDetailsAreScopedToUniqueMerchantOrItem() async throws {
+        let product = "www.ebay.com/itm/12345"
+        let html = """
+        <link rel=canonical href="https://\(product)"><meta property="og:description" content="Original">
+        <div id=descItemNumber>12345</div>
+        <div id=mainContent><div id=vi-mskumap-none><span id=prcIsum itemprop=price content="24.50">24.50</span>
+        <span itemprop=priceCurrency content="EUR"></span></div></div>
+        <aside><span itemprop=price content="888">Other listing</span></aside>
+        """
+        let original = try await parse(product,html)
+        XCTAssertEqual(original.sourceDetails,"页面标价 24.50 EUR")
+        XCTAssertTrue(original.matches("24.50"))
+        XCTAssertFalse(original.matches("888"))
+        let switched = try await parse("www.ebay.com/itm/56789",html)
+        XCTAssertEqual(switched.bodyResult,.failed)
+        let other = try await parse(product,html.replacingOccurrences(of:">12345<",with:">56789<"))
+        XCTAssertNil(other.sourceDetails)
+        let merchant = "www.yelp.com/biz/store"
+        let wrong = try await parse(merchant,"""
+        <meta property="og:url" content="https://www.yelp.com/biz/other">
+        <div class=map-box-address><address>Wrong address</address></div>
+        """)
+        XCTAssertEqual(wrong.bodyResult,.failed)
+        XCTAssertTrue(wrong.markdown.isEmpty)
+    }
+
     func testPublicGameShareBindsScreenshotsAndExcludesPlayer() async throws {
         let path = "api.xiaoheihe.cn/game/get_game_detail_share/?steam_appid=321"
         let html = """

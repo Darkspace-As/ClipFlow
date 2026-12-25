@@ -125,6 +125,7 @@ public enum BundleIO {
         if let date = c.publishedText { lines.append("发布 · " + date) }
         if let date = c.modifiedText { lines.append("编辑信息 · \(date)") }
         if let date = c.uploadedText { lines.append("来源上传时间 · " + date) }
+        if let facts = c.sourceDetails { lines.append("页面资料 · " + Clip.sharedLiteral(facts)) }
         if let url = c.original { lines.append("[查看原文](\(url))") }
         if c.excerptOnly == true {
             lines.append("## 选文（非全文）")

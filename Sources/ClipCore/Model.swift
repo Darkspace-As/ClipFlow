@@ -145,6 +145,8 @@ public struct Clip: Codable, Identifiable {
     public var profile: String?
     public var publishedText: String?
     public var uploadedText: String?
+    /// Public page facts at capture time. Kept apart from edited prose and notes.
+    public var sourceDetails: String?
     public var published: Date?
     public var modified: Date?
     public var modifiedText: String?
@@ -238,6 +240,7 @@ public struct Clip: Codable, Identifiable {
     public func matches(_ search: String) -> Bool {
         guard !search.isEmpty else { return true }
         if personal.cardDescription?.localizedCaseInsensitiveContains(search) == true { return true }
+        if [sourceDetails,handle,sourceID].contains(where:{ $0?.localizedCaseInsensitiveContains(search) == true }) { return true }
         let fields = [title, displayTitle, displayBody, markdown, correction ?? "", author ?? "", displayAuthor ?? "",
                       original ?? "", excerptSource ?? "", ocr, selection ?? "", sharedText ?? "", platform, personal.space ?? "",
                       personal.notes, personal.tags, personal.highlights, personal.collection]

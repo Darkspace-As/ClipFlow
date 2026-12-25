@@ -535,6 +535,9 @@ private struct ReadingPage: View {
                 if let date = clip.published { LabeledContent("发布时间", value: date.formatted()) }
                 if let edited = clip.modifiedText { LabeledContent("编辑信息", value: edited) }
                 if let date = clip.uploadedText { LabeledContent("来源上传时间", value: date) }
+                if let facts = clip.sourceDetails {
+                    LabeledContent("页面资料") { Text(verbatim: facts).textSelection(.enabled) }
+                }
             }
             Section("本机收藏") {
                 if let text = clip.personal.cardDescription {

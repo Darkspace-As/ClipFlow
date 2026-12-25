@@ -160,7 +160,11 @@ private final class Probe: WebClient {
         let checked = try BundleIO.check(folder)
         let md = try String(contentsOf:folder.appendingPathComponent("article.md"),encoding:.utf8)
         try require(checked.title == c.title && checked.original == c.original && checked.canonical == c.canonical)
-        try require(checked.uploadedText == c.uploadedText)
+        try require(checked.uploadedText == c.uploadedText && checked.sourceDetails == c.sourceDetails)
+        if let facts = checked.sourceDetails {
+            try require(md.contains(Clip.sharedLiteral(facts)))
+            try require(checked.matches(facts))
+        }
         if let uploaded = c.uploadedText { try require(md.contains(uploaded)) }
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
@@ -205,10 +209,18 @@ private final class Probe: WebClient {
                 try require(checked.markdown.contains("Cosplay all day") && checked.markdown.contains("Collection for more finds"))
                 try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:6))
                 try require(!checked.markdown.contains("Share This") && !checked.markdown.contains("Blog-author-block"))
+            case ("ebay", "381228738769"):
+                try require(checked.sourceDetails == "成色 New · 页面标价 349.99 USD")
+                try require(checked.matches("349.99") && checked.author == "bestchoiceproducts")
+            case ("yelp", "boba-guys-san-francisco-4"):
+                try require(checked.sourceDetails?.contains("Bubble Tea") == true && checked.matches("967-2622"))
+                try require(checked.markdown.contains("3491") && checked.author == nil)
             case ("codepen", "wrPKgL"):
+                try require(checked.matches("purnama_A") && checked.matches("wrPKgL"))
                 try require(checked.handle == "purnama_A" && checked.bodyResult == .partial)
                 try require(checked.pictures.filter { $0.role != .icon }.map(\.role) == [.thumbnail] && checked.markdown.contains("drag and drop"))
             case ("dribbble", "18895539"):
+                try require(checked.sourceDetails == "分享预览图 1600 × 1200")
                 try require(checked.author == "Phenomenon Studio" && checked.handle == "phenomenonstudio")
                 try require(checked.profile == "https://dribbble.com/phenomenonstudio" && checked.pictures.filter { [.image,.cover,.thumbnail].contains($0.role) }.count == 7)
             case ("zhidao", "daily/4076"):
@@ -233,6 +245,7 @@ private final class Probe: WebClient {
                 try require(checked.author == "夏曼波" && checked.publishedText == "2026-12-25 11:21:41")
                 try require(checked.published != nil && checked.markdown.contains("方向盘加热"))
             case ("zhidao", "1551795850018152027/answer/4494525567"):
+                try require(checked.title == "带父母旅行需要注意什么？" && checked.matches("4494525567"))
                 try require(checked.author == "繁星" && checked.publishedText == "2023-10-12")
                 try require(checked.markdown.contains("带父母旅行") && checked.handle != nil)
                 try require(checked.profile == "https://zhidao.baidu.com/usercenter?uid=" + (checked.handle ?? ""))

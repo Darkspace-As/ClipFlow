@@ -652,6 +652,61 @@ extension PageAdapter {
         return link
     }
 
+    /// Keep only facts from one identified work. Ignore prices in related
+    /// products, unscoped reviews and secondary shop addresses.
+    func pageFacts(_ doc:Document, url:URL, id:String, site:String) throws -> String? {
+        guard let declared = try doc.select("head meta[property='og:url'], head link[rel=canonical]").first(),
+              let raw = declared.field("content") ?? declared.field("href"),
+              let address = URL(string:raw), address.host == url.host, contentID(address) == id else { return nil }
+        func one(_ css:String, _ attribute:String? = nil) throws -> String? {
+            let nodes = try doc.select(css)
+            guard nodes.size() == 1, let node = nodes.first() else { return nil }
+            var cursor:Element? = node
+            while let current = cursor {
+                if current.hasAttr("hidden") || current.field("aria-hidden") == "true" ||
+                   current.hasClass("hidden") || current.hasClass("recommendations") { return nil }
+                cursor = current.parent()
+            }
+            let text = try attribute.map { try node.attr($0) } ?? node.text()
+            guard text.count <= 120, !text.contains("://"), !text.contains("<"),
+                  text.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+            return text.blankNil
+        }
+        var facts:[String] = []
+        switch site {
+        case "ebay" where url.path.hasPrefix("/itm/"):
+            guard try one("#descItemNumber") == id else { return nil }
+            if let condition = try one("#mainContent #vi-itm-cond[itemprop=itemCondition]") {
+                facts.append("成色 " + condition)
+            }
+            if let price = try one("#mainContent #vi-mskumap-none #prcIsum[itemprop=price]","content"),
+               price.wholeMatch(of:#/[0-9]{1,14}(?:\.[0-9]{1,6})?/#) != nil,
+               let currency = try one("#mainContent #vi-mskumap-none [itemprop=priceCurrency]","content"),
+               currency.wholeMatch(of:#/[A-Z]{3}/#) != nil {
+                facts.append("页面标价 " + price + " " + currency)
+            }
+        case "yelp" where url.path.hasPrefix("/biz/"):
+            guard try one(".biz-page-header h1.biz-page-title") != nil,
+                  try one(".mapbox-container .map-box-address address") != nil else { return nil }
+            if let categories = try one(".biz-page-header .category-str-list") {
+                facts.append("类别 " + categories)
+            }
+            if let phone = try one(".mapbox-container .biz-phone"),
+               phone.wholeMatch(of:#/[+()0-9 .-]{6,30}/#) != nil {
+                facts.append("商户电话 " + phone)
+            }
+        case "dribbble" where url.path.hasPrefix("/shots/"):
+            guard try doc.select(".shot-page-container").size() == 1,
+                  let width = try one("head meta[property='og:image:width']","content"),
+                  let height = try one("head meta[property='og:image:height']","content"),
+                  width.wholeMatch(of:#/[1-9][0-9]{0,4}/#) != nil,
+                  height.wholeMatch(of:#/[1-9][0-9]{0,4}/#) != nil else { return nil }
+            facts.append("分享预览图 " + width + " × " + height)
+        default: return nil
+        }
+        return facts.joined(separator:" · ").blankNil
+    }
+
     /// Only visible place details, not the viewport, suggestions or nearby businesses.
     func placeDetails(_ doc: Document, url: URL?, clip: inout Clip) throws {
         if definition?.id == "tripadvisor", let url,

@@ -36,12 +36,12 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "腾讯视频", "QQ音乐", "Yelp", "eBay", "Vimeo": return "breadth/1.1"
-        case "Dribbble", "CodePen", "腾讯新闻", "Reddit": return "breadth/1.2"
-        case "百度知道", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
+        case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo": return "breadth/1.1"
+        case "Yelp", "eBay", "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "Dribbble", "CodePen", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
-        case "米游社": return "breadth/1.4"
+        case "百度知道", "米游社": return "breadth/1.4"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -255,7 +255,7 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","reddit"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","reddit","yelp","ebay"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -479,6 +479,9 @@ struct PageAdapter: SourceAdapter {
                 c.title = meta("twitter:title") ?? schema.data.str("name").blankNil ?? heading ?? c.title
             }
             switch definition?.id {
+            case "zhidao":
+                let headings = try doc.select("h1.wgt-header-title-text")
+                if headings.size() == 1, let title = try headings.first()?.text().blankNil { c.title = title }
             case "lofter" where url?.path == "/selection":
                 c.title = c.title.components(separatedBy:"| LOFTER").first?.blankNil ?? c.title
             case "miyoushe": c.title = get(".mhy-article-page__title h1") ?? c.title
@@ -754,6 +757,10 @@ struct PageAdapter: SourceAdapter {
         var caption: String?
         var displayedCount:Int?
         c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil) ?? c.modified
+        if let id = c.sourceID, let url, let site = definition?.id,
+           ["dribbble","yelp","ebay"].contains(site), !id.hasPrefix("topic/") {
+            c.sourceDetails = try pageFacts(doc,url:url,id:id,site:site)
+        }
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var lockedThread = name == "小黑盒" && doc.body()?.field("data-clipflow-restricted") == "comments"
         if name == "小黑盒" {
@@ -1099,7 +1106,10 @@ struct PageAdapter: SourceAdapter {
         if definition?.id == "codepen", let shot = poster, URL(string:shot)?.host == "shots.codepen.io" {
             if let id = c.sourceID, let path = URL(string:shot)?.path,
                let key = path.wholeMatch(of:#//[A-Za-z0-9_-]+/pen/([a-zA-Z0-9-]+)-[0-9]+\.(?:jpg|png|webp)/#),
-               key.1 == id { _ = md.add(shot,.thumbnail,nil) }
+               key.1 == id, let address = URL(string:shot), PublicWeb.allowed(address) {
+                _ = md.add(shot,.thumbnail,nil)
+                if let account = c.handle { c.sourceDetails = "Pen 账号 @" + account }
+            }
             poster = nil
         }
         if poster != thumbnail { _ = md.add(poster, (name == "YouTube" || vimeoCard) ? .thumbnail : .cover, nil) }
