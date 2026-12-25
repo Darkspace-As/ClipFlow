@@ -12,6 +12,11 @@ struct CaptureList:View {
     @State private var importing = false
     @State private var screenshots = false
     @State private var bookmarks = false
+    @State private var restoring = false
+    private var importTypes:[UTType] {
+        if restoring { return [.zip,.folder] }
+        return bookmarks ? [.html,.plainText] : [.data,.folder]
+    }
     @State private var camera = false
     @State private var discard:Input?
     @State private var onlyLink = false
@@ -56,7 +61,7 @@ struct CaptureList:View {
                         Button("照片、文件或本地视频") { choose() }
                         Button("截图与文字识别") { choose(ocr:true) }
                         Button("HTML 书签或链接列表") { choose(links:true) }
-                        Button("恢复单篇、批量 ZIP 或单篇目录") { choose() }
+                        Button("恢复单篇、批量 ZIP 或单篇目录") { choose(restore:true) }
                         Button("相机快照") {
                             guard UIImagePickerController.isSourceTypeAvailable(.camera) else { store.alert = "这台设备没有可用相机。"; return }
                             Task {
@@ -97,13 +102,22 @@ struct CaptureList:View {
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
             if store.busy {
                 HStack {
-                    ProgressView("正在复制或校验…")
+                    ProgressView(restoring ? "正在校验并恢复…" : "正在复制或校验…")
                     Spacer()
                     Button("取消") { store.cancelImport() }
                 }
+            } else if let summary = store.restoredSummary {
+                VStack(alignment:.leading,spacing:10) {
+                    Label(summary,systemImage:"checkmark.circle")
+                    HStack {
+                        Button("查看收藏") { store.restoredSummary = nil; store.go(.favorites) }
+                        Spacer()
+                        Button("关闭") { store.restoredSummary = nil }
+                    }.buttonStyle(.borderless)
+                }
             }
             Section {
-                if store.queue.isEmpty {
+                if store.queue.isEmpty && !store.busy && !store.loadingLibrary && store.restoredSummary == nil {
                     ContentUnavailableView("没有待确认内容",systemImage:"tray",description:Text("也可以从 Safari 或照片分享给摘存。"))
                 }
                 ForEach(store.queue) { input in
@@ -138,7 +152,7 @@ struct CaptureList:View {
                 }
             }
         }
-        .fileImporter(isPresented:$importing,allowedContentTypes:bookmarks ? [.html,.plainText] : [.data,.folder],allowsMultipleSelection:true) { result in
+        .fileImporter(isPresented:$importing,allowedContentTypes:importTypes,allowsMultipleSelection:true) { result in
             do { store.receive(try result.get(),screenshots:screenshots,destination:folder,links:bookmarks) }
             catch { if (error as NSError).code != NSUserCancelledError { store.alert = error.localizedDescription } }
         }
@@ -214,7 +228,8 @@ struct CaptureList:View {
         default: try store.add(text,destination:folder,onlyLink:onlyLink)
         }
     }
-    func choose(ocr:Bool = false,links:Bool = false) {
+    func choose(ocr:Bool = false,links:Bool = false,restore:Bool = false) {
+        restoring = restore
         screenshots = ocr
         bookmarks = links
         importing = true

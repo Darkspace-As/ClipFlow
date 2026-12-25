@@ -19,12 +19,14 @@ extension URL {
 struct UTType {
     var identifier = "public.plain-text"
     let preferredFilenameExtension: String? = "txt"
+    static let url = Self(identifier:"public.url")
     static let fileURL = Self(identifier:"public.file-url")
     static let propertyList = Self(identifier:"com.apple.property-list")
 }
 struct NSItemProvider {
     let source: URL?
     var neverReturns = false
+    var registeredTypeIdentifiers = ["public.url"]
     let finished = DispatchGroup()
     func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
                   completionHandler:@escaping @Sendable (NSSecureCoding?,Error?) -> Void) {
@@ -33,6 +35,8 @@ struct NSItemProvider {
             if type == UTType.propertyList.identifier {
                 let result = ["url":"https://example.org/post","html":"<p>原文</p>","selection":"选区"]
                 completionHandler([NSExtensionJavaScriptPreprocessingResultsKey:result] as NSDictionary,nil)
+            } else if type == UTType.url.identifier, let source {
+                completionHandler(source.absoluteString.data(using:.utf8)! as NSData,nil)
             } else if let source {
                 completionHandler(source as NSURL,nil)
                 try! FileManager.default.removeItem(at:source)
@@ -60,6 +64,12 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
         let transfer = Transfer()
         precondition(sharedString(Data("分享文字".utf8)) == "分享文字")
         precondition(sharedURL(Data("https://example.org/a".utf8))?.path == "/a")
+        let preview = NSItemProvider(source:URL(string:"https://example.org/work"),registeredTypeIdentifiers:["public.url","public.jpeg"])
+        let main = try await transfer.webLink(preview)
+        precondition(main?.path == "/work")
+        let alternative = NSItemProvider(source:nil,registeredTypeIdentifiers:["public.url","public.jpeg"])
+        let fallback = try await transfer.webLink(alternative)
+        precondition(fallback == nil)
         let stalled = Task { @MainActor in
             try await transfer.webPage(NSItemProvider(source:nil,neverReturns:true))
         }

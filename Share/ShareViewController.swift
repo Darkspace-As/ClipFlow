@@ -113,18 +113,21 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
                                   let copied = try await copyFileURL(provider, plan: receipt.nextCopy()) {
                             try receipt.accept(copied)
+                        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                                  let url = try await webLink(provider) {
+                            // A link provider may advertise a preview bitmap as a
+                            // second representation. Keep the work URL in that case.
+                            if receipt.input.link == nil { receipt.input.link = url.absoluteString }
+                            else if url.absoluteString != receipt.input.link { extra.append(url.absoluteString) }
                         } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first(where: {
                             $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) || $0.conforms(to:.html)
                         }) {
                             try await copy(provider,type,receipt)
-                        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-                                  let url = try await value(provider, .url, decode: Self.sharedURL), url.web {
-                            if receipt.input.link == nil { receipt.input.link = url.absoluteString }
-                            else if url.absoluteString != receipt.input.link { extra.append(url.absoluteString) }
                         } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
                                   let text = try await value(provider, .plainText, decode: Self.sharedString) {
                             receipt.input.text += text + "\n"
-                        } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) }).first {
+                        } else if let type = provider.registeredTypeIdentifiers.compactMap({ UTType($0) })
+                            .first(where:{ !$0.conforms(to:.url) && $0 != .propertyList }) {
                             try await copy(provider,type,receipt)
                         } else { throw Problem("无法接收此附件，请从文件 App 导入。") }
                     }
@@ -176,12 +179,26 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
         return URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines))
     }
 
+    private func webLink(_ provider:NSItemProvider) async throws -> URL? {
+        do {
+            guard let url = try await value(provider,.url,decode:Self.sharedURL), url.web else { return nil }
+            return url
+        } catch {
+            try Task.checkCancellation()
+            // An optional URL representation can fail while the real file or
+            // text is available. Never persist an opaque URL as a local file.
+            if provider.registeredTypeIdentifiers.contains(where:{ $0 != UTType.url.identifier }) { return nil }
+            throw error
+        }
+    }
+
     private func webPage(_ provider: NSItemProvider) async throws -> SharedPage? {
         let key = NSExtensionJavaScriptPreprocessingResultsKey
         return try await value(provider, .propertyList) { item in
             guard let result = item as? [String: Any], let page = result[key] as? [String: Any] else { return nil }
-            return SharedPage(link: page["url"] as? String, html: page["html"] as? String,
-                              selection: page["selection"] as? String)
+            guard let raw = page["url"] as? String, let url = URL(string:raw), url.web else { return nil }
+            return SharedPage(link:url.absoluteString, html:page["html"] as? String,
+                              selection:page["selection"] as? String)
         }
     }
 

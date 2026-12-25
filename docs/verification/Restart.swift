@@ -9,6 +9,7 @@ import ClipCore
         let source = Library(inbox:inbox)
         let restored = Library(inbox:Inbox(root:dir.appendingPathComponent("restored")))
         let zip = dir.appendingPathComponent("article.zip")
+        let batch = dir.appendingPathComponent("library.zip")
         let step = CommandLine.arguments[2]
         print("Process",ProcessInfo.processInfo.processIdentifier,step)
         switch step {
@@ -38,14 +39,22 @@ import ClipCore
             let tmp = try await source.export(c,zipped:true)
             try FileManager.default.copyItem(at:tmp,to:zip)
             try FileManager.default.removeItem(at:tmp.deletingLastPathComponent())
-            _ = try await source.restore(zip)
+            _ = try await source.restoreExport(zip)
+            let collection = try await source.batchExport([c],organized:true)
+            try FileManager.default.moveItem(at:collection,to:batch)
+            try FileManager.default.removeItem(at:collection.deletingLastPathComponent())
         case "restore":
             let prior = try await restored.entries()
             precondition(prior.isEmpty)
-            _ = try await restored.restore(zip)
+            let imported = try await restored.restoreExport(batch)
+            precondition(imported.added == 1)
+            let repeated = try await restored.restoreExport(zip)
+            precondition(repeated.existing == 1 && repeated.added == 0)
+            try FileManager.default.removeItem(at:batch)
             try FileManager.default.removeItem(at:zip)
         default:
             let items = try await restored.entries()
+            precondition(items.count == 1)
             let c = items[0]
             precondition(c.personal.notes == "测试笔记" && c.matches("URIs") && c.markdown.count > 5000)
             print(c.title,c.summary,c.markdown.count,c.personal.notes)
@@ -59,7 +68,7 @@ import ClipCore
                 let before = try Data(contentsOf:source.saved(c.id).appendingPathComponent(path))
                 precondition(!bytes.isEmpty && bytes == before)
             }
-            print("PASS · search, ZIP, new library, Markdown and local attachment bytes")
+            print("PASS · search, indexed ZIP, single ZIP dedup, new library, Markdown and local attachment bytes")
         }
     }
 }

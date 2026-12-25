@@ -61,7 +61,18 @@ struct SaveToInboxIntent: AppIntent {
     @Published var organizing:[Clip] = []
     @Published var failed:[UUID:String] = [:]
     @Published var busy = false
-    private var importWork:Task<String,Error>?
+    @Published var restoredSummary:String?
+    private struct ImportSummary:Sendable {
+        var added = 0, existing = 0, received = 0
+        var message:String {
+            var parts = [String]()
+            if added > 0 { parts.append("恢复 \(added) 份收藏") }
+            if existing > 0 { parts.append("已有 \(existing) 份，未覆盖") }
+            if received > 0 { parts.append("待预览 \(received) 项") }
+            return parts.joined(separator:" · ")
+        }
+    }
+    private var importWork:Task<ImportSummary,Error>?
     func cancelImport() { importWork?.cancel() }
     @Published var paused = UserDefaults.standard.bool(forKey:"capture.paused") {
         didSet { UserDefaults.standard.set(paused,forKey:"capture.paused") }
@@ -272,51 +283,53 @@ struct SaveToInboxIntent: AppIntent {
         guard !busy else { alert = "正在导入，请稍后再试。"; return }
         busy = true
         let inbox = library.inbox
-        let work = Task.detached(priority:.userInitiated) { [library] () throws -> String in
-                var added = 0, existing = 0, received = 0
-                let receipt = try inbox.start()
-                for url in urls {
-                    try Task.checkCancellation()
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    if links {
-                        guard let len = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, len <= 5 << 20
-                        else { throw Problem("请选择不超过 5 MiB 的书签或链接文件。") }
-                        let list = try LinkList.parse(String(contentsOf:url,encoding:.utf8),bookmarks:["html","htm"].contains(url.pathExtension.lowercased()))
-                        let batch = try inbox.start()
-                        batch.input.link = list.first
-                        batch.input.destination = destination
-                        try batch.commit(additionalLinks:Array(list.dropFirst()))
-                        received += list.count
-                    } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
-                        let report = try await library.restoreExport(url)
-                        added += report.added
-                        existing += report.existing
-                    } else if ["gpx","kml"].contains(url.pathExtension.lowercased()) {
-                        let trail = try inbox.start()
-                        trail.input.destination = destination
-                        try trail.copy(url)
-                        try trail.commit()
-                        received += 1
-                    } else { try receipt.copy(url) }
-                }
-                if !receipt.input.files.isEmpty {
-                    receipt.input.screenshots = screenshots
-                    receipt.input.destination = destination
-                    try Task.checkCancellation()
-                    try receipt.commit()
-                    received += 1
-                }
-                var summary = [String]()
-                if added > 0 { summary.append("恢复 \(added) 份收藏") }
-                if existing > 0 { summary.append("已有 \(existing) 份，未覆盖") }
-                if received > 0 { summary.append("待预览 \(received) 项") }
-                return summary.joined(separator:" · ")
+        restoredSummary = nil
+        let work = Task.detached(priority:.userInitiated) { [library] () async throws -> ImportSummary in
+            var summary = ImportSummary()
+            let receipt = try inbox.start()
+            for url in urls {
+                try Task.checkCancellation()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                if links {
+                    guard let len = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, len <= 5 << 20
+                    else { throw Problem("请选择不超过 5 MiB 的书签或链接文件。") }
+                    let list = try LinkList.parse(String(contentsOf:url,encoding:.utf8),bookmarks:["html","htm"].contains(url.pathExtension.lowercased()))
+                    let batch = try inbox.start()
+                    batch.input.link = list.first
+                    batch.input.destination = destination
+                    try batch.commit(additionalLinks:Array(list.dropFirst()))
+                    summary.received += list.count
+                } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
+                    let report = try await library.restoreExport(url)
+                    summary.added += report.added
+                    summary.existing += report.existing
+                } else if ["gpx","kml"].contains(url.pathExtension.lowercased()) {
+                    let trail = try inbox.start()
+                    trail.input.destination = destination
+                    try trail.copy(url)
+                    try trail.commit()
+                    summary.received += 1
+                } else { try receipt.copy(url) }
+            }
+            if !receipt.input.files.isEmpty {
+                receipt.input.screenshots = screenshots
+                receipt.input.destination = destination
+                try Task.checkCancellation()
+                try receipt.commit()
+                summary.received += 1
+            }
+            return summary
         }
         importWork = work
         perform {
             defer { self.importWork = nil; self.busy = false; self.resume() }
-            do { self.notice = try await work.value }
+            do {
+                let summary = try await work.value
+                if summary.added + summary.existing > 0, self.area == .inbox {
+                    self.restoredSummary = summary.message
+                } else { self.notice = summary.message }
+            }
             catch is CancellationError { self.notice = "已停止，已完成的导入仍保留" }
         }
     }
