@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Linux Swift 6, no Apple SDK. Exercise the production method with a Sendable fake provider.
 set -euo pipefail
+ulimit -c 0
 scratch=$(mktemp -d)
 trap 'rm -f "$scratch"/Intake.* "$scratch/libIntake.so" "$scratch/Transfer.swift" "$scratch/check"; rmdir "$scratch"' EXIT
 flags=(-swift-version 6 -strict-concurrency=complete -warnings-as-errors -parse-as-library)
@@ -10,26 +11,48 @@ cat > "$scratch/Transfer.swift" <<'SWIFT'
 import Foundation
 import Intake
 
+let NSExtensionJavaScriptPreprocessingResultsKey = "test"
+extension URL {
+    func startAccessingSecurityScopedResource() -> Bool { true }
+    func stopAccessingSecurityScopedResource() {}
+}
 struct UTType {
-    let identifier = "public.plain-text"
+    var identifier = "public.plain-text"
     let preferredFilenameExtension: String? = "txt"
+    static let fileURL = Self(identifier:"public.file-url")
+    static let propertyList = Self(identifier:"com.apple.property-list")
 }
 struct NSItemProvider {
     let source: URL?
     let finished = DispatchGroup()
+    func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
+                  completionHandler:@escaping @Sendable (NSSecureCoding?,Error?) -> Void) {
+        DispatchQueue.global().async(group:finished) { [source] in
+            if type == UTType.propertyList.identifier {
+                let result = ["url":"https://example.org/post","html":"<p>原文</p>","selection":"选区"]
+                completionHandler([NSExtensionJavaScriptPreprocessingResultsKey:result] as NSDictionary,nil)
+            } else if let source {
+                completionHandler(source as NSURL,nil)
+                try! FileManager.default.removeItem(at:source)
+            } else { completionHandler(nil,Problem("缺失")) }
+        }
+    }
     func loadFileRepresentation(forTypeIdentifier: String,
-            completionHandler: @escaping @Sendable (URL?, Error?) -> Void) {
+            completionHandler: @escaping @Sendable (URL?, Error?) -> Void) -> Progress {
         DispatchQueue.global().async(group:finished) { [source] in
             completionHandler(source,source == nil ? Problem("失效") : nil)
             if let source { try! FileManager.default.removeItem(at:source) }
         }
+        return Progress(totalUnitCount:1)
     }
 }
-
+SWIFT
+sed -n '/^private struct SharedPage:/,/^}$/p' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
+cat >> "$scratch/Transfer.swift" <<'SWIFT'
 @main @MainActor struct Transfer {
 SWIFT
 # Keep the exact callback body under test, including its capture list and isolation.
-sed -n '/^    private func copy(_ provider:/,/^    }$/p' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
+sed -n '/^    private func value<T:/,/^    @objc private func cancel()/ { /@objc private func cancel()/!p; }' Share/ShareViewController.swift >> "$scratch/Transfer.swift"
 cat >> "$scratch/Transfer.swift" <<'SWIFT'
     static func main() async throws {
         let transfer = Transfer()
@@ -41,7 +64,7 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
             try await transfer.copy(NSItemProvider(source:nil),UTType(),receipt)
             fatalError("a missing file was accepted")
         } catch let error as Problem { precondition(error.message == "失效") }
-        for i in 0..<80 {
+        for i in 0..<79 {
             let file = root.appendingPathComponent("provider-\(i)")
             try Data("item \(i)".utf8).write(to:file)
             let provider = NSItemProvider(source:file)
@@ -49,11 +72,27 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
             provider.finished.wait()
             precondition(!FileManager.default.fileExists(atPath:file.path))
         }
+        let transient = root.appendingPathComponent("transient.txt")
+        try Data("item 79".utf8).write(to:transient)
+        let provider = NSItemProvider(source:transient)
+        guard let copied = try await transfer.copyFileURL(provider,plan:receipt.nextCopy()) else {
+            fatalError("file URL not received")
+        }
+        provider.finished.wait()
+        precondition(!FileManager.default.fileExists(atPath:transient.path))
+        try receipt.accept(copied)
+        do { _ = try receipt.nextCopy(); fatalError("accepted item 81") } catch is Problem {}
+        let safari = try await transfer.webPage(NSItemProvider(source:nil))
+        receipt.input.link = safari?.link
+        receipt.input.selection = safari?.selection
+        receipt.input.html = safari?.html
         let hidden = try inbox.list()
         precondition(hidden.isEmpty)
         let id = try receipt.commit()
         let committed = try inbox.list()
         precondition(committed.count == 1 && committed[0].files.count == 80)
+        precondition(committed[0].selection == "选区" && committed[0].html == "<p>原文</p>")
+        precondition(committed[0].link == "https://example.org/post")
         for i in 0..<80 {
             let data = try Data(contentsOf:inbox.folder(id).appendingPathComponent("\(i).txt"))
             precondition(data == Data("item \(i)".utf8))
@@ -71,7 +110,7 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
         do { try await task.value; fatalError("cancelled receipt committed") } catch is CancellationError {}
         let final = try inbox.list()
         precondition(final.count == 1)
-        print("PASS · Swift 6 Sendable callback · 80 ordered files · missing input · cancellation")
+        print("PASS · Swift 6 Sendable callback · 80 ordered files incl ephemeral URL · limit enforced · Safari fields · missing input · cancellation")
     }
 }
 SWIFT

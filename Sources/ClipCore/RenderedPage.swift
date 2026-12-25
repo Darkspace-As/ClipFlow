@@ -191,7 +191,7 @@ import WebKit
         let result = try await capture.run(for:original,read:{
             try await self.readPage(timeout:min(.seconds(4),ContinuousClock.now.duration(to:deadline)))
         },reload:{
-            if self.view.isLoading && self.navigationIssue == nil && !self.awaitingCommit { return false }
+            if self.view.isLoading && self.navigationIssue == nil { return false }
             self.reloadOriginal()
             return true
         },progress:progress)

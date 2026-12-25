@@ -65,6 +65,19 @@ ExtensionPreprocessingJS.run({completionFunction: result => {
     gate.hidden = true
     const loaded = capture()
     checks.push(loaded.html && loaded.html.includes("上半<br>下半") && !loaded.html.includes("验证页"))
+    const thread = document.createElement("div")
+    thread.className = "section-comments"
+    thread.innerHTML = '<div class="login-required">登录后查看评论</div><p>omit-replies</p>'
+    document.body.appendChild(thread)
+    const restricted = capture()
+    checks.push(!!restricted.html && restricted.html.includes('data-clipflow-restricted="comments"') &&
+        !restricted.html.includes('omit-replies'))
+    thread.textContent = "x".repeat(5000001)
+    const compact = capture()
+    checks.push(!!compact.html && compact.html.includes('data-clipflow-omitted="comments"') &&
+        compact.html.includes("上半<br>下半") && !compact.html.includes("section-comments"))
+    thread.className = "hb-article"
+    checks.push(!capture().html)
     document.body.textContent = checks.every(Boolean) ? "PASS" : "FAIL " + JSON.stringify(checks)
   }, {once:true})
 }})

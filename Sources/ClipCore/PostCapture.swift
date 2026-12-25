@@ -93,6 +93,7 @@ extension RenderedPage {
         let preview = try await site.parse(html:html,url:url,original:clip.original,mode:.none,limit:0)
         guard preview.bodyResult == .saved, !preview.markdown.isEmpty else {
             let doc = try SwiftSoup.parse(html)
+            if try !doc.select(".tcaptcha-transform").isEmpty() { throw PostFailure.gate }
             // Comment empty states and unrelated replies cannot decide the post's access state.
             try doc.select(".link-comment, .section-comments, .related-posts, .related-recommend-card, [hidden], [aria-hidden=true]").remove()
             if try !doc.select(".post-unavailable, .hb-empty_desc, .login-required, .tcaptcha-transform").isEmpty() { throw PostFailure.gate }

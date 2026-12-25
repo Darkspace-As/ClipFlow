@@ -131,6 +131,16 @@ struct PageAdapter: SourceAdapter {
         var displayedCount:Int?
         c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil)
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
+        var lockedThread = name == "小黑盒" && doc.body()?.field("data-clipflow-restricted") == "comments"
+        if name == "小黑盒" {
+            for thread in try doc.select(".link-comment,.section-comments").array().reversed() {
+                guard try !thread.select(".login-required").isEmpty(),
+                      try thread.select(".tcaptcha-transform,.post-unavailable,.hb-article,.image-text__content,.post__content").isEmpty() else { continue }
+                // Never extract an underlying row from a restricted thread.
+                try thread.remove()
+                lockedThread = true
+            }
+        }
         let pageText = try doc.body()?.text() ?? ""
         let blocked = ["页面不见了","该功能正在维护中","你访问的内容不存在","访问受限","请完成安全验证","出错了","Access Denied","Just a moment..."].contains { c.title.contains($0) || pageText == $0 }
         let gate = domestic && (url?.path.hasPrefix("/404") == true || url?.path.hasPrefix("/login") == true ||
@@ -181,7 +191,7 @@ struct PageAdapter: SourceAdapter {
         if structured {
             visible += red?.comments ?? []
             visible += douyin?.comments ?? []
-            visible += schema.comments(source:c.canonical)
+            if !lockedThread { visible += schema.comments(source:c.canonical) }
         }
         if domestic {
             try scope.select(".comments-container, .comment-list, .reply-list, .feed-hot-reply, .link-comment, .section-comments, [data-e2e=comment-list]").remove()
@@ -272,6 +282,13 @@ struct PageAdapter: SourceAdapter {
         if mode != .none {
             c.coverage.scope = mode == .visible ? "页面节点中有标识的评论" : "页面节点及结构化数据中有标识的评论"
             c.coverage.stop = visible.isEmpty ? "未识别到可取评论" : unique.items.count > limit ? "达到条数上限" : "仅本页，无分页"
+        }
+        if lockedThread && mode != .none {
+            c.coverage.stop = "评论区要求登录，仅保留页面可核实的内容"
+        }
+        if name == "小黑盒", doc.body()?.field("data-clipflow-omitted") == "comments" {
+            c.warnings.append("页面过大，本次未收录超出大小限制的评论区。可在同帖较小页面补采。")
+            if mode != .none { c.coverage.stop = "页面过大，评论区未随正文传入" }
         }
         if mode != .none, name == "酷安", visible.isEmpty, let count = displayedCount, count > 0 {
             c.coverage.stop = "仅有评论计数，未取得原评论"

@@ -212,6 +212,45 @@ final class PostCaptureTests: XCTestCase {
         }
     }
 
+    func testCommentOnlySignInDoesNotDiscardPublicTextOrReadBlockedRows() async throws {
+        let body = "<div class='hb-article'>公开文章</div>"
+        let thread = """
+        <div class="link-comment">
+          <div class="login-required">登录后查看评论</div>
+          <div data-comment-id="11"><p class="comment-text">不可读</p></div>
+        </div>
+        """
+        let site = PageAdapter.forURL(target)
+        let visible = try await site.parse(html:page(body+thread).html,url:target,original:start.absoluteString,mode:.first,limit:10)
+        XCTAssertEqual(visible.markdown,"公开文章")
+        XCTAssertEqual(visible.bodyResult,.saved)
+        XCTAssertTrue(visible.comments.isEmpty)
+        XCTAssertTrue(visible.coverage.stop.contains("登录"))
+        for blocked in ["<div class='login-required'>全文需要登录</div>" + body,
+                        body + thread.replacingOccurrences(of:"login-required",with:"tcaptcha-transform")] {
+            let denied = try await site.parse(html:page(blocked).html,url:target,original:start.absoluteString,mode:.visible,limit:10)
+            XCTAssertEqual(denied.bodyResult,.failed)
+            XCTAssertTrue(denied.comments.isEmpty)
+        }
+    }
+
+    func testOversizedThreadOmissionIsVisibleWithoutDiscardingTheArticle() async throws {
+        let html = """
+        <body data-clipflow-omitted="comments">
+          <div class="hb-bbs-link__content"><div class="post__content">正文末尾</div></div>
+        </body>
+        """
+        let site = PageAdapter.forURL(target)
+        for mode in [CommentMode.visible,.none] {
+            let post = try await site.parse(html:html,url:target,original:start.absoluteString,mode:mode,limit:20)
+            XCTAssertEqual(post.markdown,"正文末尾")
+            XCTAssertEqual(post.bodyResult,.saved)
+            XCTAssertTrue(post.warnings.contains { $0.contains("大小限制") })
+            XCTAssertTrue(post.comments.isEmpty)
+            XCTAssertEqual(post.coverage.stop.contains("评论区未随正文传入"),mode == .visible)
+        }
+    }
+
     @MainActor func testVisibleVerificationStopsBeforeContentAndNeverReloads() async throws {
         let gated = page("<div class='hb-article'>页面残留</div><div class='tcaptcha-transform'></div>")
         var capture = PostCapture()

@@ -13,6 +13,9 @@ var ExtensionPreprocessingJS = {
       if (args.checkArticle) {
         const blocked = document.querySelectorAll(".tcaptcha-transform, iframe[src*='captcha'], .login-required, .post-unavailable")
         for (const element of blocked) {
+          // A prompt specifically inside the comment section is handled
+          // separately by the parser. A security challenge stops the whole read.
+          if (element.matches(".login-required") && element.closest(".link-comment,.section-comments")) continue
           const style = window.getComputedStyle(element)
           if (element.getClientRects().length > 0 && style.display !== "none" &&
               style.visibility !== "hidden" && style.visibility !== "collapse") {
@@ -22,6 +25,7 @@ var ExtensionPreprocessingJS = {
         }
       }
       const root = live.cloneNode(true)
+      const article = args.checkArticle === true || /(^|\.)(xiaoheihe|heybox)\.cn$/i.test(location.hostname)
       // Pair the static lists before removing nodes. Preserve offscreen slides and
       // drop CSS-hidden replies, templates and suggestions from the shared markup.
       const source = live.querySelectorAll("*")
@@ -29,6 +33,10 @@ var ExtensionPreprocessingJS = {
       for (let i = 0; i < source.length; i++) {
         const element = source[i]
         if (!document.body.contains(element) || !root.contains(cloned[i])) continue
+        if (article && element.matches(".recommend-list,.related-posts,.recommend-container,.related-recommend-card,.post__recommend,.recommended-posts,.com-game-card,.com-card-placeholder")) {
+          cloned[i].remove()
+          continue
+        }
         const style = window.getComputedStyle(element)
         if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
           cloned[i].remove()
@@ -81,8 +89,33 @@ var ExtensionPreprocessingJS = {
           }
         }
       })
-      const html = root.innerHTML
-      if (new Blob([html]).size <= 5000000) result.html = html
+      if (article) {
+        for (const thread of root.querySelectorAll(".link-comment,.section-comments")) {
+          if (!thread.querySelector(".login-required") ||
+              thread.querySelector(".tcaptcha-transform,.post-unavailable,.hb-article,.post__content,.image-text__content")) continue
+          thread.remove()
+          root.querySelector("body").setAttribute("data-clipflow-restricted","comments")
+        }
+      }
+      const limit = 5000000
+      let html = root.innerHTML
+      if (new Blob([html]).size <= limit) {
+        result.html = html
+      } else if (article && root.querySelector(".hb-article,.post__content,.image-text__content,.bbs-link-article-content")) {
+        // Remove whole comment sections only. Never cut a string mid-paragraph
+        // or relabel a truncated article as complete.
+        let omitted = false
+        for (const thread of root.querySelectorAll(".link-comment,.section-comments")) {
+          if (thread.querySelector(".hb-article,.post__content,.image-text__content,.bbs-link-article-content")) continue
+          thread.remove()
+          omitted = true
+        }
+        if (omitted) {
+          root.querySelector("body").setAttribute("data-clipflow-omitted","comments")
+          html = root.innerHTML
+          if (new Blob([html]).size <= limit) result.html = html
+        }
+      }
     } finally {
       args.completionFunction(result)
     }
