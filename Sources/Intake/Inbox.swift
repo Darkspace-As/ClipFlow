@@ -60,6 +60,37 @@ public extension Encodable {
     }
 }
 
+#if os(iOS)
+/// The read is owned by one import task. Only cancel() crosses queues, as
+/// supported by NSFileCoordinator. It cannot interrupt a copy already in progress.
+private final class DocumentRead: @unchecked Sendable {
+    private let coordinator = NSFileCoordinator(filePresenter:nil)
+    func cancel() { coordinator.cancel() }
+
+    func copy(_ url:URL, plan:Receipt.CopyPlan) throws -> Receipt.Attachment {
+        let timeout = DispatchWorkItem { [weak self] in self?.cancel() }
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now() + 45,execute:timeout)
+        defer { timeout.cancel() }
+        var error:NSError?
+        var copied:Result<Receipt.Attachment,Error>?
+        try Task.checkCancellation()
+        coordinator.coordinate(readingItemAt:url,options:[],error:&error) { readable in
+            timeout.cancel()
+            copied = Result { try plan.copy(readable,fallback:url.pathExtension,suggestedName:url.lastPathComponent) }
+        }
+        try Task.checkCancellation()
+        if let error {
+            if error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
+                throw Problem("文件提供方未能及时交付，请先下载到本机，再重新打开。")
+            }
+            throw error
+        }
+        guard let copied else { throw Problem("文件尚不可读，请先在「文件」中下载原件。") }
+        return try copied.get()
+    }
+}
+#endif
+
 /// Only a completed directory rename makes a receipt visible to another process.
 public struct Inbox {
     public let root: URL
@@ -112,7 +143,7 @@ public struct Inbox {
 
     /// External documents never execute a URL command or restore an archive
     /// on arrival. The provider's lease is held only until the copy commits.
-    @discardableResult public func enqueueDocument(_ url:URL, destination:String? = nil) throws -> UUID {
+    @discardableResult public func enqueueDocument(_ url:URL, destination:String? = nil) async throws -> UUID {
         let ext = url.pathExtension.lowercased()
         guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost",
               url.query == nil, url.fragment == nil, ["md","markdown","txt","pdf","zip"].contains(ext) else {
@@ -127,16 +158,12 @@ public struct Inbox {
         let inboxURL = URL.documentsDirectory.appending(path:"Inbox",directoryHint:.isDirectory)
         guard scoped || url.resolvingSymlinksInPath().deletingLastPathComponent().path == inboxURL.resolvingSymlinksInPath().path
         else { throw Problem("未取得文件访问权限，请在「收录」中重新选择。") }
-        let coordinator = NSFileCoordinator()
-        var error:NSError?
-        var copied:Result<Receipt.Attachment,Error>?
+        let read = DocumentRead()
         let plan = try receipt.nextCopy()
-        coordinator.coordinate(readingItemAt:url,options:[],error:&error) { readable in
-            copied = Result { try plan.copy(readable,fallback:ext,suggestedName:url.lastPathComponent) }
-        }
-        if let error { throw error }
-        guard let copied else { throw Problem("文件尚不可读，请先在「文件」中下载原件。") }
-        try receipt.accept(copied.get())
+        let copied = try await withTaskCancellationHandler {
+            try read.copy(url,plan:plan)
+        } onCancel: { read.cancel() }
+        try receipt.accept(copied)
         #else
         try receipt.copy(url)
         #endif

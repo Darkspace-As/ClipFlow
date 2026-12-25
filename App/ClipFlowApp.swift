@@ -338,7 +338,7 @@ struct SaveToInboxIntent: AppIntent {
         restoredSummary = nil
         monitorImport(Task.detached(priority:.userInitiated) {
             do {
-                try inbox.enqueueDocument(url,destination:destination)
+                try await inbox.enqueueDocument(url,destination:destination)
                 return url.pathExtension.lowercased() == "zip" ? ImportSummary(pendingArchives:1) : ImportSummary(received:1)
             } catch is CancellationError { throw CancellationError() }
             catch let problem as Problem { throw problem }

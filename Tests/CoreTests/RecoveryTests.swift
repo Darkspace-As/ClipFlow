@@ -167,7 +167,7 @@ final class RecoveryTests: XCTestCase {
 
         try await store.updatePersonal(clip.item) { $0.notes = "保留新的笔记"; $0.starred = true }
         try fm.removeItem(at:first)
-        let wrongID = try inbox.enqueueDocument(bad)
+        let wrongID = try await inbox.enqueueDocument(bad)
         do { _ = try await store.repairFromSharedArchive(wrongID); XCTFail("mismatched bytes") } catch {}
         XCTAssertTrue(try inbox.load(wrongID).isSharedArchive)
         XCTAssertFalse(fm.fileExists(atPath:first.path))
@@ -178,7 +178,7 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf:last),damaged)
         XCTAssertFalse(fm.fileExists(atPath:first.path))
         try intact.write(to:last)
-        let staged = try inbox.enqueueDocument(zip)
+        let staged = try await inbox.enqueueDocument(zip)
         let count = try await Library(inbox:inbox).repairFromSharedArchive(staged)
         XCTAssertThrowsError(try inbox.load(staged))
         XCTAssertTrue(try inbox.load(wrongID).isSharedArchive)

@@ -49,7 +49,7 @@ final class PipelineTests: XCTestCase {
         let doc = base.at("外部文档.md")
         let content = "# 断网阅读\n\n来自文件的正文。保留 https://example.org/quote 作为文字。"
         try Data(content.utf8).write(to:doc)
-        let id = try inbox.enqueueDocument(doc,destination:"本地资料")
+        let id = try await inbox.enqueueDocument(doc,destination:"本地资料")
         XCTAssertEqual(try String(contentsOf:doc,encoding:.utf8),content)
         try fm.removeItem(at:doc)
         let store = Library(inbox:inbox)
@@ -61,9 +61,11 @@ final class PipelineTests: XCTestCase {
         let zip = try await store.export(saved,zipped:true)
         defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
         let destination = Inbox(root:base.at("空白资料区"))
-        XCTAssertThrowsError(try destination.enqueueDocument(URL(string:"https://example.org/remote.zip")!))
-        XCTAssertThrowsError(try destination.enqueueDocument(base.at("未知格式.exe")))
-        let staged = try destination.enqueueDocument(zip)
+        for invalid in [URL(string:"https://example.org/remote.zip")!,base.at("未知格式.exe")] {
+            do { try await destination.enqueueDocument(invalid); XCTFail("unexpected document") }
+            catch is Problem {}
+        }
+        let staged = try await destination.enqueueDocument(zip)
         try fm.removeItem(at:zip)
         let relaunched = Library(inbox:destination)
         let before = try await relaunched.readableEntries()
