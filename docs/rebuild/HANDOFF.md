@@ -1,10 +1,10 @@
 # 下一次接手入口 · 2026-12-25
 
-在正式仓库 Darkspace-As/ClipFlow 的 `feat/clipflow-platform-breadth-first` 继续。最新分支从 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f` 建立。本轮从 `6c374f7f0617faeb93ff5e4fabf1974bd7b4b0f3` 接续。`8c19969` 为腾讯视频与 Google Maps 页面回放，`a773002` 为四个本人指定来源，`dc1a72a` 为可见分区，`e828c84` 为公开文档归档，`2089c9d` 为受限来源规则。沿用分支，不改工作流，推送前重新核对远端。没有数据库迁移或批量改写。新收件字段可选，旧任务按原路径读取。
+在正式仓库 Darkspace-As/ClipFlow 的 `feat/clipflow-platform-breadth-first` 继续。最新分支从 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f` 建立。本轮从 `54b8140d6f995188203ae606815a7c2dba6a0867` 接续。`aa6b48c` 更新主帖和详情选择，`91052e2` 接入公开订阅，`2f74d90` 加强独立 HTML 文件导入及证据分层。前轮从 `6c374f7` 接续。`8c19969` 为腾讯视频与 Google Maps 页面回放，`a773002` 为四个本人指定来源，`dc1a72a` 为可见分区，`e828c84` 为公开文档归档，`2089c9d` 为受限来源规则。沿用分支，不改工作流，推送前重新核对远端。没有数据库迁移或批量改写。新收件字段可选，旧任务按原路径读取。
 
-先执行 `python3 Scripts/platforms.py --check`，查看[本轮记录](../platforms/ROUND_CHECKS.jsonl)、[矩阵](../platforms/COVERAGE_MATRIX.csv)和[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)。已通过 92 项，包含 71 项 Swift 直接联网和 21 项真实页面或官方数据回放。优先在有新材料时轮换 8 项受限来源，再补 16 项部分可用和 4 项本人提供。外部工具页面文本、手动选文或转载资料不升级为主样本。真实 DOM 需核对作品和可见内容。不要重复访问受限页面。
+先执行 `python3 Scripts/platforms.py --check`，查看[本轮记录](../platforms/ROTATION_CHECKS.jsonl)、[矩阵](../platforms/COVERAGE_MATRIX.csv)和[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)。累计 106 项样本通过，72 项 Swift 直连，34 项页面或数据回放。先轮换 LOFTER、Chiphell、QQ 音乐专辑资料、TripAdvisor 的新公开样本。再核对快手、贴吧、雪球、Behance、CodePen 与 AllTrails，另有 4 项仅限本人提供。可在正常公网地址解析环境验证 Medium RSS，交叉检查 Product Hunt 条目移出列表后的原文回退。外部工具页面文本、手动选文或转载资料不升级为主样本。真实 DOM 需核对作品和可见内容。不要重复访问受限页面。
 
-Apple 环境运行 `bash Scripts/check-apple.sh`。依次核对「导入 → 本人提供的内容」无网址多附件、来源与补采页的腾讯视频和 Google Maps、Safari 分享、PDFKit 可复制文字和 Quick Look 原件。补验 App Group、无网重开和独立导入。不要提交用户样本或登录资料。
+Apple 环境运行 `bash Scripts/check-apple.sh`。重点核对单个 HTML 文件导入、多份历史样本与 Safari 真实分享之间的差异，以及公开订阅的取消与失败提示。依次核对「导入 → 本人提供的内容」无网址多附件、来源与补采页的腾讯视频和 Google Maps、Safari 分享、PDFKit 可复制文字和 Quick Look 原件。补验 App Group、无网重开和独立导入。不要提交用户样本或登录资料。
 
 ## 上一阶段历史
 

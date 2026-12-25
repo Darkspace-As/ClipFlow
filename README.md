@@ -6,7 +6,9 @@
 
 ## 120 个目标来源
 
-粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。92 项通过真实样本核心库闭环，其中 Swift 直接联网 71 项，真实页面或公开数据回放 21 项。部分样本只能取得摘要、封面或视频作品信息。尚有 16 项部分可用、8 项受限、4 项需要本人提供。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。106 项通过样本解析与核心库归档。Swift 直连 72 项，其余 34 项来自原页 HTML、历史 HTML、浏览器 DOM 或官方 JSON 回放。42 项通过样本只取得简介等部分内容。尚有 6 项部分可用、4 项受限、4 项需要本人提供。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+
+如果已有合法保存的原站 HTML，可直接导入文件。应用会识别文件声明的来源，保留原件，无法判断时可从已有条目的来源页补充 HTML。仅需离线导入时关闭图片下载。公开订阅支持按作品匹配 Product Hunt 发布说明与 Medium 作者文章，条目未收录时仍可尝试原网址。当前仅 Product Hunt 订阅通过应用核心直连，Medium 已验证离线 RSS 与 HTML。
 
 遇到只显示登录提示或空页面的链接，可在收录页点「导入 → 原文网址与选文」。单独填写原帖网址，粘贴有权保存的文字。来自转载或介绍页时可再填摘录出处，也可附上 PDF 或多张图片。截图可单独标记。主动选文只创建一个本机任务，保留文字内的网址，预览中会注明非全文。在来源与补采页，符合条件的公开单帖可用临时浏览器打开，手动提取正文或只保存选中段落。需要 Safari 登录态时请在 Safari 本身分享可见内容。
 

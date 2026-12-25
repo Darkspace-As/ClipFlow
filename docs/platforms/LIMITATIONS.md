@@ -1,10 +1,30 @@
 # 第一轮限制与降级
 
-2026-12-25 的固定样本有 **92/120** 个基础闭环。Swift 直接联网 71 个，含 69 个网页、1 个 X 官方 oEmbed 和 1 个 Stack Exchange API。其余 21 个来自 16 份既有公开页面、Vimeo 官方 JSON，以及米游社、喜马拉雅、腾讯视频、Google Maps 的真实浏览器页面。36 个通过样本只取得了说明、卡片或部分资料。图片引用和已落盘文件分列，28 个来源合计 74 个已恢复图片附件。统计覆盖不同批次，受作品、地区、网络和客户端影响。
+截至 2026-12-25 的固定样本有 **106/120** 个基础闭环。Swift 直连 72 个，含 69 个网页、X 官方 oEmbed、Stack Exchange API 和 Product Hunt Atom。其余 34 个来自 16 份既有公开 HTML、13 份历史原站 HTML、Vimeo 官方 JSON 和 4 份桌面浏览器可见 DOM。42 个通过样本只取得说明、卡片或部分资料。28 个来源合计 74 个已恢复图片附件。本轮未下载配图，图片引用不计实存。统计跨批次，受作品、地区、网络和客户端影响。
+
+## 从 54b8140 接续的 28 项
+
+[逐项记录](ROTATION_CHECKS.jsonl)与[矩阵](COVERAGE_MATRIX.csv)标明来源、结果和复核日期。受限组有 4 项取得历史页面，原 16 项部分可用中有 1 项直连和 9 项历史页面通过。这里没有新增真实浏览器 DOM 或真机证据。历史网页只证明特定布局可离线提取。直接请求的状态码来自另行核对公开入口的普通 HTTP 请求，不据此推断所有用户的访问结果。
+
+|路径|实际验证|限制与下一步|
+|---|---|---|
+|Swift 直连|[Product Hunt Atom](https://www.producthunt.com/feed) 中的 [Fastdive](https://www.producthunt.com/products/fastdive) 发布说明、发布者和发布时间，正文 55 字符，另核对两种路径恢复结果一致|仅公开列表里的精确产品链接。发布者不是开发团队的身份证明。列表轮换后不保证还在。无评论、配图或完整产品详情验证|
+|历史 HTML，原受限组|NGA 首楼，Quora 同题署名回答节选，IMDb 剧情与上映日，Fandom 词条|NGA 需要同时提供来源网址。Quora 没有独立回答 ID。电影和百科页不推断影评作者为原作者。未取得当前页面的直接抓取证据|
+|历史 HTML，原部分可用组|微博桌面主帖、公众号文章、Reddit 自述、Medium 文章、Dribbble 设计说明、Trakt 剧情、Yelp 店名和地址、eBay 与 Etsy 商品资料|微博图像为缩略图引用。公众号未核发布时间，Reddit 无作者和时间。Trakt 只还原页面中的评论，未核对分页。Yelp 未核实营业状态，商品资料不代表现价或库存|
+|订阅回放|[Medium 作者 RSS](https://medium.com/feed/@pippinlee) 中与历史文章相同的作品，保留署名、发布时间和 9 条图片引用，正文 17,042 字符|独立取回 XML 后在断网环境解析。应用的公开地址检查拒绝本机解析结果，未放宽规则。主证据仍为独立的历史 HTML，未计直连或第二个平台|
+|仍部分可用 · 6 项|快手、百度贴吧、雪球、Behance、CodePen、AllTrails|快手仍缺可见作品。贴吧样本的题名与话题可辨，但首楼只有表情与话题。雪球仅有公告 PDF 原件。Behance 公开入口与 CodePen 新格式示例均为 403，AllTrails 仅核对分享方法。保留原有文本和主动输入证据|
+|仍受限 · 4 项|LOFTER、Chiphell、QQ 音乐、TripAdvisor|LOFTER 公开入口跳登录，Chiphell 返回 567，QQ 音乐缺可核对的专辑介绍，不取音频或歌词。TripAdvisor 另一个景点页为 403。无会话获取或验证页重试|
+|需本人提供 · 4 项|微信视频号、微信朋友圈、QQ 空间、Discord|只有既有模拟输入，没有用户实际样本。未访问私人内容|
+
+订阅按 [Product Hunt 官方说明](https://help.producthunt.com/en/articles/484970-does-product-hunt-have-an-rss-feed)与 [Medium 官方说明](https://help.medium.com/hc/en-us/articles/214874118-Using-RSS-feeds-of-profiles-publications-and-topics)核对。仅普通 HTTPS 作品地址，拒绝端口、查询、片段、订阅跳转、重复目标、非 XML 和超限响应。Medium 核对作者频道、GUID 和条目链接中的文章 ID。Product Hunt 要求完整产品链接，仅读取介绍段。未命中时交回原网页流程。所有订阅内容均按部分取得显示。
+
+另核对 [CodePen 公开链接](https://blog.codepen.io/docs/pens/sharing/)、[AllTrails 分享方法](https://support.alltrails.com/hc/en-us/articles/360019246111-How-to-share-a-trail)与 [Behance 嵌入条件](https://help.behance.net/hc/en-us/articles/19288565618971-Guide-Sharing-and-Embedding-Behance-Content)。仅对 CodePen 增加公开 editor 路径和 UUID 解析。未加载或执行编辑器代码、嵌入脚本或他人的私人作品。
+
+以下各节为历史结果，当前状态以本页开头和矩阵的主证据为准。
 
 ## 从 6c374f7 接续的未通过来源
 
-[逐项记录](ROUND_CHECKS.jsonl)与[矩阵](COVERAGE_MATRIX.csv)最右侧记录此次轮换。此前 13 个缺实样来源中，Etsy 新增原站公开文本投影验证，转为部分可用。原 17 个部分可用来源中两项通过独立浏览器页面样本。其余不重复计数。
+[逐项记录](ROUND_CHECKS.jsonl)与[矩阵](COVERAGE_MATRIX.csv)的前轮列记录此次轮换。此前 13 个缺实样来源中，Etsy 新增原站公开文本投影验证，转为部分可用。原 17 个部分可用来源中两项通过独立浏览器页面样本。其余不重复计数。
 
 |本轮证据|实际取得|限制|
 |---|---|---|
@@ -19,7 +39,7 @@
 
 ## 从 af807d2 的 39 个缺口继续
 
-[矩阵](COVERAGE_MATRIX.csv)末列记录这 39 项的复查，保留原批次编号。旧作品和失败证据见该提交的 samples 和 checks，更新样本通过不意味着原来失败的地址已恢复。
+[矩阵](COVERAGE_MATRIX.csv)的缺口复查列记录这 39 项的复查，保留原批次编号。旧作品和失败证据见该提交的 samples 和 checks，更新样本通过不意味着原来失败的地址已恢复。
 
 |新增通过|核对到的内容|范围限制|
 |---|---|---|

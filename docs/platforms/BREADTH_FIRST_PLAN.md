@@ -9,7 +9,7 @@
 - **基础适配已验证**要求真实样本、题名或正文命中预期内容、人工核对得到的内容有意义，且核心库收件、预览、保存、重新读取、按平台搜索与分类、导出 Markdown ZIP、空库恢复和清单校验通过。消息、文章摘要、作品简介或封面卡、商品描述、地点地址、节目资料和公开路段资料分别按实际内容计。视频可仅有作品页与说明、封面引用。仅有网址、标题、通用站点描述或失败卡片不计。每个应用只计一次。
 - “已保存”是解析器对所选正文节点的状态。“部分取得”通常来自公开卡片或简述。两种均不保证全文。图片列只统计正文图、封面及缩略图的附件条目，可能是同一图的不同角色或版本。引用和实存分列。只有实存的核对恢复后字节。作者、时间表示字段非空，原始来源未逐项考证。标题未命中时可能由正文命中。零评论表示未得到有标识的评论。
 - **部分可用**有目标信息但未满足上面的门槛。**需授权**包括需要本人主动提供材料的私密场景。**受限阻塞**包括验证页、页面壳、网络与格式限制，详见[限制](LIMITATIONS.md)。未开始、已识别、基础适配待验证和深度适配完成作为后续阶段保留。这轮没有深度完成项。
-- 通过数是**列明输入下的核心库闭环**。真实样本包含公开 HTML 和官方 JSON 回放。直接联网数只计使用 Swift PublicWeb 获取目标页且通过内容核对的记录。外部获取页面后在 Swift 中回放的单独计数。断网复核另用禁止联网的进程重新解析保存的页面，不混同 iOS 分享或应用冷启动。失败链接也验证了可保存、可恢复。
+- 通过数是**列明输入下的核心库闭环**。真实样本包括公开 HTML、历史原站 HTML、浏览器 DOM 和官方 JSON 回放。直接联网只计应用使用 Swift PublicWeb 获取目标页或精确匹配的官方数据且通过内容核对的记录。外部获取页面后在 Swift 中回放的单独计数。断网复核另用禁止联网的进程重新解析保存的页面，不混同 iOS 分享或应用冷启动。失败链接也验证了可保存、可恢复。
 
 ## 可复核步骤
 
@@ -60,8 +60,24 @@ python3 Scripts/platforms.py --check-round /path/to/round-reports
 - 公开文档来自精确链接。报告为 `41-live.json`，第三列是独立原件的 SHA-256，核对清单、相对路径、实际恢复字节和散列。Linux 不运行 PDFKit。Apple 侧依照 [PDFDocument 的复制权限](https://developer.apple.com/documentation/pdfkit/pdfdocument/allowscopying)决定能否提取页面文字，使用 [Quick Look](https://developer.apple.com/documentation/swiftui/view/quicklookpreview%28_%3A%29)查看本地附件。均需在 Apple 端补验。
 - 所有原始输入均保留在本次测试区，不入库。仅凭仓库内报告不能重建原文。离线复核可以对已编译的探针使用 `unshare --net`，再运行报告一致性检查。不同探针共用构建目录时串行执行。
 
+## 历史原站 HTML 与公开订阅
+
+从 `54b8140` 接续的 [28 项轮换](ROTATION_CHECKS.jsonl)按编号记录未通过组。历史 HTML 来自公开测试仓库，矩阵中的链接定位到提交和文件。核对原页声明、帖子 ID 或源仓库清单后按原样回放。没有执行页面脚本、复用任何登录资料或重新下载历史附件。保留的仓库许可证只说明项目自身，不能视为第三方网页的再分发许可。库内不附原文。
+
+- 仅使用有权使用的本地文件。将对应原始字节放在外部目录，遇到 `.gz` 先解压，文件名为无前导零的编号加 `.html`。字节数和 SHA-256 针对解压结果。公开订阅响应另存为 `77.xml` 和 `105.xml`。它们会变化，不能依赖未来请求按字节复现。
+- 已编译探针的三个参数为编号、sample、expected，按 ROTATION_CHECKS 中的值传入。链接加页面的回放使用 `CLIPFLOW_HTML_FILE` 配合 `CLIPFLOW_REQUIRE_BODY=1`，输出为 `编号-raw.json`。XML 用同一方式，输出为 `编号-xml.json`。Swift 直连使用 `CLIPFLOW_LIVE=1`，输出为 `编号-live.json`。贴吧这一轮的样本未升级，复核时其链接和核对词须使用本轮记录。
+- 文件单独导入使用 [DOCUMENT_INPUTS.tsv](DOCUMENT_INPUTS.tsv) 中的地址和关键词作为事后断言，收件时只复制文件，不提供链接或文字，也不访问网络。报告名为 `编号-doc.json`。微博时间锚点和公众号文件声明的网址与分享参数有差异，要求同主机、同路径、相同稳定作品 ID，保留文件里的原始声明。独立恢复后比对原 HTML 文件、正文搜索和清单。未核实来源时不补造站点。NGA 样本只有相对链接，未作文件单独导入验收。
+- 以下命令用于单项复核和全批一致性检查，最后一条需要原始输入与这一轮的全部本机报告。工作流不会主动获取这些数据。
+
+```sh
+CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 105
+CLIPFLOW_HTML_FILE=/path/to/77.xml CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 77
+CLIPFLOW_DOCUMENT_FILE=/path/to/11.html bash docs/verification/breadth.sh 11
+python3 Scripts/platforms.py --check-rotation /path/to/rotation
+```
+
 ## 轮换顺序
 
-1. 先看矩阵末尾的“本轮结果与限制”。8 个受限来源依次为 NGA、LOFTER、Chiphell、QQ 音乐、Quora、IMDb、TripAdvisor 和 Fandom。有合法新单篇再测，避免重试同一挑战页。
-2. 轮换 16 个部分可用来源。优先争取 Etsy、Reddit、Medium 等真实原站 HTML 或可见 DOM。检查快手、微博、贴吧、公众号能否取得同一作品，保持未登录访问边界。四项私人来源需本人主动提供。
+1. 先看矩阵末尾的“本次轮换结果与限制”。4 个受限来源为 LOFTER、Chiphell、QQ 音乐和 TripAdvisor。有合法新单篇再测，避免重试同一挑战页。
+2. 轮换快手、百度贴吧、雪球、Behance、CodePen、AllTrails 六个部分可用来源。并行检查历史 HTML 与 DOM 回放组的当前公开直连条件，尤其是 Medium 作者订阅的地址解析和 Product Hunt 轮换后的回退。四项私人来源需本人主动提供。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。
