@@ -156,4 +156,49 @@ final class SharedEvidenceTests:XCTestCase {
             XCTAssertNil(PageAdapter.sharedPin(URL(string:path + value)!))
         }
     }
+
+    func testAttributedFilesAreOneReceiptWithoutAnyURLRequest() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        try root.mkdir()
+        let inbox = Inbox(root:root)
+        let library = Library(inbox:inbox,web:Offline())
+        let picture = root.at("sample.jpg"), original = root.at("movie.mov")
+        let words = "【Telegram】https://example.org/post\n![外部图](https://example.org/img)"
+        for site in ProvidedSource.allCases {
+            try Data([255,216,255,217]).write(to:picture)
+            try Data("synthetic video fixture".utf8).write(to:original)
+            let id = try inbox.enqueueProvided(site,title:"指定来源",text:words,attachments:[picture,original],
+                screenshots:true,destination:"收藏")
+            try fm.removeItem(at:picture)
+            try fm.removeItem(at:original)
+            let inputs = try Inbox(root:root).list()
+            XCTAssertEqual(inputs.map(\.id),[id])
+            let clip = try await library.prepare(inputs[0])
+            XCTAssertNil(clip.original)
+            XCTAssertEqual(clip.platform,site.rawValue)
+            XCTAssertEqual(clip.title,"指定来源")
+            XCTAssertEqual(clip.assets.map(\.role),[.screenshot,.video])
+            XCTAssertEqual(clip.bodyResult,.partial)
+            XCTAssertEqual(clip.personal.collection,"收藏")
+            XCTAssertFalse(clip.markdown.contains("!["))
+            let saved = try await library.save(clip)
+            let file = try await library.export(saved,zipped:true)
+            defer { try? fm.removeItem(at:file.deletingLastPathComponent()) }
+            let copy = Library(inbox:Inbox(root:root.at("check")))
+            let result = try await copy.restore(file)
+            XCTAssertEqual(result.platform,site.rawValue)
+            XCTAssertEqual(result.provenance,clip.provenance)
+            XCTAssertEqual(result.markdown,clip.markdown)
+            XCTAssertEqual(result.assets.map(\.size),clip.assets.map(\.size))
+        }
+        XCTAssertThrowsError(try inbox.enqueueProvided(.moments,text:" "))
+        XCTAssertThrowsError(try inbox.enqueueProvided(.qzone,text:"original",attachments:[root.at("fake.html")]))
+        try Data([255,216,255,217]).write(to:picture)
+        _ = try inbox.enqueueProvided(.discord,text:"",attachments:[picture])
+        let item = try await library.prepare(inbox.list()[0])
+        XCTAssertEqual(item.bodyResult,.skipped)
+        XCTAssertEqual(item.assets.first?.role,.image)
+        XCTAssertEqual(item.platformID,"discord")
+    }
 }

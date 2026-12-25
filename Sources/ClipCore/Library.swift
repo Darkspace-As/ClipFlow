@@ -317,6 +317,13 @@ public actor Library {
             c.adapter = adapter.name + "/" + adapter.version
             c.sourceID = adapter.contentID(link)
         }
+        if input.providedSource != nil {
+            guard link == nil, input.html == nil, input.renderedURL == nil,
+                  !input.files.contains(where: { ["htm","html"].contains(($0 as NSString).pathExtension.lowercased()) })
+            else { throw Problem("主动提供的材料不能附带待提取的网页。") }
+            options.sourceOnly = true
+            options.pictures = false
+        }
         let excerpt = input.localExcerpt == true
         let selectedOnly = input.selection?.blankNil != nil && input.html == nil && link != nil
         if excerpt || selectedOnly {
@@ -398,7 +405,17 @@ public actor Library {
             c.sourceID = source.contentID(link) ?? c.sourceID ?? redirectID
             c.canonical = input.link
         }
-        if link == nil, c.platform == "本机", let provided = PlatformRegistry.provided(input.text) {
+        if let provided = input.providedSource {
+            c.platform = provided.rawValue
+            c.adapter = provided.rawValue + "/user"
+            c.provenance = "本人提供的文字或附件"
+            c.title = input.providedTitle?.blankNil ?? input.text.blankNil.map { String($0.prefix(60)) }
+                ?? (provided.rawValue + " · 附件")
+            c.markdown = input.text.replacingOccurrences(of:"&",with:"&amp;")
+                .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+            c.bodyResult = c.markdown.blankNil == nil ? .skipped : .partial
+            c.warnings.append("来源由你指定，未访问平台或核实完整性。")
+        } else if link == nil, c.platform == "本机", let provided = PlatformRegistry.provided(input.text) {
             c.platform = provided.name
             c.adapter = provided.name + "/user"
             c.provenance = "用户指定来源"

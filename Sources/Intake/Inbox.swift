@@ -8,6 +8,12 @@ public struct Problem: LocalizedError, Equatable {
 
 public enum RepairKind: String, Codable, Sendable { case images, comments, moreComments }
 
+/// Explicit attribution for material supplied by its owner. This is never
+/// inferred from a file name, invitation or a link inside a message.
+public enum ProvidedSource: String, Codable, CaseIterable, Sendable {
+    case channels = "微信视频号", moments = "微信朋友圈", qzone = "QQ空间", discord = "Discord"
+}
+
 public struct Input: Codable, Identifiable {
     public var id = UUID()
     public var received = Date()
@@ -21,6 +27,8 @@ public struct Input: Codable, Identifiable {
     public var resolvedPostID: String?
     public var selection: String?
     public var localExcerpt: Bool?
+    public var providedSource: ProvidedSource?
+    public var providedTitle: String?
     public var excerptSource: String?
     public var files: [String] = []
     public var screenshots = false
@@ -92,6 +100,30 @@ public struct Inbox {
         let receipt = try start()
         receipt.input.text = text
         receipt.input.link = link ?? Self.links(text).first
+        return try receipt.commit()
+    }
+
+    @discardableResult public func enqueueProvided(_ source: ProvidedSource, title: String = "", text: String,
+                                                  attachments: [URL] = [], screenshots: Bool = false,
+                                                  destination: String? = nil) throws -> UUID {
+        let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard name.count <= 300, name.rangeOfCharacter(from:.newlines) == nil else {
+            throw Problem("请填写 300 字以内的单行标题。")
+        }
+        guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !attachments.isEmpty else {
+            throw Problem("请提供自己的文字、图片、视频或 PDF。")
+        }
+        let receipt = try start()
+        receipt.input.providedSource = source
+        receipt.input.providedTitle = name.isEmpty ? nil : name
+        receipt.input.text = text
+        receipt.input.destination = destination
+        receipt.input.screenshots = screenshots
+        for file in attachments {
+            guard ["pdf","png","jpg","jpeg","heic","heif","webp","gif","avif","bmp","tiff","tif","mp4","mov","m4v"]
+                .contains(file.pathExtension.lowercased()) else { throw Problem("仅可附带 PDF、图片或本地视频。") }
+            try receipt.copy(file)
+        }
         return try receipt.commit()
     }
 
