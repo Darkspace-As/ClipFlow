@@ -7,13 +7,19 @@ extension PageAdapter {
 
     static func importedPostURL(_ html: String) throws -> URL? {
         let doc = try SwiftSoup.parse(html)
-        for node in try doc.select("head link[rel=canonical], head meta[property=og:url]") {
+        var declared: URL?
+        for node in try doc.select("head link[rel=canonical], head meta[property='og:url']") {
             guard let raw = node.field("href") ?? node.field("content"),
                   let url = URL(string:raw), url.web else { continue }
             let site = forURL(url)
-            if site.domestic, site.contentID(url) != nil { return url }
+            guard let id = site.contentID(url) else { continue }
+            if let first = declared {
+                guard site.name == forURL(first).name, site.contentID(first) == id else {
+                    throw Problem("文件声明了多个不同的来源，无法确定原帖。请分享目标页面或选中文字。")
+                }
+            } else { declared = url }
         }
-        return nil
+        return declared
     }
 
     static func pageRequest(_ link: URL) -> URL {

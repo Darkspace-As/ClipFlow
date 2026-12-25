@@ -141,12 +141,32 @@ struct PageAdapter: SourceAdapter {
         var artwork:String?
         c.title = meta("og:title") ?? meta("twitter:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
         if broad {
+            let restricted = ["false","0"].contains(schema.data.str("isAccessibleForFree").lowercased())
             if try blockedPage(doc,title:get("title") ?? c.title,url:url) {
                 var failure = c
                 failure.title = url?.host ?? name
                 failure.bodyResult = .failed
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
+            }
+            if restricted {
+                // A non-free video can still advertise a public preview card.
+                // Never render the underlying page, player, thread or script data.
+                guard c.sourceKind == "视频", let title = meta("og:title"),
+                      let summary = meta("og:description"), !cleanSummary(summary,title:title).isEmpty else {
+                    c.title = url?.host ?? name
+                    c.bodyResult = .failed
+                    c.warnings = ["此页标注访问限制，请仅分享你有权保存的内容。"]
+                    return c
+                }
+                c.title = title
+                c.markdown = summary.replacingOccurrences(of:"<",with:"&lt;")
+                c.bodyResult = .partial
+                c.warnings = ["作品标注为非免费，仅取得网页公开的分享卡片与作品地址。"]
+                _ = md.add(meta("og:image"),.cover,nil)
+                _ = md.add(c.canonical,.video,nil)
+                c.assets = md.assets
+                return c
             }
             let heading = get("title") ?? get("h1")
             if meta("og:title") == nil {

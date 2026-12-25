@@ -5,7 +5,7 @@ extension PageAdapter {
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.
     func platformRoot(_ doc:Document, url:URL?) throws -> Element? {
-        try doc.select(".related-posts,.recommended-posts,.recommend-list,.post-recommend,.related-articles,.advertisement,.ad-container,.sidebar,.comment-list,.comments,#comments,[role=banner],[role=navigation],ins.adsbygoogle").remove()
+        try doc.select(".related-posts,.recommended-posts,.recommend-list,.recommendations,.recommend-container,.post-recommend,.related-articles,.advertisement,.ad-container,.sidebar,.comment-list,.comments,#comments,[role=banner],[role=navigation],ins.adsbygoogle").remove()
         if definition?.id == "zhidao", let link = url, let id = contentID(link)?.components(separatedBy:"/answer/").last,
            id.wholeMatch(of:#/[0-9]+/#) != nil {
             return try doc.select("#target-content-\(id)").first()
@@ -32,7 +32,7 @@ extension PageAdapter {
         if ["login","signin","sign-in","accounts/login","account/login","passport/login","checkpoint","captcha","404","auth/login","challenge","sorry","wappass"].contains(where:{ path == "/" + $0 || path.hasPrefix("/" + $0 + "/") }) { return true }
         if ["验证码_","sina visitor system","请登录","用户登录","访问验证","访问异常","访问过于频繁","安全验证","安全中心 - 验证","百度安全验证","系统繁忙","出错啦","页面不存在","内容已删除","风险提示","security check","robot check","attention required","just a moment","access denied","log in to","sign in to","login •","sign up or log in","you've been blocked","page not found","verify you are human","403 forbidden","404 not found","something went wrong"].contains(where:heading.hasPrefix) { return true }
         if ["登录","login","sign in","log in","验证码","captcha","403","404","error","robot or human?"].contains(heading) { return true }
-        return try !doc.select("#challenge-running, #challenge-stage, #captcha-container, #biliMainCaptcha, .geetest_panel, .access-denied").isEmpty()
+        return try !doc.select("#challenge-running, #challenge-stage, #captcha-container, #biliMainCaptcha, .geetest_panel, .access-denied, .paywall-overlay, [data-testid=paywall]").isEmpty()
     }
 
     func byline(_ doc:Document) throws -> String? {

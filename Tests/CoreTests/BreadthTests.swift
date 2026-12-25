@@ -155,4 +155,47 @@ final class BreadthTests:XCTestCase {
             XCTAssertTrue(result.markdown.isEmpty && result.assets.isEmpty)
         }
     }
+
+    func testSuppliedHTMLIsScopedAndDoesNotRequestPrivateImages() async throws {
+        struct NoWeb:WebClient {
+            func get(_ url:URL,image:Bool) async throws -> Fetch {
+                XCTFail("No request is expected for private supplied HTML")
+                throw URLError(.badURL)
+            }
+        }
+        let dir = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:dir) }
+        let inbox = Inbox(root:dir), library = Library(inbox:inbox,web:NoWeb())
+        let input = try inbox.start()
+        let first = "https://discord.com/channels/123/456/789"
+        let doc = "<link rel=canonical href='\(first)'><div id='message-content-789'>本人提供<img src='https://example.org/test.jpg'></div>"
+        input.input.html = doc
+        try input.commit()
+        let clip = try await library.prepare(input.input)
+        XCTAssertEqual(clip.original,first)
+        XCTAssertEqual(clip.platformID,"discord")
+        XCTAssertTrue(clip.markdown.contains("本人提供"))
+        XCTAssertEqual(clip.pictures.first?.result,.skipped)
+        let another = "<meta property='og:url' content='https://discord.com/channels/123/456/790'>"
+        XCTAssertThrowsError(try PageAdapter.importedPostURL(another+doc))
+        let url = URL(string:"https://medium.com/news/story-ab1234567890")!
+        let paywall = """
+        <script type="application/ld+json">{"@type":"Article","articleBody":"不应写入","isAccessibleForFree":false}</script>
+        <article>请订阅</article>
+        """
+        let denied = try await PageAdapter.forURL(url).parse(html:paywall,url:url,original:url.absoluteString,mode:.none,limit:0)
+        XCTAssertEqual(denied.bodyResult,.failed)
+        XCTAssertTrue(denied.markdown.isEmpty)
+        let video = URL(string:"https://v.youku.com/v_show/id_XAB.html")!
+        let card = "<meta property='og:title' content='公开片名'><meta property='og:description' content='公开简介'>"
+        let limited = try await PageAdapter.forURL(video).parse(html:card+paywall,url:video,original:video.absoluteString,mode:.visible,limit:10)
+        XCTAssertEqual(limited.markdown,"公开简介")
+        XCTAssertEqual(limited.bodyResult,.partial)
+        XCTAssertEqual(limited.assets.compactMap(\.source),[video.absoluteString])
+        let redirects = PublicWeb.Route(start:URL(string:"https://t.cn/example")!,image:false)
+        let arrived = await redirects.accepts(URL(string:"https://m.weibo.cn/detail/123")!)
+        let unrelated = await redirects.accepts(URL(string:"https://github.com/org/repo")!)
+        XCTAssertTrue(arrived)
+        XCTAssertFalse(unrelated)
+    }
 }

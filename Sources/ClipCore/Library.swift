@@ -30,10 +30,12 @@ public struct PublicWeb: WebClient {
     // A short link can redirect through the real post and then to an app-only
     // notice. Keep just the stable identifier, never intermediate query strings.
     actor Route {
-        let site: PageAdapter?
+        private var site: PageAdapter?
+        private let image: Bool
         private(set) var id: String?
         private var hops = 0
         init(start: URL, image: Bool) {
+            self.image = image
             let origin = PageAdapter.forURL(start)
             site = !image && origin.definition != nil ? origin : nil
             id = site?.contentID(start)
@@ -41,8 +43,12 @@ public struct PublicWeb: WebClient {
         func accepts(_ url: URL) -> Bool {
             hops += 1
             guard hops <= 8, PublicWeb.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { return false }
+            let destination = PageAdapter.forURL(url)
+            // A neutral URL shortener acquires a source only after the first
+            // recognised redirect. Keep it bound on the remaining hops.
+            if site == nil && !image && destination.definition != nil { site = destination }
             guard let site else { return true }
-            guard PageAdapter.forURL(url).name == site.name else { return false }
+            guard destination.name == site.name else { return false }
             if let next = site.contentID(url) {
                 guard id == nil || id == next else { return false }
                 id = next
@@ -241,8 +247,7 @@ public actor Library {
         guard let original = clip.original, let source = URL(string:original), source.web,
               file.isFileURL, ["htm","html"].contains(file.pathExtension.lowercased()),
               try file.bytes <= 5 << 20 else { throw Problem("请选择不超过 5 MiB 的 HTML 网页。") }
-        let html = try String(contentsOf:file,encoding:.utf8)
-        guard html.blankNil != nil else { throw Problem("网页为空，请换一份文件。") }
+        guard let html = WebAccess.decode(try Data(contentsOf:file)), html.blankNil != nil else { throw Problem("网页为空，请换一份文件。") }
         if let page = try PageAdapter.importedPostURL(html) {
             let adapter = PageAdapter.forURL(page)
             guard adapter.name == clip.platform, clip.sourceID == nil || adapter.contentID(page) == clip.sourceID
@@ -333,6 +338,7 @@ public actor Library {
             if let html, !options.sourceOnly {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
                     final = declared
+                    if PlatformRegistry.match(declared)?.acceptsNetwork(declared) == false { options.pictures = false }
                 }
                 let original = input.link ?? final?.absoluteString
                 if let final {
