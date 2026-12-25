@@ -12,7 +12,7 @@ OUTPUT = ROOT / "docs/platforms"
 STATES = "未开始 已识别 基础适配待验证 基础适配已验证 部分可用 需授权 受限阻塞 深度适配完成".split()
 HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口 分享接收 链接识别 稳定ID 标题 正文或说明 作者 "
           "发布原文时间 图片引用 实存图片 视频作品链接 原评论实取 Markdown与ZIP 样本 预期关键词 日期 批次 测试方式 "
-          "结果 状态 阻塞原因 后续").split()
+          "结果 状态 阻塞原因 后续 缺口复查").split()
 
 
 def read():
@@ -40,6 +40,8 @@ def read():
             assert n not in checks and record["platform"] == definitions[n][0]
             assert record["date"] and record["note"]
             assert samples[n] == (record.get("sample", "-"), record.get("expected", "-"))
+            if record.get("replayLength") is not None:
+                assert record.get("replay") and record.get("saved", 0) > 0 and record["replayLength"] > 0
             if record.get("review"):
                 assert record["transport"] in {"html", "offline", "offline-oembed", "oembed", "api", "offline-api", "rendered"}
                 assert record["zip"] and (record["title"] or record["body"])
@@ -47,6 +49,33 @@ def read():
             checks[n] = path.stem, record
     assert set(checks) == set(definitions)
     return definitions, samples, checks
+
+
+def check_replay(folder):
+    """Compare offline core output, including failures, without storing source data."""
+    _, _, records = read()
+    problems = []
+    tested = 0
+    for n, (_, row) in records.items():
+        if not row.get("replay"):
+            continue
+        path = folder / f"{n}.json"
+        if not path.is_file():
+            problems.append(f"{n}: missing")
+            continue
+        result = json.loads(path.read_text(encoding="utf8"))
+        if result.get("transport") not in {"offline", "offline-oembed", "offline-api", "rendered"} or result.get("attempted") is not False:
+            problems.append(f"{n}: expected replay without image requests")
+        for key in ("number", "platform", "kind", "title", "body", "author", "time", "length", "result",
+                    "id", "images", "video", "comments", "zip"):
+            # Saved image paths replace remote URLs in inline Markdown.
+            expected = row.get("replayLength", row[key]) if key == "length" else row[key]
+            if result.get(key) != expected:
+                problems.append(f"{n}: {key} mismatch")
+        tested += 1
+    if problems:
+        raise SystemExit("\n".join(problems))
+    print(f"Replay OK: {tested} samples")
 
 
 def render():
@@ -99,7 +128,7 @@ def render():
                 yn("author"), yn("time"), row.get("images","未测"),
                 row["saved"] if row.get("attempted") else "未测", yn("video"), row.get("comments","未测"),
                 "恢复核对通过" if row.get("zip") else "未单测", url, key, row.get("date","—"), batch,
-                transport, sample if ok else ("输入已保留" if row else "待实测"), status, "" if ok else sample, retry]
+                transport, sample if ok else ("输入已保留" if row else "待实测"), status, "" if ok else sample, retry, row.get("followup", "")]
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -132,7 +161,11 @@ def render():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--check-replay", type=Path, metavar="DIR", help="compare one offline probe JSON per recorded replay")
     args = parser.parse_args()
+    if args.check_replay:
+        check_replay(args.check_replay)
+        args.check = True
     for name, text in render().items():
         file = OUTPUT / name
         if args.check:
