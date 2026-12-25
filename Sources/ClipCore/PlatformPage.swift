@@ -176,13 +176,35 @@ extension PageAdapter {
         return String(path.1)
     }
 
+    // CodePen detail and full-screen URLs can designate the same work. The
+    // advertised JSON alternate is evidence of the permalink only. Never
+    // request the alternate, execute the demo, or forward editor parameters.
+    static func penPermalink(_ doc:Document, owner:String, id:String) throws -> String? {
+        let declarations = try doc.select("head link[rel=alternate][type='application/json+oembed']")
+        guard declarations.size() == 1, let raw = declarations.first()?.field("href"),
+              let link = URL(string:raw), PublicWeb.allowed(link), link.host == "codepen.io",
+              link.port == nil, link.path == "/api/oembed", link.fragment == nil,
+              let items = URLComponents(url:link,resolvingAgainstBaseURL:false)?.queryItems,
+              items.count == 2, items.contains(URLQueryItem(name:"format",value:"json")),
+              let target = items.first(where:{ $0.name == "url" })?.value,
+              target == "https://codepen.io/" + owner + "/pen/" + id else { return nil }
+        return target
+    }
+
     /// Single-post pages can contain many other articles. A series of equally
     /// plausible candidates falls back to the page's own card instead of the first.
     func platformRoot(_ doc:Document, url:URL?) throws -> Element? {
         try doc.select(".related-posts,.recommended-posts,.recommend-list,.recommendations,.recommend-container,.post-recommend,.related-articles,.advertisement,.ad-container,.sidebar,.comment-list,.comments,#comments,[role=banner],[role=navigation],ins.adsbygoogle").remove()
         if definition?.id == "zhidao", let link = url, let id = contentID(link)?.components(separatedBy:"/answer/").last,
            id.wholeMatch(of:#/[0-9]+/#) != nil {
-            return try doc.select("#target-content-\(id)").first()
+            let answers = try doc.select("#target-content-\(id)")
+            guard answers.size() == 1, let answer = answers.first() else { return nil }
+            // The expand toggle precedes the actual answer on the public
+            // detail page. Never promote its label or choose a nearby reply.
+            try answer.select(".wgt-target-mask,.wgt-target-showbtn").remove()
+            let text = try answer.select(".rich-content-container")
+            if text.isEmpty() { return answer }
+            return text.size() == 1 ? text.first() : nil
         }
         if definition?.id == "zhidao", let url, contentID(url)?.hasSuffix(".html") == true {
             // The question permalink may include a best answer and a list of
@@ -653,6 +675,28 @@ extension PageAdapter {
         return link
     }
 
+    // A Shot can contain multiple media objects. Only a unique video with
+    // the same title and creator can supply a media upload timestamp.
+    static func shotUpload(_ doc:Document, clip:Clip) throws -> String? {
+        guard let name = clip.author, let id = clip.sourceID, clip.handle != nil,
+              let key = try doc.select(".shot-media-container[data-shot-id]").first()?.field("data-shot-id"),
+              key == id else { return nil }
+        var stamps = Set<String>()
+        for node in try doc.select("body > script[type='application/ld+json'], head script[type='application/ld+json']") {
+            let data = Data(node.data().utf8)
+            guard data.count <= 512 << 10, let objects = try? JSONSerialization.jsonObject(with:data) as? [JSON] else { continue }
+            for row in objects where row.str("@type") == "VideoObject" {
+                guard row.str("name") == clip.title, (row["creator"] as? JSON)?.str("name") == name,
+                      let media = URL(string:row.str("contentUrl")), PublicWeb.allowed(media),
+                      media.host == "cdn.dribbble.com", media.path.hasPrefix("/userupload/"),
+                      let stamp = row.str("uploadDate").wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}/#)
+                else { continue }
+                stamps.insert(String(stamp.0))
+            }
+        }
+        return stamps.count == 1 ? stamps.first : nil
+    }
+
     /// Keep only facts from one identified work. Ignore prices in related
     /// products, unscoped reviews and secondary shop addresses.
     func pageFacts(_ doc:Document, url:URL, id:String, site:String) throws -> String? {
@@ -695,6 +739,14 @@ extension PageAdapter {
             if let phone = try one(".mapbox-container .biz-phone"),
                phone.wholeMatch(of:#/[+()0-9 .-]{6,30}/#) != nil {
                 facts.append("商户电话 " + phone)
+            }
+            let score = ".biz-page-header [itemprop=aggregateRating] "
+            if let stars = try one(score + "[itemprop=ratingValue]","content"),
+               let value = Double(stars), (0...5).contains(value),
+               stars.wholeMatch(of:#/[0-5](?:\.[0-9]{1,2})?/#) != nil,
+               let count = try one(score + "[itemprop=reviewCount]"),
+               count.wholeMatch(of:#/[1-9][0-9]{0,8}/#) != nil {
+                facts.append("页面评分 " + stars + "（" + count + " 条评价）")
             }
         case "dribbble" where url.path.hasPrefix("/shots/"):
             guard try doc.select(".shot-page-container").size() == 1,

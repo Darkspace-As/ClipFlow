@@ -34,14 +34,16 @@ struct PageAdapter: SourceAdapter {
     var broad: Bool { definition != nil && !domestic && !["X","Instagram","YouTube","Facebook"].contains(name) }
     var version: String {
         switch name {
-        case "小红书", "小黑盒", "酷安": return "dom/2.7"
+        case "小黑盒": return "dom/2.8"
+        case "小红书", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
         case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Trakt", "Wikipedia": return "breadth/1.1"
-        case "Yelp", "eBay", "腾讯新闻", "Reddit": return "breadth/1.2"
-        case "Dribbble", "CodePen", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
+        case "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "Yelp", "eBay", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
+        case "Dribbble", "CodePen", "米游社": return "breadth/1.4"
+        case "百度知道": return "breadth/1.5"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
-        case "百度知道", "米游社": return "breadth/1.4"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -417,6 +419,9 @@ struct PageAdapter: SourceAdapter {
                 }
                 c.handle = owner
                 c.profile = "https://codepen.io/" + owner
+                if let id = c.sourceID, let work = try Self.penPermalink(doc,owner:owner,id:id) {
+                    c.canonical = work
+                }
             }
             if definition?.id == "qqmusic", let album = try Self.qqAlbumIdentity(doc),
                c.sourceID != "albumDetail/" + album {
@@ -486,7 +491,12 @@ struct PageAdapter: SourceAdapter {
             switch definition?.id {
             case "zhidao":
                 let headings = try doc.select("h1.wgt-header-title-text")
-                if headings.size() == 1, let title = try headings.first()?.text().blankNil { c.title = title }
+                let question = try doc.select("#wgt-ask h1 .ask-title")
+                if question.size() == 1, let title = try question.first()?.text().blankNil {
+                    c.title = title
+                } else if headings.size() == 1, let title = try headings.first()?.text().blankNil {
+                    c.title = title
+                }
             case "lofter" where url?.path == "/selection":
                 c.title = c.title.components(separatedBy:"| LOFTER").first?.blankNil ?? c.title
             case "miyoushe": c.title = get(".mhy-article-page__title h1") ?? c.title
@@ -734,7 +744,21 @@ struct PageAdapter: SourceAdapter {
                     c.title = schema.data.str("headline")
                     c.author = schema.author.str("name").blankNil
                     c.publishedText = schema.data.str("datePublished").blankNil
-                } else if id == "ebay" { c.author = get("#mbgLink .mbg-nw") ?? c.author }
+                } else if id == "ebay" {
+                    c.author = get("#mbgLink .mbg-nw") ?? c.author
+                    if let key = c.sourceID, get("#descItemNumber") == key,
+                       try doc.select("#descItemNumber").size() == 1 {
+                        let titles = try doc.select("h1#itemTitle[itemprop=name]")
+                        if titles.size() == 1, let title = titles.first()?.ownText().blankNil { c.title = title }
+                        if let seller = c.author, seller.wholeMatch(of:#/[A-Za-z0-9._-]{1,64}/#) != nil,
+                           try doc.select("a#mbgLink[href]").size() == 1, let href = get("a#mbgLink","href"),
+                           let member = URL(string:href), member.web, member.host == url?.host, member.port == nil,
+                           member.path == "/usr/" + seller, let host = member.host {
+                            c.handle = seller
+                            c.profile = "https://" + host + member.path
+                        }
+                    }
+                }
                 if id == "imdb" {
                     c.publishedText = c.publishedText ?? get(".title_wrapper [itemprop=datePublished]","content")
                 }
@@ -773,6 +797,10 @@ struct PageAdapter: SourceAdapter {
         if let id = c.sourceID, let url, let site = definition?.id,
            ["dribbble","yelp","ebay"].contains(site), !id.hasPrefix("topic/") {
             c.sourceDetails = try pageFacts(doc,url:url,id:id,site:site)
+            if site == "dribbble", let stamp = try Self.shotUpload(doc,clip:c) {
+                // The timestamp belongs to an attached video, not the Shot.
+                c.sourceDetails = [c.sourceDetails, "配套视频上传时间 " + stamp].compactMap { $0 }.joined(separator:" · ")
+            }
         }
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var lockedThread = name == "小黑盒" && doc.body()?.field("data-clipflow-restricted") == "comments"
@@ -815,6 +843,15 @@ struct PageAdapter: SourceAdapter {
             if try !doc.select(".content .hb-empty").isEmpty(),
                try doc.select(".hb-bbs-link__content, .hb-article, .image-text__content").isEmpty() {
                 return unavailable()
+            }
+            if let id = c.sourceID, let selected = try postScope(doc,id:id),
+               selected.hasClass("hb-bbs-link__content") {
+                let topics = try selected.select(".hb-bbs-post > .post__container > .link-section-user + .link-section-tags")
+                if topics.size() == 1, let header = topics.first() {
+                    let names = try header.select(".link-tags__tag-item .content-tag-text").array()
+                        .map { try $0.text() }.filter { !$0.isEmpty && $0.count <= 50 && !$0.contains("://") }
+                    if !names.isEmpty { c.sourceDetails = "原帖话题 · " + names.prefix(8).joined(separator:"、") }
+                }
             }
             try doc.select(".com-game-card, .com-card-placeholder, .link-section-tags, .hb-bbs-link__reply-target, .post__actions, .link-section-link-data .link-data__ip").remove()
         }

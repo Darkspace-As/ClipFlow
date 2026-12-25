@@ -188,6 +188,38 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(other.bodyResult,.failed)
     }
 
+    func testTargetAnswerExcludesToggleAndNeighbouringText() async throws {
+        let url = "zhidao.baidu.com/question/123/answer/456.html"
+        let html = """
+        <div id=wgt-ask><h1><span class=ask-title>Which answer?</span></h1></div>
+        <div id=target-content-456><div class=wgt-target-mask>展开全部</div>
+        <div class=rich-content-container><p>Selected answer</p></div><p>Neighbour</p></div>
+        <div id=target-content-789>Other answer</div>
+        """
+        let result = try await parse(url,html)
+        XCTAssertEqual(result.title,"Which answer?")
+        XCTAssertEqual(result.markdown,"Selected answer")
+        let duplicate = try await parse(url,html+html)
+        XCTAssertEqual(duplicate.bodyResult,.failed)
+    }
+
+    func testCodePenAlternateCannotChangeTheOwnerOrForwardAQuery() async throws {
+        let url = "codepen.io/artist/details/abc"
+        let html = """
+        <meta property="og:description" content="A new layout">
+        <link rel="alternate" type="application/json+oembed"
+        href="https://codepen.io/api/oembed?url=https%3A%2F%2Fcodepen.io%2Fartist%2Fpen%2Fabc&amp;format=json">
+        """
+        let card = try await parse(url,html)
+        XCTAssertEqual(card.canonical,"https://codepen.io/artist/pen/abc")
+        XCTAssertEqual(card.original,"https://" + url)
+        for changed in [html.replacingOccurrences(of:"artist",with:"other"),
+                        html.replacingOccurrences(of:"abc",with:"abc%3Ftoken%3Dtest"),html+html] {
+            let other = try await parse(url,changed)
+            XCTAssertEqual(other.canonical,other.original)
+        }
+    }
+
     func testQuestionSeparatesAcceptedTextAndReplyCards() async throws {
         let page = "zhidao.baidu.com/question/345.html"
         let replies = "<div class='line content'>Unrelated reply</div>"

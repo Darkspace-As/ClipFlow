@@ -192,6 +192,11 @@ private final class Probe: WebClient {
                 try require(checked.markdown.contains("Mixtape") && checked.markdown.contains("Jellyfin"))
                 try require(checked.markdown.contains("happy watching") && !checked.markdown.contains("Powered by Featurebase"))
                 try require(checked.pictures.count == 6 && checked.pictures.allSatisfy { $0.role == .image })
+            case ("heybox", "65ea71f5262c") where probe.transport == "rendered":
+                try require(checked.author == "电浆落独游工作室" && checked.title.contains("周边两天"))
+                try require(checked.markdown.contains("并未对游戏放弃") && checked.markdown.contains("上万下载"))
+                try require(checked.sourceDetails == "原帖话题 · 余烬列车、Gal游戏综合区、单机游戏")
+                try require(checked.comments.count == 3 && checked.pictures.count >= 4)
             case ("heybox", "game/1238810"):
                 try require(checked.title == "战地风云5" && checked.category == "游戏" && checked.bodyResult == .partial)
                 try require(checked.markdown.contains("Battlefield") && checked.markdown.contains("主游戏"))
@@ -223,15 +228,20 @@ private final class Probe: WebClient {
             case ("ebay", "381228738769"):
                 try require(checked.sourceDetails == "成色 New · 页面标价 349.99 USD")
                 try require(checked.matches("349.99") && checked.author == "bestchoiceproducts")
+                try require(checked.profile == "https://www.ebay.com/usr/bestchoiceproducts")
+                try require(checked.title.hasPrefix("Outdoor Wicker") && checked.title.hasSuffix("Wicker Couch"))
             case ("yelp", "boba-guys-san-francisco-4"):
                 try require(checked.sourceDetails?.contains("Bubble Tea") == true && checked.matches("967-2622"))
                 try require(checked.markdown.contains("3491") && checked.author == nil)
+                try require(checked.matches("4.0（906 条评价）") && checked.comments.isEmpty)
             case ("codepen", "wrPKgL"):
                 try require(checked.matches("purnama_A") && checked.matches("wrPKgL"))
                 try require(checked.handle == "purnama_A" && checked.bodyResult == .partial)
+                try require(checked.canonical == "https://codepen.io/purnama_A/pen/wrPKgL")
                 try require(checked.pictures.filter { $0.role != .icon }.map(\.role) == [.thumbnail] && checked.markdown.contains("drag and drop"))
             case ("dribbble", "18895539"):
-                try require(checked.sourceDetails == "分享预览图 1600 × 1200")
+                try require(checked.sourceDetails == "分享预览图 1600 × 1200 · 配套视频上传时间 2022-07-26 10:51:36 -0400")
+                try require(checked.publishedText == nil && checked.uploadedText == nil)
                 try require(checked.author == "Phenomenon Studio" && checked.handle == "phenomenonstudio")
                 try require(checked.profile == "https://dribbble.com/phenomenonstudio" && checked.pictures.filter { [.image,.cover,.thumbnail].contains($0.role) }.count == 7)
             case ("zhidao", "daily/4076"):
@@ -258,6 +268,7 @@ private final class Probe: WebClient {
             case ("zhidao", "1551795850018152027/answer/4494525567"):
                 try require(checked.title == "带父母旅行需要注意什么？" && checked.matches("4494525567"))
                 try require(checked.author == "繁星" && checked.publishedText == "2023-10-12")
+                try require(checked.markdown.hasPrefix("刚刚过去") && !checked.markdown.contains("展开全部"))
                 try require(checked.markdown.contains("带父母旅行") && checked.handle != nil)
                 try require(checked.profile == "https://zhidao.baidu.com/usercenter?uid=" + (checked.handle ?? ""))
             case ("reddit", "1bbbwk") where checked.markdown.contains("PyPI"):
