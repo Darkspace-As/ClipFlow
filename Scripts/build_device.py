@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from delivery import check_kit, preflight, publish
-from verify_ipa import APP, SHARE, WIDGET, ROOT, check, digest, verify
+from verify_ipa import APP, APP_SETTINGS, SHARE, WIDGET, ROOT, check, digest, verify
 
 
 def read(*args):
@@ -34,10 +34,17 @@ def validate_grants(info, signed, profile, team):
     if info["CFBundleExecutable"] == "ClipFlowWidget":
         check(signed.get("com.apple.developer.default-data-protection") == "NSFileProtectionComplete",
               "missing widget data protection")
+    container = info.get("ClipFlowICloudContainer")
+    if container:
+        check("CloudDocuments" in signed.get("com.apple.developer.icloud-services", []),
+              "missing signed iCloud Documents capability")
+        for prefix in ("icloud", "ubiquity"):
+            check(container in signed.get(f"com.apple.developer.{prefix}-container-identifiers", []),
+                  f"signed {prefix} entitlement does not contain the configured container")
     return set(profile.get("ProvisionedDevices", []))
 
 
-def inspect(ipa, directory, team, required_device=None):
+def inspect(ipa, directory, team, required_device=None, *, expirations=None):
     # Inspect the package actually exported, not the pre-export .xcarchive.
     subprocess.run(["ditto", "-x", "-k", ipa, directory], check=True, timeout=180)
     common = None
@@ -48,6 +55,8 @@ def inspect(ipa, directory, team, required_device=None):
         profile = plistlib.loads(read("security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"))
         info = plistlib.loads((bundle / "Info.plist").read_bytes())
         devices = validate_grants(info, signed, profile, team)
+        if expirations is not None:
+            expirations[info["CFBundleExecutable"]] = profile["ExpirationDate"].isoformat() + "Z"
         common = devices if common is None else common & devices
     check(common, "profiles have no shared registered device")
     for key in ("CLIPFLOW_IPHONE_DEVICE", "CLIPFLOW_IPAD_DEVICE"):
@@ -78,6 +87,26 @@ def save_symbols(archive, stage, executables):
         shutil.copytree(source, destination)
         details["symbols"] = {"path": destination.relative_to(stage).as_posix(),
                               "dwarfSHA256": digest((destination / binary).read_bytes())}
+
+
+def device_configuration(settings):
+    check(settings.get("CONFIGURATION") == "Release" and settings.get("PLATFORM_NAME") == "iphoneos",
+          "expected Release for a physical iOS device")
+    check(settings.get("CODE_SIGNING_ALLOWED") != "NO", "signing disabled in local settings")
+    bundle = settings["BASE_BUNDLE_ID"]
+    check(settings.get("DEVELOPMENT_TEAM") and bundle and bundle != "org.example.clipflow"
+          and settings.get("PRODUCT_BUNDLE_IDENTIFIER") == bundle, "Set a registered team and Bundle ID")
+    keys = ("BASE_BUNDLE_ID", "CLIP_GROUP", "IPHONEOS_DEPLOYMENT_TARGET", "MARKETING_VERSION")
+    config = {key: settings[key] for key in keys}
+    config.update({key: settings.get(key, "") for key in APP_SETTINGS.values()})
+    cloud = config["CLIPFLOW_ICLOUD_CONTAINER"]
+    check(not cloud or cloud.startswith("iCloud."), "Check the iCloud container identifier")
+    entitlement_file = ROOT / settings["CODE_SIGN_ENTITLEMENTS"]
+    entitlements = plistlib.loads(entitlement_file.read_bytes())
+    documents = "CloudDocuments" in entitlements.get("com.apple.developer.icloud-services", [])
+    check(bool(cloud) == documents,
+          "Configure both the iCloud container and entitlement file, or leave both at their defaults")
+    return config
 
 
 def export_options(settings):
@@ -143,10 +172,8 @@ def main():
                "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "ENABLE_TESTABILITY=NO", "CLIPFLOW_REVISION=" + revision]
     targets = json.loads(read(*command, "-showBuildSettings", "-json"))
     settings = next(t["buildSettings"] for t in targets if t["target"] == "ClipFlow")
-    keys = ("BASE_BUNDLE_ID", "CLIP_GROUP", "IPHONEOS_DEPLOYMENT_TARGET", "MARKETING_VERSION")
-    config = {k: settings[k] for k in keys}
-    team = settings.get("DEVELOPMENT_TEAM")
-    check(team and config["BASE_BUNDLE_ID"] != "org.example.clipflow", "Set a registered team and Bundle ID")
+    config = device_configuration(settings)
+    team = settings["DEVELOPMENT_TEAM"]
     options_plist = export_options(settings)
     if device and out.exists():
         return install_candidate(out, revision, settings, config, device)
@@ -157,12 +184,22 @@ def main():
         options = base / "ExportOptions.plist"
         options.write_bytes(plistlib.dumps(options_plist))
         archive, exported = base / "ClipFlow.xcarchive", base / "local"
-        subprocess.run([*command, "-archivePath", archive, "archive"], cwd=ROOT, check=True, timeout=2700)
+        # Keep the diagnostic bundle even when a Swift, linker or signing
+        # failure aborts the archive. No intermediate IPA enters the kit.
+        out.parent.mkdir(parents=True, exist_ok=True)
+        diagnostics = Path(tempfile.mkdtemp(prefix=f"Build-{revision[:12]}-", dir=out.parent))
+        result = diagnostics / "Archive.xcresult"
+        print("Private archive diagnostics:", result, flush=True)
+        subprocess.run([*command, "-resultBundlePath", result, "-archivePath", archive, "archive"],
+                       cwd=ROOT, check=True, timeout=2700)
         subprocess.run(["xcodebuild", "-exportArchive", "-archivePath", archive,
                         "-exportPath", exported, "-exportOptionsPlist", options], cwd=ROOT, check=True, timeout=600)
         ipa, = exported.glob("*.ipa")
         report = verify(ipa, revision, settings["CURRENT_PROJECT_VERSION"], development=config)
-        count = inspect(ipa, base / "readback", team)
+        expirations = {}
+        count = inspect(ipa, base / "readback", team, expirations=expirations)
+        report.update(profileExpirationsUTC=expirations, earliestProfileExpiryUTC=min(expirations.values()),
+                      commit=f"https://github.com/Darkspace-As/ClipFlow/commit/{revision}")
         report.update(signing="Apple Development", appGroupGrant="confirmed on all three targets",
                       registeredDeviceCount=count, deviceTested=False, xcode=read("xcodebuild", "-version").decode().strip(),
                       createdUTC=datetime.now(timezone.utc).isoformat())
@@ -172,7 +209,9 @@ def main():
             save_symbols(archive, stage, report["executables"])
             report["iosSDK"] = read("xcrun", "--sdk", "iphoneos", "--show-sdk-version").decode().strip()
             (stage / "BUILD-INFO").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-            (stage / "INSTALL.txt").write_text("仅供描述文件覆盖的测试设备。使用 Xcode 的 Devices and Simulators 安装。"
+            (stage / "INSTALL.txt").write_text(f"摘存 {report['version']} ({report['build']}) · iOS {report['minimumOS']}+\n"
+                                             f"{report['commit']}\n描述文件最早到期时间 {report['earliestProfileExpiryUTC']}\n"
+                                             "仅供描述文件覆盖的测试设备。使用 Xcode 的 Devices and Simulators 安装。"
                                              "请实测 Safari 分享、离线阅读和导出。请勿公开分发含设备授权信息的文件。\n", encoding="utf8")
             files = [ipa.name, "BUILD-INFO", "INSTALL.txt"]
             (stage / "SHA256SUMS").write_text("".join(f"{digest((stage / name).read_bytes())}  {name}\n" for name in files), encoding="utf8")

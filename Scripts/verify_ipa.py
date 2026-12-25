@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = "Payload/ClipFlow.app/"
 SHARE = APP + "PlugIns/ClipFlowShare.appex/"
 WIDGET = APP + "PlugIns/ClipFlowWidget.appex/"
+APP_SETTINGS = {"DriveAppID": "DRIVE_APP_ID", "ClipFlowTraktClientID": "CLIPFLOW_TRAKT_CLIENT_ID",
+                "ClipFlowICloudContainer": "CLIPFLOW_ICLOUD_CONTAINER"}
 
 
 def check(ok, message):
@@ -65,6 +67,16 @@ def check_app_permissions(info):
     for key in ("NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSFaceIDUsageDescription"):
         check(isinstance(info.get(key), str) and info[key].strip() and "$(" not in info[key],
               f"missing or unresolved app permission purpose: {key}")
+
+
+def check_runtime_settings(info, settings):
+    # Config/Local.xcconfig is intentionally not versioned. A commit match
+    # alone must not permit installing a kit exported with another configuration.
+    for field, setting in APP_SETTINGS.items():
+        check(info.get(field, "") == settings.get(setting, ""),
+              f"{field} differs from current settings. Preserve the old kit and rebuild.")
+    check(any("clipflow" in item.get("CFBundleURLSchemes", []) for item in info.get("CFBundleURLTypes", [])),
+          "missing clipflow URL scheme")
 
 
 def check_document_handling(info):
@@ -177,6 +189,7 @@ def verify(path, revision, number, *, development=None):
                         metadata["drive115"] = "configured, authorization not verified"
                 else:
                     check(not info.get("DriveAppID"), "unexpected 115 configuration")
+                check_runtime_settings(info, config)
                 check_app_permissions(info)
                 check_document_handling(info)
                 check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")
