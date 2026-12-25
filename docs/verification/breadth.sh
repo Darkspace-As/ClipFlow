@@ -39,7 +39,7 @@ if [[ -z ${CLIPFLOW_DOCUMENT_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} && -z ${C
     exit 2
 fi
 b=${CLIPFLOW_SCRATCH:-.build}
-swift test --scratch-path "$b" -j 4 --filter 'BreadthTests|SharedEvidenceTests|WebRoundTests|SourceSnapshotTests|PublicFeedTests' >&2
+swift test --scratch-path "$b" -j 4 --filter 'BreadthTests|SharedEvidenceTests|WebRoundTests|SourceSnapshotTests|PublicFeedTests|RotationTests' >&2
 bin=$(swift build --scratch-path "$b" --show-bin-path)
 grep -v '/[^/]*Tests[^/]*\.build/' "$bin/ClipFlowKitPackageTests.product/Objects.LinkFileList" > "$b/breadth.objects"
 swiftc -parse-as-library -I "$bin/Modules" -I "$b/checkouts/ZIPFoundation/Sources/CZLib" \

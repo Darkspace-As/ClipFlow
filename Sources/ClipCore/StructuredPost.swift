@@ -42,7 +42,7 @@ struct StructuredPost {
     }
     private static let scoped:Set<String> = [
         "ebay","etsy","tripadvisor","google-maps","yelp","alltrails","imdb","trakt",
-        "ximalaya","qqmusic","tencent-video","producthunt","behance","dribbble"
+        "ximalaya","qqmusic","tencent-video","producthunt","behance","dribbble","spotify","apple-podcasts"
     ]
 
     /// Additional facts for a partial card. Do not concatenate reviews, lyrics,

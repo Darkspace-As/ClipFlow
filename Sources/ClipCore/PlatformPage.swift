@@ -12,6 +12,11 @@ extension PageAdapter {
         }
         let firstPost = ["tieba","nga","52pojie","chiphell"].contains(definition?.id ?? "")
         if firstPost, let url, let page = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ ["pn","page"].contains($0.name) })?.value, page != "1" { return nil }
+        if definition?.id == "tieba", let post = try doc.select(".l_post").first() {
+            // A missing/deleted first floor must not promote the next reply to the post.
+            guard try firstTiebaFloor(post) else { return nil }
+            return try post.select(".d_post_content").first()
+        }
         if definition?.id == "nga" {
             let numbered = try doc.select("[id^=postcontent]").array().filter {
                 $0.id().wholeMatch(of:#/postcontent[0-9]+/#) != nil
@@ -23,6 +28,23 @@ extension PageAdapter {
             if let first = try doc.select("#postlist > [id^=post_]").first() {
                 return try first.select(".t_f").first()
             }
+        }
+        if definition?.id == "lofter", url?.path == "/selection" {
+            guard let url, contentID(url) != nil else { return nil }
+            let layouts = try doc.select(".g-mn > .g-boxv2")
+                .filter { try $0.select(".m-hd > .intro").size() == 1 && !$0.select(".m-bd > .m-item").isEmpty() }
+            guard layouts.count == 1, let root = layouts.first else { return nil }
+            try root.select(".m-ft, .m-share, .m-like, .author img, #expandall, .m-selitem2").remove()
+            // Empty overlay links on editorial cards represent the included works.
+            for link in try root.select(".blog a.linkto[href]") {
+                guard let raw = link.field("href"), let target = URL(string:raw), target.web,
+                      target.path.hasPrefix("/post/"), contentID(target) != nil else {
+                    try link.remove()
+                    continue
+                }
+                if try link.text().isEmpty { try link.text("查看原作") }
+            }
+            return root
         }
         if definition?.id == "fandom" {
             try doc.select(".page-footer,.wikia-gallery-item .gallerybox-footer,.navbox,table.toccolours,.global-navigation,.fandom-community-header,.page-side-tools,.article-comments,.wds-global-footer").remove()
@@ -52,6 +74,12 @@ extension PageAdapter {
             if try first.hasText() || !first.select("img").isEmpty() { return first }
         }
         return nil
+    }
+
+    func firstTiebaFloor(_ post:Element) throws -> Bool {
+        let labels = try post.select("span.tail-info").array().map { try $0.text() }
+        if let floor = labels.first(where:{ $0.wholeMatch(of:#/[0-9]+楼/#) != nil }) { return floor == "1楼" }
+        return try !post.select(".d_post_content_firstfloor").isEmpty()
     }
 
     func blockedPage(_ doc:Document, title:String, url:URL?) throws -> Bool {
@@ -274,6 +302,7 @@ extension PageAdapter {
 
     func cleanSummary(_ text:String?,title:String) -> String {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
+        if definition?.id == "lofter", ["LOFTER品质生活内容专题","LOFTER专题"].contains(summary) { return "" }
         let boilerplate = ["快手是一款国民级短视频","AcFun是国内首家","芒果TV-大家都在看","即刻App，享受探索","米游社是米哈游",
                            "国内专业音频分享平台","Discover the magic of the internet at Imgur",
                            "Find local businesses, view maps","View Ride segment | Strava","Insights from Googlers into"]

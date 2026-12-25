@@ -71,6 +71,8 @@ struct PageAdapter: SourceAdapter {
             return "article/\(key)/\(mid)/\(index)"
         case "toutiao" where host == "baike.toutiao.com":
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
+        case "lofter" where host == "www.lofter.com" && url.path == "/selection":
+            return digits("id").map { "selection/" + $0 }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "chiphell" where url.path == "/forum.php":
             guard items.filter({ $0.name == "mod" }).map(\.value) == ["viewthread"],
@@ -199,6 +201,8 @@ struct PageAdapter: SourceAdapter {
                 c.title = meta("twitter:title") ?? schema.data.str("name").blankNil ?? heading ?? c.title
             }
             switch definition?.id {
+            case "lofter" where url?.path == "/selection":
+                c.title = c.title.components(separatedBy:"| LOFTER").first?.blankNil ?? c.title
             case "miyoushe": c.title = get(".mhy-article-page__title h1") ?? c.title
             case "ximalaya": c.title = get(".sound-detail h1.title-wrapper") ?? c.title
             case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
@@ -249,12 +253,45 @@ struct PageAdapter: SourceAdapter {
                 if let text = get(".wbpro-feed-ogText"), c.title.contains("的微博") {
                     c.title = String(text.prefix(100))
                 }
+            case "tieba":
+                if let first = try doc.select(".l_post").first(), try firstTiebaFloor(first) {
+                    let stamps = try first.select("span.tail-info").array().map { try $0.text() }
+                    c.publishedText = c.publishedText ?? stamps.first {
+                        $0.wholeMatch(of:#/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/#) != nil
+                    }
+                }
             case "nga": c.publishedText = c.publishedText ?? get("#postdate0")
             case "3839": c.publishedText = c.publishedText ?? get(".artInfo .sp1")
             default: break
             }
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
+            switch definition?.id {
+            case "lofter" where url?.path == "/selection":
+                // The publisher tag and the first featured artist do not identify the editor.
+                c.author = nil
+                c.profile = nil
+                c.handle = nil
+            case "threads":
+                if let title = meta("og:title"), let url,
+                   let credit = title.wholeMatch(of:#/(.{1,100}) \(@([A-Za-z0-9._]+)\) on Threads/#),
+                   let owner = url.path.wholeMatch(of:#//@([A-Za-z0-9._]+)/post/[A-Za-z0-9_-]+/#),
+                   owner.1.lowercased() == credit.2.lowercased() {
+                    c.author = String(credit.1)
+                    c.handle = "@" + credit.2
+                }
+            case "pixiv":
+                if let title = meta("twitter:title"), let label = meta("twitter:description"),
+                   label.hasPrefix(title + " by "), let by = String(label.dropFirst(title.count + 4)).blankNil,
+                   by.count <= 100, !by.contains("\n"), !by.contains("://") { c.author = by }
+            case "apple-podcasts":
+                let labels = try doc.select("li > div.title").array().filter {
+                    try ["创作者","創作者","Creator"].contains($0.text())
+                }
+                if labels.count == 1, let container = labels.first?.parent(),
+                   let creator = get("div.content",nil,container), creator.count <= 120 { c.author = creator }
+            default: break
+            }
             if definition?.id == "tencent-video", c.author == "Tencent VFE Team" { c.author = nil }
             // These works often have many hReview / schema.org Review
             // sections. Their first byline and date belong to a reviewer.
@@ -525,6 +562,10 @@ struct PageAdapter: SourceAdapter {
             if broad {
                 var preferred = summary
                 switch definition?.id {
+                case "spotify" where c.sourceID?.hasPrefix("episode/") == true:
+                    if schema.data.str("@type") == "PodcastEpisode",
+                       let address = URL(string:schema.data.str("url")), contentID(address) == c.sourceID,
+                       let description = schema.data.str("description").blankNil { preferred = description }
                 case "pixiv": preferred = meta("twitter:description") ?? summary
                 case "iqiyi","soundcloud","mgtv": preferred = meta("description") ?? summary
                 case "xiaoyuzhou","dailymotion": preferred = schema.data.str("description").blankNil ?? summary
@@ -537,6 +578,10 @@ struct PageAdapter: SourceAdapter {
             } else { c.markdown = summary ?? "" }
             c.bodyResult = c.markdown.isEmpty ? .unknown : .partial
             c.warnings.append(c.markdown.isEmpty ? "未取得正文，可从 Safari 分享或补充资料。" : "只取得描述或页面资料，未确认正文。")
+        }
+        if definition?.id == "lofter", url?.path == "/selection", c.bodyResult == .saved {
+            c.bodyResult = .partial
+            c.warnings.append("已收录公开专题的可见内容，未逐篇获取其中的作品。")
         }
         if definition?.id == "tieba", let root, c.bodyResult == .saved,
            try root.select("img:not(.BDE_Smiley)").isEmpty(),
