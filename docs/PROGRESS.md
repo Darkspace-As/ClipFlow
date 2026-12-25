@@ -1,15 +1,15 @@
 # 产品化任务看板 · 2026-12-26
 
-分支 feat/clipflow-platform-breadth-first，本轮接续 d386b0ad4d396860925cae92b7271ee270aaed48。沿用现有 SwiftUI 工程、分享扩展、小组件、文件库和任务队列。新要求按下表验收，未涉及的细项仍见[原状态表](rebuild/STATUS.md)。
+分支 feat/clipflow-platform-breadth-first，本轮接续 50140afe261de71f6292654a72a71971cdb81a3e。沿用现有 SwiftUI 工程、分享扩展、小组件、文件库和任务队列。新要求按下表验收，未涉及的细项仍见[原状态表](rebuild/STATUS.md)。
 
 |状态|任务|证据或验收缺口|
 |---|---|---|
 |已完成且真实验证|普通网页核心库收件、预览、落盘、离线搜索、导出、独立资料区恢复|Release 下 7 个独立 Linux 进程，W3C 文章 Markdown 17,729 字符，图片 2/2。后四个进程禁网，核对正文、笔记和 50,544 字节的 GIF 与静态 SVG|
 |已完成且真实验证|指定样本的可读内容归档|[矩阵](PLATFORM_MATRIX.md) 延续 80 个 L2 来源，仅限已测的类型和样本。本轮暂停增加平台数量|
-|已实现但未验证|iOS 主应用、分享扩展、App Group、iPad 分栏、阅读和任务 UI|补齐 Intake 产品链接与阅读视图初始化。OCR 索引延迟载入，阅读排版移出主线程。新增分享接收诊断与离线文件校验，需 Xcode 编译并实测|
+|已实现但未验证|iOS 主应用、分享扩展、App Group、iPad 分栏、阅读和任务 UI|分屏前台监听新增收件，锁定及退到后台停止监听。下拉可重新读取。待 Apple 编译及真机核对文件事件、扩展备用文件和阅读页补回入口|
 |已实现但未验证|本地签名开发包和未签名包产出|本地目标 0.1.0（2），见[本地构建](BUILD.md)。打包前后校验提交，核对主应用与两份扩展。Windows 验证缺少配置、权限用途说明、不完整包和 arm64 模拟器的拒绝路径|
-|部分完成|批次恢复、暂停重试、受损条目隔离|Intake/Inbox、ClipCore/CaptureQueue。实装回调取消与超时、来源 URL 优先于预览图、冷启动重复唤醒合并和读取失败重试。临时文件与中断由本机测试模拟。仍需扩展被系统终止、磁盘不足实测|
-|部分完成|单条、多选、当前列表、文件夹与全部可见收藏导出|从文件分享的 ZIP 先暂存，再确认恢复。支持带索引 ZIP 及旧编号 ZIP。按最新笔记导出，缺图整包不发布，重复导入保留新笔记。需 iOS 文件 App 往返。整库备份继续包含历史和回收站|
+|部分完成|批次恢复、暂停重试、受损条目隔离|Intake/Inbox、ClipCore/CaptureQueue。临时文件 URL 已过期时，允许读取同一分享方提供的文件副本。通用图片临时文件可按文件头确定扩展名。临时文件与中断由本机测试模拟。仍需扩展被系统终止、磁盘不足实测|
+|部分完成|单条、多选、当前列表、文件夹与全部可见收藏导出|从文件分享的 ZIP 先暂存，再确认恢复。支持带索引 ZIP 及旧编号 ZIP。远程图片链接与本地图片分开输出。支持用同一版本 ZIP 补回本机缺失附件。需 iOS 文件 App 往返。整库备份继续包含历史和回收站|
 |部分完成|平台广度|129 个入口中 42 个仅有部分能力或需新样本。不得用元数据、回放或主动输入补足 L2|
 |部分完成|115 授权、归档与恢复|多选确认、按授权与目录去重、逐份排队、重试和核验。测试存储验证冲突、凭据轮换、续传与取回，未连接真实网盘|
 |尚未开发|115 系统后台增量调度、跨设备远端索引|保留用户发起的前台操作和按目录恢复，未开启自动上传|
@@ -18,7 +18,8 @@
 ## 本地检查
 
 - Windows 工程配置检查覆盖 29 个 App 源文件、分享扩展、小组件、UI 测试、嵌入资源、共享 scheme 和组配置。Swift 前端语法解析、预处理 JS 语法、Shell 语法及历史矩阵一致性检查通过。
-- WSL Swift 6.1.2，Release 启用 CLIPFLOW_LIVE=1 与 CLIPFLOW_OFFLINE=1，236 项通过，含真实文章的目录和 ZIP 恢复。增加扩展构建标记后最后一次本地回归 235 项通过、1 项联网测试按开关跳过、0 失败，同一份真实文章的离线四步再次通过。Linux SwiftPM 仍提示 ZIPFoundation 的 PrivacyInfo.xcprivacy 未被处理，Apple 打包时需核查。
-- [分享回调模拟](verification/share-transfer.sh)使用 Swift 6 严格并发，测试 80 个临时附件、Safari 字段、URL 数据、读失败和无回调取消。临时验证还将 Store 的 Apple 专用依赖替换为桩，断网运行连续唤醒、分享 HTML 预览、会话内扩展标记、保存、OCR 缓存载入、重开及批量 ZIP 去重。未运行 SwiftUI。
-- [重启验证](verification/restart.sh)使用 CLIPFLOW_OFFLINE=1，实际请求 [W3C 文章](https://www.w3.org/Provider/Style/URI.html)。断网后检索、导出、在空库模拟接收批量 ZIP，移走临时源文件，确认恢复后再导入同一篇 ZIP。重开逐字节比较两张图，清单校验无缺失。模拟或 Linux 结果均不替代 Apple 验收。旧 3e01cab 的未签名文件只有主应用和分享扩展，不能用于本版验收。
+- WSL Swift 6.1.2，Release 启用 CLIPFLOW_LIVE=1 与 CLIPFLOW_OFFLINE=1，240 项通过，0 跳过、0 失败，含真实文章的目录和 ZIP 恢复。Linux SwiftPM 仍提示 ZIPFoundation 的 PrivacyInfo.xcprivacy 未被处理，Apple 打包时需核查。
+- [分享回调模拟](verification/share-transfer.sh)使用 Swift 6 严格并发，覆盖临时地址失效后改用文件副本、80 个临时附件、Safari 字段、URL 数据、读失败和无回调取消。临时验证还将 Store 的 Apple 专用依赖替换为桩，断网运行连续唤醒、分享 HTML 预览、会话内扩展标记、保存、OCR 缓存载入、重开及批量 ZIP 去重。阅读期间连续两次扫描新收件仅入队一次，选中的文章未变。未运行 SwiftUI 或真实文件事件监听。
+- [重启验证](verification/restart.sh)使用 CLIPFLOW_OFFLINE=1，实际请求 [W3C 文章](https://www.w3.org/Provider/Style/URI.html)。断网后检索、导出、在空库模拟接收批量 ZIP，移走临时源文件，确认恢复后再导入同一篇 ZIP。移走测试库中一张图，再使用同一单篇 ZIP 补回。重开逐字节比较两张图，清单校验无缺失。另从 [W3C 图片链接](https://www.w3.org/Icons/WWW/w3c_home.gif) 单独收录，实际响应为 SVG，断网导出并恢复 `assets/0.svg` 50,203 字节。模拟或 Linux 结果均不替代 Apple 验收。旧 3e01cab 的未签名文件只有主应用和分享扩展，不能用于本版验收。
+- 本机用合成 Mach-O、模拟 dwarfdump 输出及测试结果树验证符号 UUID 匹配、拒收错误符号、缺少用例、跳过和失败分支。未执行真实 Apple 工具或导出截图。
 - [下一步](ROADMAP.md)优先执行本地 Apple 构建，记录版本、签名、手机和平板的实际安装与离线结果。
