@@ -36,7 +36,8 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "快手", "Chiphell", "雪球": return "breadth/1.2"
+        case "Chiphell", "雪球": return "breadth/1.3"
+        case "快手": return "breadth/1.2"
         case "TikTok", "Behance", "AllTrails", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -278,6 +279,16 @@ struct PageAdapter: SourceAdapter {
                 _ = md.add(c.canonical,.video,nil)
                 c.assets = md.assets
                 return c
+            }
+            if definition?.id == "xueqiu", try !doc.select(".single-status").isEmpty() {
+                guard let post = try SnowballPost(doc), post.key == c.sourceID,
+                      let url, ["xueqiu.com","www.xueqiu.com"].contains(url.host) else {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["无法确认雪球单帖和作者，请核对原帖地址。"]
+                    return c
+                }
+                return try post.capture(c,markdown:md)
             }
             if try !scopeSharedPost(doc,id:c.sourceID) {
                 c.title = url?.host ?? name
@@ -835,6 +846,80 @@ extension String {
 }
 extension Element {
     func field(_ key:String) -> String? { (try? attr(key))?.blankNil }
+}
+
+/// Older single-post pages use a relative timestamp permalink. A feed, a
+/// quoted status or an inline script on its own cannot identify the body.
+struct SnowballPost {
+    let key: String
+    private let detail: Element
+    private let body: Element
+    private let byline: Element
+    private var dates: JSON = [:]
+
+    init?(_ doc:Document) throws {
+        let posts = try doc.select(".single-status")
+        guard posts.size() == 1, let post = posts.first(),
+              let marker = post.id().wholeMatch(of:#/status_([0-9]+)/#),
+              let detail = try post.select(".detail").first(),
+              try post.select(".statusContent").size() == 1,
+              let body = try detail.select(".statusContent").first(),
+              try detail.select(".statusContent .single-status, .statusContent .editTime").isEmpty(),
+              try detail.select(".detail > a[data-name]").size() == 1,
+              let author = try detail.select(".detail > a[data-name]").first(),
+              try post.select(".meta a.editTime").size() == 1,
+              let href = try post.select(".meta a.editTime").first()?.field("href"),
+              let path = href.wholeMatch(of:#//([0-9]{1,20})/([0-9]{1,20})/#),
+              path.2 == marker.1 else { return nil }
+        key = String(href.dropFirst())
+        self.detail = detail
+        self.body = body
+        byline = author
+
+        // Only read the dates from the exact status. The displayed edit
+        // time lacks a year and must never become the publication date.
+        let markerText = "SNB.data.status = "
+        let entries = try doc.select("script:not([src])").array().compactMap { script -> Substring? in
+            guard let first = try script.html().split(whereSeparator:\.isNewline).first,
+                  first.hasPrefix(markerText), first.hasSuffix(";"), first.utf8.count < 512 << 10 else { return nil }
+            return first.dropFirst(markerText.count).dropLast()
+        }
+        if entries.count == 1, let data = try? JSONSerialization.jsonObject(with:Data(entries[0].utf8)) as? JSON,
+           data.str("target") == href, data.str("user_id") == String(path.1), data.str("id") == String(path.2) {
+            guard data["blocked"] as? Bool != true, data["truncated"] as? Bool != true else { return nil }
+            dates = data
+        }
+    }
+
+    fileprivate func capture(_ input:Clip, markdown:MarkdownDOM) throws -> Clip {
+        var clip = input
+        try body.select("script,style,noscript,iframe,object,form,svg,template,[hidden],[aria-hidden=true],.commentContainer").remove()
+        clip.markdown = try markdown.render(body).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !clip.markdown.isEmpty else {
+            clip.bodyResult = .failed
+            clip.warnings = ["帖子正文尚未加载，请从已打开的单帖分享。"]
+            return clip
+        }
+        clip.assets = markdown.assets
+        clip.title = try detail.select(".detail > h3").first()?.text().blankNil ?? clip.title
+        clip.author = byline.field("data-name")
+        clip.handle = key.components(separatedBy:"/").first
+        if let path = byline.field("href"), path.wholeMatch(of:#//[A-Za-z0-9_-]{1,80}/#) != nil {
+            clip.profile = markdown.resolve(path)
+        }
+        func timestamp(_ field:String) -> Date? {
+            let value = dates.str(field)
+            guard value.wholeMatch(of:#/[1-9][0-9]{12}/#) != nil, let n = Double(value) else { return nil }
+            return Date(timeIntervalSince1970:n/1000)
+        }
+        if let date = timestamp("created_at") {
+            clip.published = date
+            clip.publishedText = dates.str("created_at")
+        }
+        clip.modified = timestamp("edited_at")
+        clip.bodyResult = .saved
+        return clip
+    }
 }
 
 private final class MarkdownDOM {

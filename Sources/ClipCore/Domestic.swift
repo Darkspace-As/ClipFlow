@@ -40,6 +40,17 @@ extension PageAdapter {
         // Older attraction pages list regional alternates instead of a canonical URL.
         // Accept one explicit English permalink corroborated by the listing ID.
         if declarations.isEmpty(), let page = try tripListing(doc) { return page }
+        if declarations.isEmpty(), try doc.title().hasSuffix(" - 雪球"),
+           try doc.select("head link[href]").array().contains(where: {
+               guard let raw = $0.field("href"), let icon = URL(string:raw), icon.web else { return false }
+               return (icon.host == "xueqiu.com" && icon.path == "/favicon.ico") ||
+                   (icon.host == "assets.xueqiu.com" && icon.path == "/images/favicon.png")
+           }), try !doc.select(".single-status").isEmpty() {
+            guard let post = try SnowballPost(doc) else {
+                throw Problem("无法核对文件中的雪球单帖，请分享目标帖子或选文。")
+            }
+            return URL(string:"https://xueqiu.com/" + post.key)
+        }
         // Some saved album pages declare the generic site index. Use only
         // the album identifier corroborated by the visible header.
         if declared == nil, declarations.size() == 1,

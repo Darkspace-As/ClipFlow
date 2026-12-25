@@ -247,6 +247,7 @@ extension PageAdapter {
         case "etsy" where try !doc.select("[data-buy-box-listing-unavailable],.listing-page-unavailable").isEmpty(): return true
         case "lofter" where heading.hasPrefix("lofter（乐乎）") || heading.hasPrefix("登录lofter"): return true
         case "nga" where heading.hasPrefix("访客") || heading.hasPrefix("访问受限"): return true
+        case "zhidao" where heading == "百度知道 - 信息提示": return true
         case "imdb","dribbble":
             if try !doc.select("#challenge-container, #aws-waf-captcha-container").isEmpty() { return true }
         default: break
@@ -269,7 +270,8 @@ extension PageAdapter {
             let posts = try doc.select("#postlist > [id^=post_]").array()
             if let first = posts.first {
                 let marker = try first.select("[id^=postnum]").first()?.text().blankNil
-                if let marker, !["楼主","樓主","1","1楼","1 楼","#1"].contains(marker) { return false }
+                if let marker,
+                    !["楼主","樓主","1","1楼","#1","1#"].contains(marker.filter { !$0.isWhitespace }) { return false }
                 guard let pid = first.id().wholeMatch(of:#/post_([0-9]+)/#),
                       try first.select(".t_f").size() == 1,
                       let body = try first.select(".t_f").first(),
@@ -277,6 +279,18 @@ extension PageAdapter {
                 let text = try body.text()
                 if ["提示: 作者被禁止","提示: 该帖被管理员","您无权","本帖被隐藏","本帖已被删除"].contains(where:text.hasPrefix) {
                     return false
+                }
+                // Discuz uses a placeholder GIF and a tooltip containing a
+                // second copy of each attachment. Keep the in-post file only.
+                try body.select(".aimg_tip, .pstatus, .attach_nopermission .tip").remove()
+                for image in try body.select("img[id^=aimg_][inpost=1]") {
+                    if let raw = image.field("file"), let url = URL(string:raw),
+                       PublicWeb.allowed(url), url.host == "static.chiphell.com",
+                       url.path.hasPrefix("/forum/"), url.query == nil, url.fragment == nil {
+                        try image.attr("data-original",raw)
+                    } else if image.field("src")?.hasSuffix("/common/none.gif") == true {
+                        try image.remove()
+                    }
                 }
                 for other in posts.dropFirst() { try other.remove() }
             } else if try doc.select(".t_f").size() > 1 { return false }

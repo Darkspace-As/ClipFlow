@@ -99,6 +99,51 @@ final class RotationTests: XCTestCase {
         }
     }
 
+    func testChiphellFloorSuffixAndDeferredAttachment() async throws {
+        let page = "www.chiphell.com/thread-42-1-1.html"
+        let article = """
+        <div id=postlist><div id=post_4><a id=postnum4><em>1</em><sup>#</sup></a>
+        <div class=t_f id=postmessage_4>Recipe
+        <img id=aimg_4 inpost=1 src="static/image/common/none.gif" file="https://static.chiphell.com/forum/food.jpg">
+        <div class=aimg_tip>Unrelated<img src="/small.jpg"></div>
+        <img id=aimg_8 inpost=1 src="static/image/common/none.gif" file="https://static.chiphell.com.example.net/forum/other.jpg">
+        </div></div></div>
+        """
+        let clip = try await parse(page,article)
+        XCTAssertEqual(clip.pictures.compactMap(\.source),["https://static.chiphell.com/forum/food.jpg"])
+        XCTAssertFalse(clip.markdown.contains("Unrelated"))
+        let reply = try await parse(page,article.replacingOccurrences(of:"<em>1",with:"<em>11"))
+        XCTAssertEqual(reply.bodyResult,.failed)
+    }
+
+    func testSnowballPermalinkAndTimestampsMustBelongToOneVisiblePost() async throws {
+        let page = "xueqiu.com/22/34"
+        let html = """
+        <title>Design - 雪球</title><link rel=icon href="http://assets.xueqiu.com/images/favicon.png">
+        <div class=single-status id=status_34><div class=detail><a href=/writer data-name=Author>Author</a>
+        <h3>Design</h3><div class=statusContent>Printed<span hidden>Unrelated</span></div></div>
+        <div class=meta><a class=editTime href=/22/34>修改于04-29 08:17</a></div></div>
+        <script>SNB.data.status = {"target":"/22/34","user_id":22,"id":34,"created_at":1383582814000,"edited_at":1398730603000,"text":"Hidden"};</script>
+        """
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.absoluteString,"https://" + page)
+        let clip = try await parse(page,html)
+        XCTAssertEqual(clip.title,"Design")
+        XCTAssertEqual(clip.markdown,"Printed")
+        XCTAssertEqual(clip.author,"Author")
+        XCTAssertEqual(clip.published?.timeIntervalSince1970,1383582814)
+        XCTAssertEqual(clip.modified?.timeIntervalSince1970,1398730603)
+        let noDate = try await parse(page,html.replacingOccurrences(of:"\"user_id\":22",with:"\"user_id\":23"))
+        XCTAssertNil(noDate.published)
+        XCTAssertNil(noDate.modified)
+        for other in [html + html, html.replacingOccurrences(of:"status_34",with:"status_30"),
+                      html.replacingOccurrences(of:"\"text\":",with:"\"blocked\":true,\"text\":")] {
+            XCTAssertThrowsError(try PageAdapter.importedPostURL(other))
+            let bad = try await parse(page,other)
+            XCTAssertEqual(bad.bodyResult,.failed)
+            XCTAssertTrue(bad.markdown.isEmpty)
+        }
+    }
+
     func testVisibleColumnRequiresBoundariesAndExcludesReplies() async throws {
         let address = "xueqiu.com/123/456"
         let page = """
