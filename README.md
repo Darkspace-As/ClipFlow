@@ -6,7 +6,9 @@
 
 ## 120 个目标来源
 
-粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。115 项通过样本解析与核心库归档。其中 87 项由 Swift 直连取得，另有 6 项原页 HTML、18 项历史 HTML、3 项浏览器 DOM 和 1 项官方 JSON 回放。51 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。快手短视频部分可用，微信视频号、朋友圈、QQ 空间和 Discord 仅接收本人提供的内容。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。116 项通过样本解析与核心库归档。其中 87 项有 Swift 直连记录，另有 6 项原页 HTML、19 项历史原站 HTML、3 项浏览器 DOM 和 1 项官方 JSON 回放。52 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。微信视频号、朋友圈、QQ 空间和 Discord 仍缺本人授权样本。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+
+快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。当前三个地址均未取到作品，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
 
 可以粘贴 [AllTrails 公开嵌入链接](https://www.alltrails.com/widget/trail/canada/british-columbia/dunn-peak)或含该地址的分享代码，保存可核实的路线简介、区域与类型。普通路线详情页仍受限，嵌入页也可能因地址检查失败而暂不可用。路线轨迹需另行导入。[腾讯视频移动分享页](https://m.v.qq.com/x/m/play?vid=p3353dbvy6v)可保存标题、上传者、上传日期、封面与作品链接。样本没有可用的作品简介，未下载视频。
 

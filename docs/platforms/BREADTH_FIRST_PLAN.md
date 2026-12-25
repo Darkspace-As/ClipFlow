@@ -194,4 +194,11 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - `CLIPFLOW_REPORT_FILE` 只保存探针输出的 JSON。已有文件会返回 9，不用 shell 重定向覆盖先前记录。直连样本无法访问时记录阻塞，保留先前证据。原始响应应留在仓库外，嵌入页可能含站点配置和位置。
 - 具有同次输入时运行 `python3 docs/verification/direct.py "$archive" "$probe" --embed`。隔离网络复核 `17.html`、`17-negative.html`、`120.html` 和 `120x.html`。第二条路线仅作交叉核对。路线关键词匹配概览，另在探针中逐字比较标题。腾讯视频的关键词包括标题与上传日，上传日不填入发布时间。
 - `python3 Scripts/platforms.py --check-embed "$archive"` 另比对 17、120、120x 各自的 -pic.json 和 -raw.json、17-negative.json、17b-live.json 以及 probes 中 8 份报告。仅有仓库时运行 `python3 Scripts/platforms.py --check`，只验证证据内部一致性。
-- 下轮从快手、4 个待本人提供的来源和 28 个回放来源继续。不重复请求已知限制页。
+## 作品说明与署名复核 · 2026-12-25
+
+从 `9e16124` 的 5 个缺口、28 个回放来源轮换。[33 项逐项记录](CAPTION_CHECKS.jsonl)保存失败与原输入，`previous` 可重建上轮证据。快手移动作品增加历史原站 HTML 一项，来源见[限制与降级](LIMITATIONS.md)。只有新增的网络响应经作品内容与归档核对，才能升级直连。原件、脚本、私人输入和站点凭据均不提交。
+
+1. 只有仓库时执行 `python3 Scripts/platforms.py --check`，检查登记表、证据、矩阵和样本一致性。对新快手直连使用 `CLIPFLOW_REPORT_FILE="$dir/3-new.json" CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 3`。不可用时保留失败，不能改用旧 HTML 记通过。
+2. 准备同次输入时，3、49、50、67 的原页按编号保存为 `.html`，对照记录中 archive 或 refresh 的 SHA256。离线浏览器派生的 3-rendered.html 需要同一次预处理输出。用 `python3 docs/verification/direct.py "$archive" "$probe" --caption` 在 Linux 隔离网络重跑 9 次比较。4 个原页各执行一次给定来源的回放、一次只给文件的自动识别。百度知道文件会声明 .html 后缀。派生 DOM 只按旧页额外复核一次，不能算最新实页。
+3. 另有原始收据时执行 `python3 Scripts/platforms.py --check-caption "$archive"`，比较 3a、3b、3c、27a、50a、50b 的 -live.json，4 组 -raw.json 与 -doc.json，以及 3-rendered.json。50a、50b 为同一地址修复前后，后者取得身份但未取得回答。
+4. 下轮还有 4 个待本人提供的来源、29 个回放来源。按新条件轮换，不重复请求已知限制页。本人提供材料用本地设备验证，测试名称、账号、邀请、正文和附件不进入公开记录。
