@@ -2,10 +2,10 @@
 # Run in a clean checkout. No certificates, profiles or App Store authentication.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-revision=$(git rev-parse HEAD)
+python3 -B Scripts/check_project.py
+revision=$(python3 -B Scripts/delivery.py)
 test "$revision" = "${GITHUB_SHA:-$revision}"
-git diff --quiet HEAD --
-test ! -f Config/Local.xcconfig || { echo "Use a clean checkout without Local.xcconfig"; exit 1; }
+command -v xcodebuild >/dev/null || { echo "Requires macOS and Xcode" >&2; exit 2; }
 number=${GITHUB_RUN_NUMBER:-1}
 build=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ClipFlowDevice.XXXXXXXX")
 out="$PWD/DerivedData/Candidate"

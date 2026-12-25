@@ -7,16 +7,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from delivery import publish
 from verify_ipa import ROOT, check, digest, verify
 
 
 def tool(*args):
-    return subprocess.check_output(args, text=True).strip()
+    return subprocess.check_output(args, text=True, timeout=60).strip()
 
 
 def package(app, out, revision, number):
     check(app.parts[-2:] == ("Release-iphoneos", "ClipFlow.app") and app.is_dir(), "wrong product")
-    out.mkdir(parents=True)
+    with publish(out, revision, signed=False) as stage:
+        write_kit(app, stage, revision, number)
+
+
+def write_kit(app, out, revision, number):
     ipa = out / "ClipFlow-unsigned.ipa"
     with ZipFile(ipa, "x", compression=ZIP_DEFLATED) as archive:
         for item in sorted(app.rglob("*")):

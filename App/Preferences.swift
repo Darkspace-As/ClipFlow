@@ -155,12 +155,16 @@ private struct IntakePreferences:View {
 private struct Diagnostics:View {
     @EnvironmentObject var store:Store
     @EnvironmentObject var cloud:Cloud
-    private func version(_ key:String) -> String { Bundle.main.object(forInfoDictionaryKey:key) as? String ?? "未知" }
+    private func version(_ key:String) -> String {
+        guard let value = Bundle.main.object(forInfoDictionaryKey:key) as? String, !value.isEmpty else { return "未知" }
+        return value
+    }
     var body:some View {
         List {
             Section("摘存 · ClipFlow") {
                 LabeledContent("版本",value:version("CFBundleShortVersionString") + " (" + version("CFBundleVersion") + ")")
-                LabeledContent("提交",value:version("ClipFlowRevision"))
+                LabeledContent("构建配置",value:version("ClipFlowConfiguration"))
+                LabeledContent("提交",value:version("ClipFlowRevision")).textSelection(.enabled)
                 LabeledContent("资料区",value:store.localOnly ? "仅主应用" : "App Group")
                 Text(store.library.inbox.root.path).font(.caption).textSelection(.enabled)
                 LabeledContent("快照",value:"\(store.clips.count)")

@@ -9,6 +9,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from delivery import preflight, publish
 from verify_ipa import APP, SHARE, WIDGET, ROOT, check, digest, verify
 
 
@@ -41,7 +42,7 @@ def inspect(ipa, directory, team):
     for relative in (APP, SHARE, WIDGET):
         bundle = directory / relative
         subprocess.run(["codesign", "--verify", "--strict", bundle], check=True, timeout=60)
-        signed = plistlib.loads(read("codesign", "-d", "--entitlements", ":-", bundle))
+        signed = plistlib.loads(read("codesign", "--display", "--entitlements", "-", "--xml", bundle))
         profile = plistlib.loads(read("security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"))
         info = plistlib.loads((bundle / "Info.plist").read_bytes())
         devices = validate_grants(info, signed, profile, team)
@@ -55,9 +56,8 @@ def inspect(ipa, directory, team):
 
 def main():
     check(sys.platform == "darwin" and shutil.which("xcodebuild"), "Requires macOS and full Xcode")
-    check((ROOT / "Config/Local.xcconfig").is_file(), "Configure Config/Local.xcconfig first")
-    check(not read("git", "status", "--porcelain"), "Use a clean checkout")
-    revision = read("git", "rev-parse", "HEAD").decode().strip()
+    revision = preflight(signed=True)
+    subprocess.run([sys.executable, "-B", "Scripts/check_project.py"], cwd=ROOT, check=True, timeout=60)
     out = ROOT / "DerivedData" / ("Device-" + revision[:12])
     check(not out.exists(), "Preserve or move the existing device kit first")
     command = ["xcodebuild", "-project", "ClipFlow.xcodeproj", "-scheme", "ClipFlow",
@@ -83,20 +83,18 @@ def main():
         ipa, = exported.glob("*.ipa")
         report = verify(ipa, revision, settings["CURRENT_PROJECT_VERSION"], development=config)
         count = inspect(ipa, base / "readback", team)
-        check(read("git", "rev-parse", "HEAD").decode().strip() == revision and not read("git", "status", "--porcelain"),
-              "checkout changed during build")
         report.update(signing="Apple Development", appGroupGrant="confirmed on all three targets",
                       registeredDeviceCount=count, deviceTested=False, xcode=read("xcodebuild", "-version").decode().strip(),
                       createdUTC=datetime.now(timezone.utc).isoformat())
         report.pop("installable")  # Eligibility does not establish actual installation.
-        out.mkdir(parents=True)
-        shutil.copyfile(ipa, out / ipa.name)
-        (out / "BUILD-INFO").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-        (out / "INSTALL.txt").write_text("仅供描述文件覆盖的测试设备。使用 Xcode 的 Devices and Simulators 安装。"
-                                         "请实测 Safari 分享、离线阅读和导出。请勿公开分发含设备授权信息的文件。\n", encoding="utf8")
-        files = [ipa.name, "BUILD-INFO", "INSTALL.txt"]
-        (out / "SHA256SUMS").write_text("".join(f"{digest((out / name).read_bytes())}  {name}\n" for name in files), encoding="utf8")
-        subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=out, check=True, timeout=120)
+        with publish(out, revision, signed=True) as stage:
+            shutil.copyfile(ipa, stage / ipa.name)
+            (stage / "BUILD-INFO").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+            (stage / "INSTALL.txt").write_text("仅供描述文件覆盖的测试设备。使用 Xcode 的 Devices and Simulators 安装。"
+                                             "请实测 Safari 分享、离线阅读和导出。请勿公开分发含设备授权信息的文件。\n", encoding="utf8")
+            files = [ipa.name, "BUILD-INFO", "INSTALL.txt"]
+            (stage / "SHA256SUMS").write_text("".join(f"{digest((stage / name).read_bytes())}  {name}\n" for name in files), encoding="utf8")
+            subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=stage, check=True, timeout=120)
         print(out)
 
 

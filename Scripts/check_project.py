@@ -59,6 +59,14 @@ for target, directory in [("ClipFlow", "App"), ("ClipFlowShare", "Share"),
         if directory == "App":
             require(info.get("ClipFlowICloudContainer") == "$(CLIPFLOW_ICLOUD_CONTAINER)", "app iCloud key")
         require(info["GroupIdentifier"] == "$(CLIP_GROUP)", target + " app group mismatch")
+    native = next(key for key, line in ids if "isa = PBXNativeTarget;" in line and field(key, "name") == target)
+    if directory != "UITests":
+        products = set(references(native, "packageProductDependencies"))
+        linked = {field(item, "productRef") for phase in references(native, "buildPhases")
+                  if field(phase, "isa") == "PBXFrameworksBuildPhase" for item in references(phase, "files")}
+        modules = {field(ref, "productName") for ref in products}
+        required = {"ClipCore", "Intake"} if directory == "App" else {"Intake"}
+        require(products == linked and modules == required, f"{target} package links: {modules}")
     print(f"{target} · {len(actual)} Swift files")
 require(phases("ClipFlow", "PBXCopyFilesBuildPhase") == {"ClipFlowShare.appex", "ClipFlowWidget.appex"},
         "check embedded extensions")

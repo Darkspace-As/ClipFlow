@@ -134,8 +134,9 @@ def verify(path, revision, number, *, development=None):
                 check(ext["NSExtensionPrincipalClass"] == "ClipFlowShare.ShareViewController", "principal class")
                 attrs = ext["NSExtensionAttributes"]
                 check(attrs["NSExtensionJavaScriptPreprocessingFile"] == "Preprocess", "share preprocessing")
-                check(attrs["NSExtensionActivationRule"]["NSExtensionActivationSupportsImageWithMaxCount"] == 80,
-                      "share activation")
+                expected_rules = plistlib.loads((ROOT / "Share/Info.plist").read_bytes())["NSExtension"]["NSExtensionAttributes"]
+                check(attrs["NSExtensionActivationRule"] == expected_rules["NSExtensionActivationRule"],
+                      "share activation rules differ from source")
             elif base == WIDGET:
                 ext = info["NSExtension"]
                 check(ext["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "widget point")
@@ -158,6 +159,8 @@ def verify(path, revision, number, *, development=None):
                 metadata["iconFiles"] = pngs
                 check(archive.read(APP + "THIRD_PARTY_NOTICES.md").replace(b"\r\n", b"\n") ==
                       (ROOT / "THIRD_PARTY_NOTICES.md").read_bytes().replace(b"\r\n", b"\n"), "license notices")
+    check(len({item["sdk"] for item in metadata["executables"].values()}) == 1,
+          "mixed SDKs across the app and extensions")
     metadata["preprocessSHA256"] = digest(script)
     metadata["ipa"] = {"name": path.name, "bytes": path.stat().st_size, "sha256": digest(path.read_bytes())}
     return metadata
