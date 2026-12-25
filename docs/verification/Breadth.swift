@@ -13,7 +13,7 @@ private final class Probe: WebClient {
         do {
             let reply = try await PublicWeb().get(url,image:image)
             if !image {
-                let method = reply.finalURL.host == "stackoverflow.com" ? "api" : "oembed"
+                let method = ["stackoverflow.com","gitlab.com"].contains(reply.finalURL.host) ? "api" : "oembed"
                 switch reply.type {
                 case "application/pdf": transport = "pdf"
                 case "application/json": transport = method

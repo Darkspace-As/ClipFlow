@@ -45,6 +45,7 @@ struct PageAdapter: SourceAdapter {
         case "百度知道": return "breadth/1.6"
         case "米游社": return "breadth/1.6"
         case "快手": return "breadth/1.6"
+        case "Steam Community","GitLab","大众点评","美团","马蜂窝","芒果TV","DeviantArt","Pinterest": return "product/2"
         case "AllTrails": return "breadth/1.5"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
@@ -168,8 +169,16 @@ struct PageAdapter: SourceAdapter {
         case "weibo" where ["weibo.com","www.weibo.com"].contains(host) && url.path == "/ttarticle/p/show":
             return digits("id").map { "article/" + $0 }
         case "weibo" where host == "m.weibo.cn" && url.path == "/status": return digits("id")
+        case "sohu-video" where host == "tv.sohu.com" && url.path.hasSuffix(".shtml"):
+            return url.path.wholeMatch(of:#//[0-9]{8}/n([1-9][0-9]{5,14})\.shtml/#).map { "legacy/" + $0.1 }
         case "hackernews" where url.path == "/item": return digits("id")
+        case "gitlab" where host == "gitlab.com" && url.path.contains("/-/work_items/"):
+            guard let item = url.path.wholeMatch(of:#//([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/-/work_items/([1-9][0-9]{0,12})/?/#) else { return nil }
+            return "\(item.1)/-/issues/\(item.2)"
         case "steam" where url.path.hasPrefix("/sharedfiles/filedetails"): return digits("id")
+        case "mafengwo" where host == "m.mafengwo.cn" && url.path == "/gl/catalog/index":
+            guard let book = digits("id"), let chapter = digits("catalog_id") else { return nil }
+            return "guide/" + book + "/" + chapter
         case "fliggy" where host == "wiki.fliggy.com" && url.path == "/detail": return digits("id").map { "wiki/" + $0 }
         case "netease-music" where ["/song","/album","/playlist","/program"].contains(url.path):
             return digits("id").map { url.path + "/" + $0 }
@@ -312,7 +321,7 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, (definition?.number ?? 0) > 120 || ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt","pinterest","deviantart","flickr"].contains(site),
+            if let site = definition?.id, (definition?.number ?? 0) > 120 || ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt","mafengwo","mgtv","gitlab","meituan","dianping","pinterest","deviantart","flickr"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -906,6 +915,12 @@ struct PageAdapter: SourceAdapter {
                 c.sourceDetails = [c.sourceDetails, "配套视频上传时间 " + stamp].compactMap { $0 }.joined(separator:" · ")
             }
         }
+        var mainArtwork:String?
+        var merchantImages:[(String,String)] = []
+        if let url, let id = c.sourceID, contentID(url) == id {
+            if definition?.id == "deviantart" { mainArtwork = try displayArtwork(doc,id:id) }
+            if definition?.id == "meituan", url.path.contains("/poi/album/") { merchantImages = try merchantPhotos(doc) }
+        }
         try doc.select("script,style,noscript,nav,aside,footer,form,iframe,object,svg,template,[hidden],[aria-hidden=true]").remove()
         var lockedThread = name == "小黑盒" && doc.body()?.field("data-clipflow-restricted") == "comments"
         if name == "小黑盒" {
@@ -1247,6 +1262,28 @@ struct PageAdapter: SourceAdapter {
             c.bodyResult = .partial
             c.warnings.append("此页引用公众号文章，仅保存当前页可见的摘录。")
         }
+        if definition?.id == "dianping", c.sourceID?.hasPrefix("shop/") == true {
+            try merchantDetails(doc,clip:&c)
+        }
+        if definition?.id == "mafengwo", matched == "site:travel-chapter",
+           let chapter = get("h1 .m-tit") {
+            c.title += " · " + chapter
+        }
+        if definition?.id == "mgtv", c.markdown.isEmpty || c.contentRule == "summary",
+           let url, let id = c.sourceID, contentID(url) == id,
+           let declared = get("link[rel=canonical]","href").flatMap(URL.init(string:)), contentID(declared) == id,
+           let synopsis = meta("description")?.components(separatedBy:"w.mgtv.com。").last?
+               .components(separatedBy:"主演：").first,
+           synopsis.count > 60, !synopsis.contains("在线观看") {
+            c.markdown = Clip.sharedLiteral(synopsis)
+            c.contentRule = "work:mgtv"
+            c.bodyResult = .partial
+            c.warnings.append("仅保存该节目的公开介绍和播放页链接。")
+        }
+        if matched == "site:sohu-program" || matched == "site:.album-intro" && definition?.id == "ximalaya" {
+            c.bodyResult = .partial
+            c.warnings.append(matched == "site:sohu-program" ? "已保存节目介绍，视频请在原站观看。" : "仅保存专辑公开介绍与可见节目资料，不下载音频。")
+        }
         if definition?.id == "qqmusic", c.bodyResult == .saved {
             c.bodyResult = .partial
             c.warnings.append("仅保存公开资料简介，不获取音频、歌词或曲目列表。")
@@ -1314,6 +1351,12 @@ struct PageAdapter: SourceAdapter {
                 }
             }
         }
+        if !merchantImages.isEmpty {
+            for (address,label) in merchantImages { _ = md.add(address,.image,label) }
+            c.contentRule = "work:merchant-album"
+            c.bodyResult = .partial
+            c.warnings.append("仅收录当前菜品相册展示的图片。")
+        }
         if !md.assets.contains(where: { $0.role == .image }) {
             for image in schema.images { _ = md.add(image,.image,nil) }
         }
@@ -1323,9 +1366,21 @@ struct PageAdapter: SourceAdapter {
             for image in try doc.select(".image-item .image-wrap img") { _ = md.add(image.pictureSource,.image,nil) }
         }
         var poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
+        if definition?.id == "pinterest", let id = c.sourceID, let url,
+           contentID(url) == id, let canonical = get("link[rel=canonical]","href").flatMap(URL.init(string:)),
+           contentID(canonical) == id, let raw = get("link#pin-image-preload[as=image][fetchpriority=high]","href"),
+           raw == poster, let pin = URL(string:raw), PublicWeb.allowed(pin), pin.host == "i.pinimg.com" {
+            mainArtwork = raw
+        }
+        if let mainArtwork, let address = md.add(mainArtwork,.image,nil) {
+            poster = nil
+            c.contentRule = "displayPhoto"
+            c.markdown += "\n\n![作品展示图](" + address + ")"
+            c.bodyResult = .partial
+        }
         // A public display image must come from the work itself. An OG card
         // alone never upgrades to an inline image. Ignore sidebar thumbnails.
-        if ["flickr","deviantart"].contains(definition?.id ?? ""),
+        if mainArtwork == nil, ["flickr","deviantart"].contains(definition?.id ?? ""),
            let id = c.sourceID, let url, contentID(url) == id,
            let canonical = get("head link[rel=canonical]","href").flatMap({ URL(string:$0,relativeTo:url)?.absoluteURL }),
            contentID(canonical) == id {

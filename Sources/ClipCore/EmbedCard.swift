@@ -43,6 +43,9 @@ enum EmbedCard {
         } else if ["www.reddit.com","reddit.com"].contains(url.host),
                   url.path.wholeMatch(of:#//r/[A-Za-z0-9_]+/comments/[a-z0-9]+(?:/[a-z0-9_-]+)?/?/#) != nil {
             endpoint = "https://www.reddit.com/oembed"
+        } else if url.host == "gitlab.com", url.query == nil,
+                  let item = url.path.wholeMatch(of:#//([a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,90})/([a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,90})/-/(?:issues|work_items)/([1-9][0-9]{0,12})/?/#) {
+            return URL(string:"https://gitlab.com/api/v4/projects/\(item.1)%2F\(item.2)/issues/\(item.3)")
         } else if url.host == "stackoverflow.com",
                   let match = url.path.wholeMatch(of:#//(?:questions|q)/([1-9][0-9]{0,12})(?:/[a-zA-Z0-9_-]+)?/?/#) {
             return URL(string:"https://api.stackexchange.com/2.3/questions/\(match.1)?site=stackoverflow&filter=withbody")
@@ -68,6 +71,20 @@ enum EmbedCard {
         guard request(for:source) != nil, let id = site.contentID(source),
               data.count <= 256 << 10, let row = try? JSONSerialization.jsonObject(with:data) as? JSON else { return nil }
         switch site.definition?.id {
+        case "gitlab":
+            guard row["confidential"] as? Bool == false, row.str("iid") == source.lastPathComponent,
+                  let link = URL(string:row.str("web_url")), PublicWeb.allowed(link), link.host == "gitlab.com",
+                  site.contentID(link) == id, let title = row.str("title").blankNil,
+                  let text = row.str("description").blankNil, text.utf8.count <= 128 << 10 else { return nil }
+            let author = (row["author"] as? JSON)?.str("name") ?? ""
+            let head = tag("og:title",title) + tag("author",author) + tag("article:published_time",row.str("created_at"))
+                + tag("article:modified_time",row.str("updated_at"))
+            // Do not execute or fetch issue markup and upload links.
+            let plain = text.replacingOccurrences(of:"(?s)<!--.*?-->",with:"",options:.regularExpression)
+                .replacingOccurrences(of:"![",with:"!&#91;")
+            guard plain.blankNil != nil else { return nil }
+            let body = escaped(plain).replacingOccurrences(of:"\n",with:"<br>")
+            return page(source,head:head,body:"<div id=\"gitlab-issue-description\">" + body + "</div>")
         case "x": return try? tweet(row,source:source,id:id)
         case "reddit": return try? discussion(row,source:source,id:id)
         case "stackoverflow": return try? question(row,source:source,id:id)

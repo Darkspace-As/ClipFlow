@@ -6,6 +6,24 @@ import XCTest
 final class BreadthTests:XCTestCase {
     private func site(_ address:String) -> PlatformDefinition? { PlatformRegistry.match(URL(string:"https://" + address)) }
 
+    func testPublicIssueRequiresTheSameProjectAndPublicStatus() throws {
+        let url = try XCTUnwrap(URL(string:"https://gitlab.com/open/tool/-/work_items/11"))
+        XCTAssertEqual(EmbedCard.request(for:url)?.absoluteString,"https://gitlab.com/api/v4/projects/open%2Ftool/issues/11")
+        XCTAssertNil(EmbedCard.request(for:url.appending(queryItems:[URLQueryItem(name:"private",value:"1")])))
+        func issue(_ project:String, _ confidential:Bool) throws -> Fetch? {
+            let row:[String:Any] = ["confidential":confidential,"iid":11,"title":"Title",
+                "description":"Body<!-- notes --><script>test</script>",
+                "web_url":"https://gitlab.com/\(project)/tool/-/issues/11"]
+            return EmbedCard.decode(try JSONSerialization.data(withJSONObject:row),source:url)
+        }
+        XCTAssertNil(try issue("another",false))
+        XCTAssertNil(try issue("open",true))
+        let page = try XCTUnwrap(issue("open",false))
+        let html = String(decoding:page.data,as:UTF8.self)
+        XCTAssertTrue(html.contains("Body"))
+        XCTAssertFalse(html.contains("<script>") || html.contains("notes"))
+    }
+
     func testRoutesAndPublicSampleInventory() throws {
         let all = PlatformRegistry.all
         XCTAssertEqual(all.map(\.number), Array(1...129))

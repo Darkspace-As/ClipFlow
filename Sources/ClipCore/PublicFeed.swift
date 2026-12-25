@@ -40,7 +40,7 @@ enum PublicFeed {
         parser.delegate = reader
         guard parser.parse(), parser.parserError == nil else { return nil }
         if podcast {
-            // Channel descriptions and art only. Never assume an episode's
+            // Keep the series separate from its directory. Never assume an episode's
             // timestamp or enclosure belongs to the album itself.
             let channel = reader.fields
             guard reader.channel == source.absoluteString, channel["self"] == request(for:source)?.absoluteString,
@@ -59,7 +59,22 @@ enum PublicFeed {
                ["png","jpg","jpeg","webp"].contains(cover.pathExtension.lowercased()) {
                 head += EmbedCard.tag("og:image",cover.absoluteString)
             }
-            return Fetch(data:Data(("<html><head>" + head + "</head><body></body></html>").utf8),
+            // Only collect a short index of linked public episodes. Never use
+            // RSS enclosures, owner contact fields or third-party destinations.
+            var seen = Set<String>(), links = [String]()
+            for item in reader.items {
+                guard let name = item["title"]?.blankNil, name.count <= 240,
+                      let link = item["link"], link.wholeMatch(of:#/https://www\.ximalaya\.com/sound/[1-9][0-9]{0,17}/#) != nil,
+                      seen.insert(link).inserted else { continue }
+                links.append("<li><a href=\"\(link)\">\(EmbedCard.escaped(name))</a></li>")
+                if links.count == 12 { break }
+            }
+            var body = ""
+            if !links.isEmpty {
+                body = "<section class=\"album-intro\"><p>" + EmbedCard.escaped(summary) +
+                    "</p><h2>公开节目目录选摘</h2><ol>" + links.joined() + "</ol></section>"
+            }
+            return Fetch(data:Data(("<html><head>" + head + "</head><body>" + body + "</body></html>").utf8),
                          finalURL:source,type:"application/rss+xml")
         }
         let matches: [[String:String]]
@@ -143,6 +158,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
             } else if path == ["rss","channel","itunes:image"] {
                 record("image",attrs["href"],parser)
             }
+            if path == container { current = [:] }
             return
         }
         if path == container { current = [:] }
@@ -154,10 +170,14 @@ private final class FeedReader: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser:XMLParser,foundCharacters value:String) {
-        if !podcast || path.count == 3 { text += value }
+        if !podcast || path.count == 3 || podcastField { text += value }
     }
     func parser(_ parser:XMLParser,foundCDATA data:Data) {
-        if !podcast || path.count == 3 { text += String(decoding:data,as:UTF8.self) }
+        if !podcast || path.count == 3 || podcastField { text += String(decoding:data,as:UTF8.self) }
+    }
+
+    private var podcastField: Bool {
+        path.count == 4 && path.starts(with:container) && (path.last == "link" || path.last == "title")
     }
 
     func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?) {
@@ -167,7 +187,11 @@ private final class FeedReader: NSObject, XMLParserDelegate {
             guard channel == nil else { parser.abortParsing(); return }
             channel = value
         } else if podcast {
-            if path.count == 3, path.starts(with:["rss","channel"]),
+            if path == container {
+                if items.count < 100 { items.append(current) }
+            } else if podcastField {
+                current[elementName] = current[elementName] == nil ? value : ""
+            } else if path.count == 3, path.starts(with:["rss","channel"]),
                ["title","description","itunes:author"].contains(elementName) {
                 record(elementName,value,parser)
             }

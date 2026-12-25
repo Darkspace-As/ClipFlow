@@ -243,6 +243,32 @@ extension PageAdapter {
         if definition?.id == "hupu", try !doc.select(".post-reply-list-content").isEmpty() {
             try doc.select(".post-reply-list-content").remove()
         }
+        if definition?.id == "sohu-video", let url, contentID(url)?.hasPrefix("legacy/") == true {
+            let intros = try doc.select(".cont668A h2 + .txt")
+            guard intros.size() == 1, let intro = intros.first(),
+                  try intro.previousElementSibling()?.text().hasPrefix("内容简介") == true,
+                  try doc.select(".cont668A h1").size() == 1 else { return nil }
+            matched = "site:sohu-program"
+            return intro
+        }
+        if definition?.id == "steam", let url, contentID(url) != nil {
+            let guide = try doc.select("#profileBlock .guide.subSections")
+            if guide.size() == 1, let article = guide.first(), try !article.select(".subSectionDesc").isEmpty() {
+                for title in try article.select(".subSectionTitle") { _ = try title.tagName("h2") }
+                matched = "site:steam-guide"
+                return article
+            }
+        }
+        if definition?.id == "mafengwo", let url, let identity = contentID(url), identity.hasPrefix("guide/") {
+            let parts = identity.split(separator:"/")
+            let wrappers = try doc.select("div.wrapper")
+            guard parts.count == 3, wrappers.size() == 1,
+                  try doc.select("input#book_id").first()?.field("value") == String(parts[1]),
+                  try doc.select("input#catalog_id").first()?.field("value") == String(parts[2]),
+                  let chapter = wrappers.first(), try chapter.select("h3").size() > 1 else { return nil }
+            matched = "site:travel-chapter"
+            return chapter
+        }
         if definition?.id == "caixin", let url, url.host?.hasSuffix(".blog.caixin.com") == true {
             let articles = try doc.select(".blog-content .textbox #the_content")
             guard contentID(url) != nil, articles.size() == 1 else { return nil }

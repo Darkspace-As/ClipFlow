@@ -158,7 +158,7 @@
 |99|AniList |anilist|anilist.co|—|影视|基础适配已验证|`^/((?:anime\|manga)/[0-9]+)(?=/\|$)`|
 |100|Trakt |trakt|trakt.tv|—|影视|基础适配已验证|`^/(movies/[a-zA-Z0-9_-]+\|shows/[a-zA-Z0-9_-]+(?:/seasons/[0-9]+(?:/episodes/[0-9]+)?)?)/?$`|
 |101|GitHub |github|github.com|git.io|代码|基础适配已验证|`^/([^/]+/[^/]+(?:/(?:issues\|pull\|discussions)/[0-9]+\|/commit/[a-f0-9]+)?)$`|
-|102|GitLab |gitlab|gitlab.com|—|代码|基础适配已验证|`^/([^/]+/[^/]+/-/(?:issues\|merge_requests)/[0-9]+)(?=/\|$)`|
+|102|GitLab |gitlab|gitlab.com|—|代码|基础适配已验证|`^/([^/]+/[^/]+/-/(?:issues\|work_items\|merge_requests)/[0-9]+)(?=/\|$)`|
 |103|Stack Overflow |stackoverflow|stackoverflow.com|—|问答|基础适配已验证|`^/(?:questions\|q)/([0-9]+)(?=/\|$)`|
 |104|Hacker News |hackernews|news.ycombinator.com|—|讨论|基础适配已验证|`查询参数或保留网址`|
 |105|Product Hunt |producthunt|producthunt.com|—|产品|基础适配已验证|`^/((?:products\|posts)/[^/]+)(?=/\|$)`|

@@ -28,6 +28,17 @@ final class PublicFeedTests: XCTestCase {
         XCTAssertEqual(clip.author,"Ali")
         XCTAssertEqual(clip.assets.map(\.role),[.cover])
         XCTAssertNil(clip.publishedText)
+        let linked = page.replacingOccurrences(of:"<pubDate>",with:"<link>https://www.ximalaya.com/sound/28</link><pubDate>")
+        let feed = try XCTUnwrap(PublicFeed.decode(Data(linked.utf8),source:url))
+        let directory = try await PageAdapter.forURL(url).parse(html:String(decoding:feed.data,as:UTF8.self),url:url,
+            original:url.absoluteString,mode:.none,limit:0)
+        XCTAssertTrue(directory.markdown.contains("[Latest episode](https://www.ximalaya.com/sound/28)"))
+        XCTAssertEqual(directory.title,clip.title)
+        XCTAssertEqual(directory.assets.map(\.role),[.cover])
+        XCTAssertNil(directory.publishedText)
+        let outside = linked.replacingOccurrences(of:"www.ximalaya.com/sound",with:"outside.example/sound")
+        let other = try XCTUnwrap(PublicFeed.decode(Data(outside.utf8),source:url))
+        XCTAssertFalse(String(decoding:other.data,as:UTF8.self).contains("Latest episode"))
         for bad in [page.replacingOccurrences(of:"33.xml",with:"34.xml"),
                     page.replacingOccurrences(of:"33</link>",with:"44</link>"),
                     page.replacingOccurrences(of:"<title>Nature",with:"<title>Other</title><title>Nature")] {
