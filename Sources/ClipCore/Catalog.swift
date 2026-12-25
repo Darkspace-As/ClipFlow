@@ -53,8 +53,23 @@ public extension Clip {
     var localImages:[Asset] {
         assets.filter { $0.path != nil && $0.result == .saved && [.cover,.image,.screenshot,.thumbnail].contains($0.role) }
     }
+    /// A personal cover affects presentation only. Do not fall back to another
+    /// version's path, which may point at unrelated bytes in this snapshot.
+    var chosenCover:Asset? {
+        guard let id = personal.coverAssetID else { return nil }
+        return localImages.first { $0.id == id }
+    }
+    var cardImages:[Asset] {
+        var ordered = localImages
+        if let id = personal.coverAssetID, let index = ordered.firstIndex(where:{ $0.id == id }), index > 0 {
+            let first = ordered.remove(at:index)
+            ordered.insert(first,at:0)
+        }
+        return ordered
+    }
     func cardText(_ count:Int) -> String {
-        String(displayBody.prefix(max(0,min(count,2000)))).replacingOccurrences(of:"\n",with:" ")
+        let text = personal.cardDescription ?? displayBody
+        return String(text.prefix(max(0,min(count,2000)))).replacingOccurrences(of:"\n",with:" ")
     }
     static func catalog(_ clips:[Clip], folder:Grouping? = nil, filters:[Grouping] = [], search:String = "",
                         archived:Bool = false, extra:Set<UUID> = [], order:ShelfSort = .recent, anyFilter:Bool = false) -> [Clip] {

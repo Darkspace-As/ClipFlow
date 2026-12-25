@@ -89,6 +89,8 @@ public struct ReadingDocument {
 public struct ReadingEdits: Equatable {
     public var title: String
     public var author: String
+    public var cardDescription: String
+    public var coverAssetID: UUID?
     public var body: String
     public var notes: String
     public var highlights: String
@@ -98,6 +100,8 @@ public struct ReadingEdits: Equatable {
     public init(_ clip: Clip) {
         title = clip.displayTitle
         author = clip.displayAuthor ?? ""
+        cardDescription = clip.personal.cardDescription ?? ""
+        coverAssetID = clip.personal.coverAssetID
         body = clip.displayBody
         notes = clip.personal.notes
         highlights = clip.personal.highlights
@@ -127,6 +131,17 @@ public struct ReadingEdits: Equatable {
         if author != base.author {
             guard current.authorOverride == clip.personal.authorOverride else { throw conflict }
             next.authorOverride = author == (clip.author ?? "") ? nil : author
+        }
+        if cardDescription != base.cardDescription {
+            guard current.cardDescription == clip.personal.cardDescription else { throw conflict }
+            next.cardDescription = cardDescription.blankNil
+        }
+        if coverAssetID != base.coverAssetID {
+            guard current.coverAssetID == base.coverAssetID else { throw conflict }
+            if let coverAssetID, !clip.localImages.contains(where:{ $0.id == coverAssetID }) {
+                throw Problem("所选封面在本版本没有可用原件，请重新选择。")
+            }
+            next.coverAssetID = coverAssetID
         }
         if body != base.body {
             guard current.bodyOverride == clip.personal.bodyOverride,

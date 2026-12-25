@@ -108,6 +108,8 @@ public struct Personal: Codable, Equatable {
     public var lastCollectedAt: Date?
     public var titleOverride: String?
     public var authorOverride: String?
+    public var cardDescription: String?
+    public var coverAssetID: UUID?
     public var bodyOverride: String?
     public var bodySnapshot: UUID?
     public var space: String?
@@ -222,6 +224,7 @@ public struct Clip: Codable, Identifiable {
     }
     public func matches(_ search: String) -> Bool {
         guard !search.isEmpty else { return true }
+        if personal.cardDescription?.localizedCaseInsensitiveContains(search) == true { return true }
         let fields = [title, displayTitle, displayBody, markdown, correction ?? "", author ?? "", displayAuthor ?? "",
                       original ?? "", ocr, selection ?? "", sharedText ?? "", platform, personal.space ?? "",
                       personal.notes, personal.tags, personal.highlights, personal.collection]

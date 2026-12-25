@@ -531,6 +531,10 @@ private struct ReadingPage: View {
                 if let date = clip.uploadedText { LabeledContent("来源上传时间", value: date) }
             }
             Section("本机收藏") {
+                if let text = clip.personal.cardDescription {
+                    Text("自写简介").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim:text).textSelection(.enabled)
+                }
                 LabeledContent("首次收藏", value: clip.firstSaved.formatted())
                 LabeledContent("最近收藏", value: clip.lastSaved.formatted())
                 if let date = clip.createdAt { LabeledContent("创建", value: date.formatted()) }

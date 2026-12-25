@@ -159,7 +159,10 @@ public enum BundleIO {
         try meta.persist(to: folder.at("metadata.json"))
         try c.comments.persist(to: folder.at("comments.json"))
         try Data(article(c).utf8).write(to: folder.at("article.md"))
-        let annotations = ["# 个人笔记",c.personal.notes,"## 摘录",c.personal.highlights,"[返回正文](article.md)"]
+        var annotations = ["# 个人笔记",c.personal.notes,"## 摘录",c.personal.highlights]
+        if let text = c.personal.cardDescription { annotations.append("## 自写简介\n\n" + text) }
+        if let path = c.chosenCover?.path { annotations.append("## 自选封面\n\n![封面](\(path))") }
+        annotations.append("[返回正文](article.md)")
         try Data(annotations.joined(separator:"\n\n").utf8).write(to:folder.at("personal.md"))
         var text = ["# 原评论 · 实取 \(c.comments.count) 条"]
         if let total = c.coverage.total { text.append("来源显示 \(total) 条") }

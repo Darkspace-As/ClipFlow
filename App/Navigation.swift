@@ -121,7 +121,7 @@ struct Home:View {
 
     private var coverSource:URL? {
         guard theme == .cover, !locked, let row = store.items.first(where:{ !$0.localImages.isEmpty }),
-              let path = row.localImages.first?.path else { return nil }
+              let path = row.cardImages.first?.path else { return nil }
         return store.library.saved(row.id).appending(path:path)
     }
     private func updateCover() async {

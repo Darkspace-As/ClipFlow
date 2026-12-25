@@ -107,6 +107,61 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(article.contains(edits.body))
     }
 
+    func testCardOverridesArePortableWithoutReorderingImagesOrChangingTheSource() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let library = Library(inbox:Inbox(root:dir))
+        let bytes = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        try dir.at("assets").mkdir()
+        var clip = Clip()
+        clip.title = "原帖"
+        clip.bodyResult = .saved
+        clip.markdown = "开头\n\n![前](assets/0.png)\n\n![后](assets/1.png)\n\n末段"
+        for index in 0...1 {
+            let path = "assets/\(index).png"
+            try bytes.write(to:dir.at(path))
+            clip.assets.append(Asset(role:.image,order:index,path:path,size:bytes.count,type:"png",result:.saved))
+        }
+        let ids = clip.assets.map(\.id)
+        let oldPersonal = try JSONEncoder().encode(clip.personal)
+        let legacy = try JSONDecoder().decode(Personal.self,from:oldPersonal)
+        XCTAssertNil(legacy.coverAssetID)
+        var draft = ReadingEdits(clip)
+        draft.coverAssetID = ids[1]
+        draft.cardDescription = String(repeating:"简介",count:120) + "可搜内容"
+        var updated = legacy
+        try draft.apply(to:&updated,original:clip)
+        var stale = ReadingEdits(clip)
+        stale.coverAssetID = ids[0]
+        stale.notes = "不能部分写入"
+        XCTAssertThrowsError(try stale.apply(to:&updated,original:clip))
+        XCTAssertEqual(updated.notes,"")
+        clip.personal = updated
+        try BundleIO.write(clip,files:dir,to:library.saved(clip.id))
+        XCTAssertTrue(clip.matches("可搜内容"))
+        XCTAssertEqual(clip.cardText(200).count,200)
+        XCTAssertEqual(clip.cardImages.map(\.id),ids.reversed())
+        let zip = try await library.export(clip,zipped:true)
+        defer { try? FileManager.default.removeItem(at:zip.deletingLastPathComponent()) }
+        let target = Library(inbox:Inbox(root:dir.at("restored")))
+        let restored = try await target.restore(zip)
+        XCTAssertEqual(restored.displayBody,clip.markdown)
+        XCTAssertEqual(restored.personal.cardDescription,draft.cardDescription)
+        XCTAssertEqual(restored.chosenCover?.id,ids[1])
+        XCTAssertEqual(restored.localImages.map(\.id),ids)
+        let personal = try String(contentsOf:target.saved(restored.id).at("personal.md"),encoding:.utf8)
+        XCTAssertTrue(personal.contains(draft.cardDescription))
+        XCTAssertTrue(personal.contains("![封面](assets/1.png)"))
+        var next = restored
+        next.id = UUID()
+        next.assets[1].id = UUID()
+        XCTAssertNil(next.chosenCover)
+        XCTAssertEqual(next.cardImages.first?.id,ids[0])
+        var invalid = ReadingEdits(next)
+        invalid.coverAssetID = UUID()
+        XCTAssertThrowsError(try invalid.apply(to:&updated,original:next))
+    }
+
     func testImageSequenceKeepsOrderAndRefusesOverwrite() throws {
         let files = FileManager.default
         let temp = files.temporaryDirectory.appending(path: UUID().uuidString)

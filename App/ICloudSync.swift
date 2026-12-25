@@ -328,6 +328,8 @@ private enum SyncPreference {
                 Text("\(value.collection) · \(value.tags)")
                 if let title = value.titleOverride { Text(title) }
                 if let author = value.authorOverride { Text(author) }
+                if let blurb = value.cardDescription { Text("自写简介 · \(blurb)") }
+                if let cover = value.coverAssetID { Text("自选封面 · \(cover.uuidString.prefix(8))") }
                 if let body = value.bodyOverride { Text(body) }
                 if let space = value.space { Text(space) }
                 if let albums = value.albums { Text(albums.joined(separator:"、")) }

@@ -213,6 +213,7 @@ struct ReadingIndex: View {
                 TextField("文件夹", text: $edits.folder)
                 TextField("标签，以逗号分隔", text: $edits.tags)
             }
+            cardPreferences
             if !noteFirst { notes }
             Section {
                 if let owner = clip.personal.bodySnapshot, owner != clip.id, clip.personal.bodyOverride != nil {
@@ -265,6 +266,52 @@ struct ReadingIndex: View {
         .alert("未能保存修改", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("返回编辑", role: .cancel) {}
         } message: { Text(failure ?? "") }
+    }
+
+    private var cardPreferences: some View {
+        Section {
+            TextField("自写简介，留空时使用正文开头",text:$edits.cardDescription,axis:.vertical)
+                .lineLimit(2...8)
+            let choices = clip.localImages
+            if !choices.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing:10) {
+                        ForEach(choices) { picture in
+                            if let path = picture.path {
+                                let chosen = edits.coverAssetID == picture.id
+                                Button {
+                                    edits.coverAssetID = chosen ? nil : picture.id
+                                } label: {
+                                    LocalThumb(file:store.library.saved(clip.id).appending(path:path))
+                                        .frame(width:84,height:100)
+                                        .overlay(alignment:.bottomTrailing) {
+                                            if chosen {
+                                                Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,.blue)
+                                                    .padding(5)
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("用附件 \(picture.order + 1) 作为封面")
+                                .accessibilityAddTraits(chosen ? .isSelected : [])
+                            }
+                        }
+                    }
+                }
+            }
+            if let cover = edits.coverAssetID {
+                if !choices.contains(where:{ $0.id == cover }) {
+                    Text("原封面不在此版本中，当前按原顺序预览。").font(.footnote)
+                }
+                Button("恢复默认封面") { edits.coverAssetID = nil }
+            } else if choices.isEmpty {
+                Text("本版本没有已保存的图片。").foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("卡片简介与封面")
+        } footer: {
+            Text("简介随收藏保存。封面只使用同一附件，图集顺序不变。个人设置随 ZIP 导出到 personal.md。")
+        }
     }
 
     @ViewBuilder private var notes: some View {

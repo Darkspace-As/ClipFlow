@@ -239,7 +239,7 @@ struct Shelf:View {
         } label: {
             VStack(alignment:.leading,spacing:9) {
                 if mode != .list && pictures > 0 {
-                    let photos = Array(c.localImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
+                    let photos = Array(c.cardImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
                     if !photos.isEmpty {
                         let cells = Array(repeating:GridItem(.flexible(),spacing:4),count:min(3,photos.count))
                         LazyVGrid(columns:cells,spacing:4) {
