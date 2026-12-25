@@ -125,7 +125,9 @@ public struct PublicWeb: WebClient {
         guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         guard await WebAccess.publicHost(url) else { throw Problem("地址无法解析或不是公共网络地址。") }
         try Task.checkCancellation()
-        request.setValue(metadata ? "application/json" : image ? "image/*" : "text/html, application/xhtml+xml", forHTTPHeaderField:"Accept")
+        let filing = !image && !metadata && PublicFiling.accepts(url)
+        let accept = filing ? "application/pdf" : "text/html, application/xhtml+xml"
+        request.setValue(metadata ? "application/json" : image ? "image/*" : accept, forHTTPHeaderField:"Accept")
         if !image, PageAdapter.forURL(url).domestic {
             request.setValue("ClipFlow/1.0 (iOS) Mobile", forHTTPHeaderField:"User-Agent")
         }
@@ -150,7 +152,8 @@ public struct PublicWeb: WebClient {
         #endif
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               data.count <= limit, !data.isEmpty, let final = response.url, Self.allowed(final),
-              let mime = response.mimeType, metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") : ["text/html","application/xhtml+xml"].contains(mime)
+              let mime = response.mimeType, metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
+                filing ? (http.statusCode == 200 && mime == "application/pdf" && final == url) : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源拒绝访问或返回了不支持的类型，请用 Safari 分享已打开的页面。") }
         return Fetch(data:data, finalURL:final, type:mime, redirectedID:await route.id)
     }
@@ -332,6 +335,7 @@ public actor Library {
         }
         let pin = !options.sourceOnly && input.html == nil && input.files.isEmpty ? link.flatMap(PageAdapter.sharedPin) : nil
         var html = input.html
+        var document: Fetch?
         var final = input.renderedURL.flatMap { URL(string:$0) } ?? link
         var redirectID: String?
         var origin = input.suppliedPage == true ? "用户补充 HTML" : "Safari 当前页面"
@@ -364,13 +368,19 @@ public actor Library {
                 }
                 redirectID = fetch.redirectedID
                 final = fetch.finalURL
-                guard let decoded = WebAccess.decode(fetch.data) else { throw Problem("无法识别网页编码。") }
-                html = decoded
+                if fetch.type == "application/pdf" {
+                    document = fetch
+                } else {
+                    guard let decoded = WebAccess.decode(fetch.data) else { throw Problem("无法识别网页编码。") }
+                    html = decoded
+                }
                 if fetch.type == "application/json" {
                     origin = site.definition?.id == "stackoverflow" ? "Stack Exchange API 公开问题" : "官方 oEmbed 公开资料"
                 } else { origin = "公开链接" }
             }
-            if let html, !options.sourceOnly {
+            if let document, let link {
+                try PublicFiling.capture(document,requested:link,to:temp,clip:&c)
+            } else if let html, !options.sourceOnly {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
                     final = declared
                     if PlatformRegistry.match(declared)?.acceptsNetwork(declared) == false { options.pictures = false }
@@ -468,7 +478,7 @@ public actor Library {
         }
         if c.personal.firstCollectedAt == nil, let target = input.destination?.blankNil { c.personal.collection = target }
         c.bindReplyPictures()
-        var total = 0
+        var total = c.assets.reduce(0) { $0 + ($1.size ?? 0) }
         for file in input.files {
             try Task.checkCancellation()
             let source = inbox.folder(input.id).at(file)

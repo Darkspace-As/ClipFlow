@@ -105,4 +105,33 @@ final class WebRoundTests: XCTestCase {
         let existing = try await parse(text+"<shreddit-post id=t3_xyz><div slot=text-body>Preferred post</div></shreddit-post>",link)
         XCTAssertEqual(existing.markdown,"Preferred post")
     }
+
+    func testFilingBindingAndIncompleteResponses() async throws {
+        let request = URL(string:"https://stockn.xueqiu.com/SZ300496/20220823277750.pdf")!
+        XCTAssertTrue(PublicFiling.accepts(request))
+        for raw in ["https://example.org/SZ300496/20220823277750.pdf",
+                    "http://stockn.xueqiu.com/SZ300496/20220823277750.pdf",
+                    request.absoluteString + "?token=example"] {
+            XCTAssertFalse(PublicFiling.accepts(URL(string:raw)!))
+        }
+        struct Broken: WebClient {
+            let redirect: Bool
+            func get(_ url: URL, image: Bool) async throws -> Fetch {
+                let data = Data((redirect ? "%PDF-1.4\n%%EOF" : "%PDF-1.4\ntruncated").utf8)
+                let target = redirect ? URL(string:"https://stockn.xueqiu.com/SZ300496/20220823277751.pdf")! : url
+                return Fetch(data:data,finalURL:target,type:"application/pdf")
+            }
+        }
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let box = Inbox(root:root)
+        try box.enqueue(request.absoluteString)
+        for redirect in [false,true] {
+            let lib = Library(inbox:box,web:Broken(redirect:redirect))
+            let draft = try await lib.prepare(box.list()[0])
+            XCTAssertEqual(draft.original,request.absoluteString)
+            XCTAssertEqual(draft.bodyResult,.failed)
+            XCTAssertTrue(draft.assets.isEmpty)
+        }
+    }
 }

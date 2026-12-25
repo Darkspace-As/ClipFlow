@@ -13,7 +13,7 @@ private final class Probe: WebClient {
             let reply = try await PublicWeb().get(url,image:image)
             if !image {
                 let method = reply.finalURL.host == "stackoverflow.com" ? "api" : "oembed"
-                transport = reply.type == "application/json" ? method : "html"
+                transport = reply.type == "application/pdf" ? "pdf" : reply.type == "application/json" ? method : "html"
             }
             return reply
         } catch {
@@ -161,6 +161,14 @@ private final class Probe: WebClient {
             "images":art.count,"saved":art.filter { $0.path != nil }.count,"attempted":options.pictures,
             "video":c.assets.contains { $0.role == .video },"comments":c.comments.count,"zip":true
         ]
+        if probe.transport == "pdf" {
+            guard checked.assets.count == 1, let asset = checked.assets.first, asset.role == .document,
+                  let path = asset.path, asset.source == args[2], md.contains(path) else { exit(6) }
+            let record = try Record(path,in:folder)
+            try require(record.sha256 == args[3])
+            report["sha256"] = record.sha256
+            report["localBytes"] = record.size
+        }
         if probe.localOnly {
             report["network"] = false
             report["attachments"] = checked.assets.count

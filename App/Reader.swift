@@ -3,6 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 import Photos
 import ImageIO
+import QuickLook
 import WebKit
 import ClipCore
 import Intake
@@ -703,6 +704,7 @@ struct Media:View {
     let root:URL
     var preview = false
     @State private var selected: Asset?
+    @State private var pdf: URL?
     var body:some View {
         if !clip.assets.isEmpty {
             Section("附件 · \(clip.assets.count)") {
@@ -728,6 +730,12 @@ struct Media:View {
                         } else if asset.role == .video {
                             if preview { DraftMovieButton(file: file, root: root) }
                             else { PlaybackMovieButton(clip: clip, id: asset.id, url: file) }
+                        } else if asset.role == .document, file.pathExtension.lowercased() == "pdf" {
+                            HStack {
+                                Button("查看 PDF",systemImage:"doc.richtext") { pdf = file }
+                                Spacer()
+                                ShareLink(item:file) { Label("分享 PDF",systemImage:"square.and.arrow.up").labelStyle(.iconOnly) }
+                            }.buttonStyle(.borderless)
                         } else { ShareLink(item:file) { Label(path,systemImage:"doc") } }
                     } else {
                         VStack(alignment:.leading,spacing:3) {
@@ -739,7 +747,8 @@ struct Media:View {
                         }.foregroundStyle(.secondary)
                     }
                 }
-            }.fullScreenCover(item: $selected) { image in
+            }.quickLookPreview($pdf)
+            .fullScreenCover(item: $selected) { image in
                 PhotoDeck(clip: clip, root: root, selected: image).modifier(ContextShield())
             }
         }
