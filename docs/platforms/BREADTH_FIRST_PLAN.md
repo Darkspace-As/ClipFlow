@@ -263,3 +263,11 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - 运行 `python3 -B -m unittest Scripts.test_public_samples` 和 `python3 -B Scripts/platforms.py --check` 核对别名、同日不同文章、主类型与补充类型的边界。
 - 本地保有验证目录时运行 `python3 -B Scripts/platforms.py --check-providers <目录>`。用 `python3 -B docs/verification/direct.py <目录> <Linux探针> --providers` 断网核对八份无正文响应。只有收到的响应可重放。
 - 下一轮优先轮换有新内容路径或许可变化的来源。Trakt 见[配置](LIMITATIONS.md)，即使已取得临时简介也不得按永久归档闭环记账。
+
+## 2026-12-25 · 地区版本和活动专题
+
+基线 `f461cf8`。从上轮 20 个仅回放平台和 7 个仅补充直连平台出发。[本轮记录](EDITION_CHECKS.jsonl)用 `report` 保留首次请求，`control` 是原始响应在断网环境下重新解析的结果。只有明确指定 `verified` 的记录计入直连。NGA 的 `checked` 标识修复后再次联网请求同一个可访问的公开页面，首次和再次响应的 SHA-256 一致。计一个作品。失败卡及只得到默认描述的结果不能计入。
+
+- 用 `python3 -B Scripts/public_samples.py <公开地址> ...` 在发起请求前查重。覆盖猫途鹰及 eBay 多地区域名、Trakt 应用域名、CodePen 新编辑器和腾讯新闻早期日期路径。不能靠切换地区域名或更换同作品标题重复计数。
+- `python3 -B Scripts/platforms.py --check` 重新计算矩阵。有本地原始目录可追加 `--check-editions <目录>` 核对报告、哈希和附件角色。用 `python3 -B docs/verification/direct.py <目录> <Linux探针> --editions` 复查 15 例离线结果。早期 112 号历史文件仍保留在原批次，当前主样本 URL 和结果由本轮独立记录提供。
+- 待推进 18 个仅回放平台和 8 个仅补充内容直连平台。NGA 需要具体论坛首帖。活动内容和游戏资料不得代替论坛正文，景点数据不得推断酒店和餐厅页支持。仍需本人材料的四项不自动请求。

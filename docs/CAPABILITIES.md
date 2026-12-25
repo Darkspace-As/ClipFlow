@@ -2,7 +2,9 @@
 
 当前优先级为 120 个来源的基础剪藏。新增平台按[登记表](platforms/PLATFORM_REGISTRY.md)与[实际字段矩阵](platforms/COVERAGE_MATRIX.csv)核对。下列记录保留既有版本和样本的历史证据，不外推为所有作品支持。
 
-[新作品与官方接口](platforms/PROVIDER_CHECKS.jsonl)共记录 27 个来源的处理结果。21 个新作品链接未取得目标正文。新增的同页作品、作者、采纳回答引用解析仅经构造测试。Trakt 电影与整剧简介仅为临时查询，尚未真实授权验证。详见[接口限制](platforms/LIMITATIONS.md)。
+[地区版本和活动专题](platforms/EDITION_CHECKS.jsonl)提升两个来源。猫途鹰中国站景点资料卡与 10 张展示图完成真实直连、重开和导出恢复。NGA 直连只验证活动规则，未取得论坛攻略首楼。当前 90 项主样本直连，8 项另有补充类型直连，18 项仅回放，4 项需本人提供。详见[覆盖矩阵](platforms/COVERAGE_MATRIX.csv)。
+
+[上一轮新作品与官方接口](platforms/PROVIDER_CHECKS.jsonl)共记录 27 个来源的处理结果。21 个新作品链接未取得目标正文。新增的同页作品、作者、采纳回答引用解析仅经构造测试。Trakt 电影与整剧简介仅为临时查询，尚未真实授权验证。详见[接口限制](platforms/LIMITATIONS.md)。
 
 [此前媒体复核](platforms/MEDIA_CHECKS.jsonl)将网页请求、离线回放和图片下载列为三种证据。20 个仅回放平台和 7 类原作品当轮没有新增正文直连通过。可访问的图片附件共恢复 23 个。具体数目见[验证记录](rebuild/VALIDATION.md)。平台身份、结构化内容的测试范围见[限制](platforms/LIMITATIONS.md)。
 

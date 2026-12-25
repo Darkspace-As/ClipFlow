@@ -6,17 +6,19 @@
 
 ## 120 个目标来源
 
-粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。116 项通过样本解析与核心库归档。其中 89 项主样本有 Swift 直连记录，另有 5 项原页 HTML、19 项历史原站 HTML 和 3 项浏览器 DOM 回放。52 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。微信视频号、朋友圈、QQ 空间和 Discord 仍缺本人授权样本。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。116 项通过样本解析与核心库归档。其中 90 项主样本有 Swift 直连记录，另有 5 项原页 HTML、18 项历史原站 HTML 和 3 项浏览器 DOM 回放。52 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。微信视频号、朋友圈、QQ 空间和 Discord 仍缺本人授权样本。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
 
-按平台统计，96 个来源至少有一种内容经过 Swift 直连、保存、重开与 ZIP 恢复，20 个仅有回放。[上一轮复核](docs/platforms/DETAIL_CHECKS.jsonl)取得 Wikipedia 英文词条正文，36 张图片只核对了引用。Trakt 单篇更新文章直连恢复 6/6 张图片。小黑盒论坛帖、百度知道问答、Dribbble 设计稿、Trakt 影视详情、CodePen 作品、Yelp 商户及 eBay 商品仍需验证直连。七种[补充内容](docs/platforms/FORMAT_INPUTS.tsv)与主类型分别统计。
+按平台统计，98 个来源至少有一种内容经过 Swift 直连、保存、重开与 ZIP 恢复，18 个仅有回放。本轮[猫途鹰中国站景点](https://www.tripadvisor.cn/Attraction_Review-g297463-d508982-Reviews-Wuhou_Memorial_Temple-Chengdu_Sichuan.html)取得武侯祠地址、外文名、分类和 10 张展示图。[NGA 活动](https://nga.178.com/misc/event/20260305reverse/index.html)取得 6 条公开规则。详见[本轮记录](docs/platforms/EDITION_CHECKS.jsonl)。
 
-[上一轮 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对上述七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
+NGA 论坛帖、小黑盒论坛帖、百度知道问答、Dribbble 设计稿、Trakt 影视详情、CodePen 作品、Yelp 商户及 eBay 商品仍需验证直连。八种[补充内容](docs/platforms/FORMAT_INPUTS.tsv)与主类型分别统计。[此前复核](docs/platforms/DETAIL_CHECKS.jsonl)的 Wikipedia 英文词条直连只核对了 36 张配图引用，Trakt 更新文章恢复 6/6 张图片。
+
+[此前 27 项检查](docs/platforms/PAGE_CHECKS.jsonl)中未新增直连通过。米游社取得了一份新的桌面浏览器 DOM。另用留存样本核对小黑盒等七类作品和 Trakt 更新文章。9 例均通过已加载网页入队、预览、保存、重开和 ZIP 导入，图片只核对引用。详见[验证记录](docs/rebuild/VALIDATION.md)。
 
 [此前公开链接与图片复核](docs/platforms/MEDIA_CHECKS.jsonl)记录 23 次 Swift 页面请求，未增加正文直连通过数。米游社滚动前缺 3 张图，应用现在会显示未加载位置数，保留已取得的正文。用可访问的公开图片链接实际下载，在 5 个回放来源完成 23 个文件的 ZIP 导出、独立恢复和逐字节核对。详见[矩阵](docs/platforms/COVERAGE_MATRIX.csv)末三列。
 
-[本轮新作品](docs/platforms/PROVIDER_CHECKS.jsonl)覆盖 18 个平台的 21 个新地址，未新增可直连正文。七类作品支持按同页 JSON-LD 引用定位目标，新增腾讯新闻失效页识别。Trakt 单片与整剧简介可选接入，默认关闭，临时查看数据不进入归档。见[官方接口限制与配置](docs/platforms/LIMITATIONS.md)和[验证结果](docs/rebuild/VALIDATION.md)。
+[前轮新作品](docs/platforms/PROVIDER_CHECKS.jsonl)覆盖 18 个平台的 21 个新地址，未新增可直连正文。七类作品支持按同页 JSON-LD 引用定位目标，新增腾讯新闻失效页识别。Trakt 单片与整剧简介可选接入，默认关闭，临时查看数据不进入归档。见[官方接口限制与配置](docs/platforms/LIMITATIONS.md)和[验证结果](docs/rebuild/VALIDATION.md)。
 
-快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。当前三个地址均未取到作品，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
+快手短视频已在一份历史移动页中恢复作品说明、作者、时间、封面引用和原链接。本轮新增的体育视频短链提示作品未找到，视频与音乐未下载。若有权保存的内容只有文字或附件，可从“导入”选择“本人提供的内容”，指定上述四个来源之一。TXT、MD 按纯文本收录，原件随 ZIP 导出。不会访问私密页面或跟随附件里的链接。
 
 可以粘贴 [AllTrails 公开嵌入链接](https://www.alltrails.com/widget/trail/canada/british-columbia/dunn-peak)或含该地址的分享代码，保存可核实的路线简介、区域与类型。普通路线详情页仍受限，嵌入页也可能因地址检查失败而暂不可用。路线轨迹需另行导入。[腾讯视频移动分享页](https://m.v.qq.com/x/m/play?vid=p3353dbvy6v)可保存标题、上传者、上传日期、封面与作品链接。样本没有可用的作品简介，未下载视频。
 
