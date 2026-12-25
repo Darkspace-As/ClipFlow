@@ -240,7 +240,7 @@ struct SaveToInboxIntent: AppIntent {
                         }
                     } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
                         _ = try await library.restore(url)
-                    } else if url.pathExtension.lowercased() == "gpx" {
+                    } else if ["gpx","kml"].contains(url.pathExtension.lowercased()) {
                         let trail = try inbox.start()
                         trail.input.destination = destination
                         try trail.copy(url)

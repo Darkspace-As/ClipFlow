@@ -421,11 +421,11 @@ public actor Library {
                 } else if fetch.type == "application/atom+xml" { origin = "Product Hunt 公开 Atom 发布说明" }
                 else { origin = "公开链接" }
             }
-            if let file = input.files.first, input.files.count == 1, file.hasSuffix(".gpx"),
+            if let file = input.files.first, input.files.count == 1, ["gpx","kml"].contains((file as NSString).pathExtension),
                input.providedSource == nil, link == nil, html == nil {
                 let source = inbox.folder(input.id).at(file)
-                guard try source.bytes <= TrailFile.limit, let trail = TrailFile(try Data(contentsOf:source)) else {
-                    throw Problem("请导入 8 MiB 以内、只含一条有效路线或轨迹的 GPX 1.1 文件。原件仍可保存。")
+                guard try source.bytes <= TrailFile.limit, let trail = TrailFile(try Data(contentsOf:source),format:source.pathExtension) else {
+                    throw Problem("请导入 8 MiB 以内、只含一条有效路线或轨迹的 GPX 1.1 或 KML 2.2 文件。原件仍可保存。")
                 }
                 trail.apply(to:&c)
                 c.sharedText = input.text.blankNil
@@ -541,7 +541,7 @@ public actor Library {
             switch ext {
             case "mp4","mov","m4v": role = .video
             case "vtt","srt": role = .subtitle
-            case "txt","md","pdf","html","htm","gpx": role = .document
+            case "txt","md","pdf","html","htm","gpx","kml": role = .document
             default: role = input.screenshots ? .screenshot : .image
             }
             let path = "assets/\(c.assets.count)." + ext
@@ -549,8 +549,8 @@ public actor Library {
             let size = try source.bytes
             total += size
             c.assets.append(Asset(role:role,order:c.assets.count,path:path,size:size,type:ext,result:.saved))
-            if ext == "gpx", c.adapter != "gpx/1" {
-                c.warnings.append("GPX 原件含位置数据，请注意分享范围。单独导入一条路线可生成摘要。")
+            if ["gpx","kml"].contains(ext), c.adapter != ext + "/1" {
+                c.warnings.append(ext.uppercased() + " 原件含位置数据，请注意分享范围。单独导入一条路线可生成摘要。")
             }
             if role.picture, let recognize {
                 do {

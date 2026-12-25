@@ -47,7 +47,8 @@ private final class Probe: WebClient {
         // Keep the exact historical permalink when replaying old HTML. A
         // plaintext HTTP URL is never permission to contact the origin.
         let fileInput = env["CLIPFLOW_DOCUMENT_FILE"]
-        let routeFile = fileInput?.hasSuffix(".gpx") == true
+        let routeType = fileInput.map { URL(fileURLWithPath:$0).pathExtension } ?? ""
+        let routeFile = ["gpx","kml"].contains(routeType)
         let archival = (routeFile || (fileInput ?? env["CLIPFLOW_HTML_FILE"])?.hasSuffix(".html") == true) &&
             env["CLIPFLOW_IMAGES"] != "1" && env["CLIPFLOW_RENDERED"] != "1" && env["CLIPFLOW_LIVE"] != "1"
         guard args.count == 4, let number = Int(args[1]), let url = URL(string:args[2]), url.web,
@@ -64,7 +65,7 @@ private final class Probe: WebClient {
             try require(archival && selection == nil && files.isEmpty && env["CLIPFLOW_HTML_FILE"] == nil &&
                         env["CLIPFLOW_READABLE_FILE"] == nil && env["CLIPFLOW_LOCAL_LINK"] != "1")
             probe.documentOnly = true
-            probe.transport = routeFile ? "gpx-file" : "html-file"
+            probe.transport = routeFile ? routeType + "-file" : "html-file"
             let receipt = try inbox.start()
             try receipt.copy(URL(fileURLWithPath:fileInput))
             id = try receipt.commit()
@@ -121,7 +122,7 @@ private final class Probe: WebClient {
         try require(preview?.markdown == c.markdown && c.platformID == platform.id)
         if routeFile {
             try require(number == 120 && c.original == nil && c.canonical == nil && c.sourceID == nil)
-            try require(c.adapter == "gpx/1" && c.published == nil && c.title == args[3].components(separatedBy:"|").first)
+            try require(c.adapter == routeType + "/1" && c.published == nil && c.title == args[3].components(separatedBy:"|").first)
         } else if probe.documentOnly, c.original != args[2] {
             // File metadata may contain a checksum, fragment or fewer share tags.
             // Never inject the sample URL. Require the same host, path and stable ID.
@@ -243,7 +244,7 @@ private final class Probe: WebClient {
         ]
         if let fileInput {
             let documents = checked.assets.filter { $0.role == .document }
-            guard checked.provenance == (routeFile ? "用户导入 GPX" : "用户导入 HTML"), documents.count == 1,
+            guard checked.provenance == (routeFile ? "用户导入 " + routeType.uppercased() : "用户导入 HTML"), documents.count == 1,
                   let path = documents.first?.path, md.contains(path),
                   try Data(contentsOf:folder.appendingPathComponent(path)) == Data(contentsOf:URL(fileURLWithPath:fileInput))
             else { exit(8) }
