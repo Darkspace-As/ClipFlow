@@ -147,6 +147,21 @@ private final class Probe: WebClient {
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         try require(checked.handle == c.handle && checked.profile == c.profile)
+        if c.platformID == "xueqiu", c.sourceID == "9987866486/25985813", probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            try require(checked.handle == "9987866486" && checked.author == "雷公资本")
+            try require(checked.published?.timeIntervalSince1970 == 1383582814)
+            try require(checked.modified?.timeIntervalSince1970 == 1398730603)
+            try require(checked.markdown.contains("欢迎探讨") && checked.comments.isEmpty)
+        }
+        if c.platformID == "chiphell", c.sourceID == "2904948", probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
+            try require(checked.handle == "93798" && checked.published != nil)
+            try require(checked.markdown.contains("家庭版潮汐") && checked.comments.isEmpty)
+            let images = checked.assets.filter { $0.role == .image }
+            try require(images.count == 8 && images.allSatisfy { image in
+                guard let source = image.source, source.hasPrefix("https://static.chiphell.com/forum/") else { return false }
+                return md.contains(image.path ?? source)
+            })
+        }
         let heading = c.excerptOnly == true
             ? c.title.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
             : c.title

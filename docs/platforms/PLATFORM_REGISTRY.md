@@ -2,13 +2,13 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 112 项，其中 Swift 直接联网 84 项，真实输入回放 28 项。部分可用 3 项，受限阻塞 1 项。实存正文图、封面或缩略图的来源 31 项，共 110 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 114 项，其中 Swift 直接联网 84 项，真实输入回放 30 项。部分可用 2 项，受限阻塞 0 项。实存正文图、封面或缩略图的来源 31 项，共 110 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-回放主证据分为原页 HTML 7 项、第三方测试库历史原站 HTML 16 项、实页 DOM 4 项和官方 JSON 1 项。基础闭环中的 50 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+回放主证据分为原页 HTML 7 项、第三方测试库历史原站 HTML 18 项、实页 DOM 4 项和官方 JSON 1 项。基础闭环中的 50 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
-[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 17 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。跨批次共 19 个来源有[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
 
 [48 项直连复核](DIRECT_CHECKS.jsonl)覆盖前轮 14 个缺口与 34 个回放来源，新增 9 项 Swift 直连，另有 1 项历史原站 HTML 和 1 项可见文本投影。文本不计入通过。主证据以各自的样本为准，先前图片实存结果不转记到新的直连报告。另测了一份不同的贴吧首楼 HTML，独立文件导入及原件恢复通过。
 
@@ -17,6 +17,8 @@
 [38 项复核](ACCESS_CHECKS.jsonl)覆盖此前 9 项缺口和 29 项回放。TikTok 从原页回放升级到直连，Behance 新增历史 HTML 与独立文件恢复。快手公告直连和转载摘录单列，短视频仍缺有效原页。未重发的旧限制与新请求分列记录。
 
 [37 项轮换](PATH_CHECKS.jsonl)从 8 个缺口和 29 个回放来源继续。喜马拉雅专辑新增公开 RSS 直连。米游社另测一份 DOM，雪球原站文本回放、AllTrails 的 GPX 文件导入和快手、Chiphell 的失败对照均单独记录。
+
+[36 项轮换](WORK_CHECKS.jsonl)从 8 项缺口和 28 个回放来源继续。Chiphell 首楼、雪球单帖新增历史原站 HTML 和独立文件恢复，当前直连仍失败。快手的两条短链仅确认跳转及作品 ID。未将回放、主动文件或分享附文升级为直连。
 
 ## 批次
 
@@ -28,7 +30,7 @@
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|12/12|
 |05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|12/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|12/12|
-|07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|10/12|
+|07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|12/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|12/12|
 |09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|12/12|
 |10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|11/12|
@@ -41,7 +43,7 @@
 |---|---|---|---|---|---|---|---|
 |01|小红书 |rednote|xiaohongshu.com|xhslink.com|图文|基础适配已验证|`/(?:explore\|discovery/item)/([a-zA-Z0-9]+)(?:/\|$)`|
 |02|抖音 |douyin|douyin.com iesdouyin.com|v.douyin.com|视频|基础适配已验证|`^/(?:share/)?(?:video\|note)/([0-9]+)(?:/\|$)`|
-|03|快手 |kuaishou|kuaishou.com gifshow.com|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
+|03|快手 |kuaishou|kuaishou.com gifshow.com v.m.chenzhongtech.com/fw/photo v.m.chenzhongtech.com/fw/long-video|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
 |05|微博 |weibo|weibo.com weibo.cn|—|帖子|基础适配已验证|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
@@ -77,9 +79,9 @@
 |36|开源中国 |oschina|oschina.net|osc.cn|文章|基础适配已验证|`/(blog/[0-9]+\|news/[0-9]+)(?=/\|$)`|
 |37|博客园 |cnblogs|cnblogs.com|—|文章|基础适配已验证|`^/([^/]+/p/[^/]+)\.html$`|
 |38|吾爱破解 |52pojie|52pojie.cn|—|讨论|基础适配已验证|`^/thread-([0-9]+)-1-1\.html$`|
-|39|Chiphell |chiphell|chiphell.com|—|讨论|受限阻塞|`^/thread-([0-9]+)-1-1\.html$`|
+|39|Chiphell |chiphell|chiphell.com|—|讨论|基础适配已验证|`^/thread-([0-9]+)-1-1\.html$`|
 |40|什么值得买 |smzdm|smzdm.com|—|商品|基础适配已验证|`^/p/([a-z0-9]+)(?=/\|$)`|
-|41|雪球 |xueqiu|xueqiu.com|—|帖子|部分可用|`^/([0-9]+/[0-9]+)(?=/\|$)`|
+|41|雪球 |xueqiu|xueqiu.com|—|帖子|基础适配已验证|`^/([0-9]+/[0-9]+)(?=/\|$)`|
 |42|东方财富 |eastmoney|eastmoney.com|—|新闻|基础适配已验证|`^/a/([0-9]+)\.html$`|
 |43|36氪 |36kr|36kr.com|—|新闻|基础适配已验证|`^/(?:zh/)?p/([0-9]+)(?=/\|$)`|
 |44|澎湃新闻 |thepaper|thepaper.cn|—|新闻|基础适配已验证|`^/newsDetail_forward_([0-9]+)(?=/\|$)`|
@@ -158,4 +160,4 @@
 |117|Wikipedia |wikipedia|wikipedia.org|w.wiki|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |118|Fandom |fandom|fandom.com wikia.com|—|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |119|Strava |strava|strava.com|strava.app.link|运动|基础适配已验证|`^/((?:activities\|routes\|segments)/[0-9]+)(?=/\|$)`|
-|120|AllTrails |alltrails|alltrails.com|—|旅行|部分可用|`/trail/([^?#]+)(?=/\|$)`|
+|120|AllTrails |alltrails|alltrails.com|—|旅行|部分可用|`^/(?:(?:[a-z]{2}(?:-[a-z]{2})?)/)?(?:(?:widget\|explore)/)?trail/([^/?#]+(?:/[^/?#]+)+)/?$`|

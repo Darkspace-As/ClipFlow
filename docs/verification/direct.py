@@ -9,7 +9,7 @@ import subprocess
 DIRECTORY = Path(__file__).resolve().parents[1] / "platforms"
 
 
-def check(folder, probe, distro, cycle=False, access=False, paths=False):
+def check(folder, probe, distro, cycle=False, access=False, paths=False, works=False):
     prefix = ["wsl.exe", "-d", distro, "--exec"] if distro else []
     binary = str(probe) if distro else str(Path(probe).resolve())
     if distro:
@@ -35,7 +35,7 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False):
             raise SystemExit(f"Replay mismatch: {file.name} {kind}")
 
     tested = 0
-    name = "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
+    name = "WORK" if works else "PATH" if paths else "ACCESS" if access else "CYCLE" if cycle else "DIRECT"
     receipts = DIRECTORY / f"{name}_CHECKS.jsonl"
     for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
@@ -63,7 +63,7 @@ def check(folder, probe, distro, cycle=False, access=False, paths=False):
             suffix = "xml"
         file = folder / f"{n}.{suffix}"
         source = dict(record.get("archive") or record["source"], sample=record["sample"], expected=record["expected"])
-        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths)
+        run(file, source, mode, record.get("replay") or record["report"], body=cycle or access or paths or works)
         tested += 1
         if "document" in record:
             run(file, source, "DOCUMENT", record["document"])
@@ -77,8 +77,9 @@ if __name__ == "__main__":
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument('--works', action='store_true', help='Use the 36-source review and the two unavailable-page controls')
     group.add_argument('--paths', action='store_true', help='Use the 37-source review and its independent inputs')
     group.add_argument('--access', action='store_true', help='Use the 38-source review including the separate news and excerpt inputs')
     group.add_argument('--cycle', action='store_true', help='Use the 39-source rotation and rejection samples')
     args = parser.parse_args()
-    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths)
+    check(args.folder, args.probe, args.wsl, args.cycle, args.access, args.paths, args.works)

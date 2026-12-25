@@ -20,7 +20,8 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "48项复核日期 48项复核前主证据 48项复核路径 48项复核地址 48项回放文件SHA256 48项历史HTML出处 48项独立导入 48项直连与限制 "
           "39项日期 39项前主证据 39项路径 39项地址 39项回放文件SHA256 39项历史HTML出处 39项独立导入 39项直连与限制 "
           "38项日期 38项前主证据 38项路径 38项地址 38项回放文件SHA256 38项历史HTML出处 38项独立导入 38项直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 本轮附加验证 本轮附加出处 回放文件SHA256 本轮直连与限制").split()
+          "37项日期 37项前主证据 37项路径 37项地址 37项附加验证 37项附加出处 37项回放文件SHA256 37项直连与限制 "
+          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
@@ -155,8 +156,13 @@ SUPPLEMENTS = {
 }
 
 
+def work_reports(folder=None):
+    return review_rotation("WORK", read()[2], 36, 112, folder)
+
+
 def path_reports(folder=None):
-    return review_rotation("PATH", read()[2], 37, 112, folder)
+    _, previous = work_reports()
+    return review_rotation("PATH", previous, 37, 112, folder)
 
 
 def access_reports(folder=None):
@@ -211,6 +217,21 @@ def review_rotation(name, checks, total, reviewed, folder):
             else:
                 # A keyword may match the hostname in a failed preview (e.g. "trail").
                 assert failed["result"] == "失败" and failed["length"] == 0 and not failed["saved"]
+        if name == "WORK":
+            # Do not promote a short-link redirect, file hash or error page to a direct result.
+            assert (route == "archive") == (n in {39, 41}) and route != "direct"
+            assert ("negative" in row) == (n in {39, 50})
+            if n == 3:
+                assert len(row["probes"]) == 3
+                for work in row["probes"][1:]:
+                    assert work["sample"].startswith("https://v.kuaishou.com/")
+                    assert work["report"]["id"] and work["report"]["transport"] == "html"
+            if n in {39, 41}:
+                assert primary["date"] == row["date"] and primary["note"] == row["note"]
+                assert all(primary[k] for k in ("title", "author", "time", "id"))
+                assert primary["images"] == (8 if n == 39 else 0)
+                assert not primary["comments"] and not primary["saved"]
+                assert all(row["document"][k] == v for k,v in row["report"].items() if k != "transport")
         if name == "PATH":
             expected = {3: {"raw", "dom"}, 27: {"dom"}, 39: {"raw"}, 41: {"text"}, 120: {"doc"}}
             assert set(row.get("supplement", {})) == expected.get(n, set())
@@ -487,6 +508,20 @@ def check_replay(folder):
     print(f"Replay OK: {tested} samples")
 
 
+def review_fields(review):
+    historical_page = review.get("archive")
+    link = ""
+    if historical_page:
+        link = f"https://github.com/{historical_page['repository']}/blob/{historical_page['commit']}/{quote(historical_page['path'])}"
+    attempts = [review["sample"]] if review.get("sample") else []
+    attempts.extend(p["sample"] for p in review.get("probes",[]))
+    attempts.extend(review[k]["sample"] for k in ("article","excerpt") if k in review)
+    source = historical_page or review.get("source", {})
+    return [review.get("date",""),review.get("before",""),CYCLE_ROUTES.get(review.get("route"),""),
+            " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if review.get("document") else "",
+            review.get("note","")]
+
+
 def render():
     definitions, samples, checks = read()
     result = io.StringIO()
@@ -498,6 +533,7 @@ def render():
     cycle, _ = cycle_reports()
     access, _ = access_reports()
     paths, _ = path_reports()
+    works, _ = work_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -537,7 +573,7 @@ def render():
         feed = rotation.get("feed",{})
         # One entry per platform, keeping the existing independent file cases
         # stable even if a newer direct result replaces the main sample.
-        for document in (rotation, event, latest, access.get(n, {})):
+        for document in (rotation, event, latest, access.get(n, {}), works.get(n, {})):
             if "document" in document:
                 documents.append("\t".join([str(n),document["sample"],document["expected"]]))
                 break
@@ -547,7 +583,8 @@ def render():
         direct = method in {"html","oembed","api","atom","rss"}
         historical = event.get("archive")
         audit = access.get(n,{})
-        archival = latest.get("archive") or audit.get("archive")
+        current_work = works.get(n,{})
+        archival = latest.get("archive") or audit.get("archive") or current_work.get("archive")
         if latest:
             stats["新批" + latest["route"]] += 1
         historical_link = ""
@@ -607,18 +644,8 @@ def render():
         line.extend([event.get("date",""),event.get("before",""),DIRECT_ROUTES.get(event.get("route"),""),
                      " ".join(addresses),source.get("sha256",""),historical_link,
                      "自动识别且原件恢复" if "document" in event else "",event.get("note","")])
-        for review in (latest, audit):
-            historical_page = review.get("archive")
-            link = ""
-            if historical_page:
-                link = f"https://github.com/{historical_page['repository']}/blob/{historical_page['commit']}/{quote(historical_page['path'])}"
-            attempts = [review["sample"]] if review.get("sample") else []
-            attempts.extend(p["sample"] for p in review.get("probes",[]))
-            attempts.extend(review[k]["sample"] for k in ("article","excerpt") if k in review)
-            source = historical_page or review.get("source", {})
-            line.extend([review.get("date",""),review.get("before",""),CYCLE_ROUTES.get(review.get("route"),""),
-                         " ".join(attempts),source.get("sha256",""),link,"自动识别且原件恢复" if review.get("document") else "",
-                         review.get("note","")])
+        line.extend(review_fields(latest))
+        line.extend(review_fields(audit))
         entry = paths.get(n,{})
         addresses = [p["sample"] for p in entry.get("probes",[])]
         links, observations, digests = [], [], []
@@ -637,6 +664,7 @@ def render():
                 links.append(extra["sample"])
         line.extend([entry.get("date",""),entry.get("before",""),CYCLE_ROUTES.get(entry.get("route"),""),
                      " ".join(addresses),"、".join(observations)," ".join(links)," ".join(digests),entry.get("note","")])
+        line.extend(review_fields(current_work))
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -660,6 +688,8 @@ def render():
 [38 项复核](ACCESS_CHECKS.jsonl)覆盖此前 9 项缺口和 29 项回放。TikTok 从原页回放升级到直连，Behance 新增历史 HTML 与独立文件恢复。快手公告直连和转载摘录单列，短视频仍缺有效原页。未重发的旧限制与新请求分列记录。
 
 [37 项轮换](PATH_CHECKS.jsonl)从 8 个缺口和 29 个回放来源继续。喜马拉雅专辑新增公开 RSS 直连。米游社另测一份 DOM，雪球原站文本回放、AllTrails 的 GPX 文件导入和快手、Chiphell 的失败对照均单独记录。
+
+[36 项轮换](WORK_CHECKS.jsonl)从 8 项缺口和 28 个回放来源继续。Chiphell 首楼、雪球单帖新增历史原站 HTML 和独立文件恢复，当前直连仍失败。快手的两条短链仅确认跳转及作品 ID。未将回放、主动文件或分享附文升级为直连。
 
 ## 批次
 
@@ -691,7 +721,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-cycle", type=Path, metavar="DIR", help="verify the 39-source rotation and negative controls")
     parser.add_argument("--check-access", type=Path, metavar="DIR", help="verify the 38-source review and supplementary evidence")
     parser.add_argument("--check-paths", type=Path, metavar="DIR", help="verify the 37-source review with feed, DOM, text and GPX evidence")
+    parser.add_argument("--check-works", type=Path, metavar="DIR", help="verify the 36-source review with historical pages and unsuccessful live probes")
     args = parser.parse_args()
+    if args.check_works:
+        work_reports(args.check_works)
+        args.check = True
     if args.check_paths:
         path_reports(args.check_paths)
         args.check = True
