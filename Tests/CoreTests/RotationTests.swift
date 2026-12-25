@@ -107,6 +107,15 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(switched.bodyResult,.failed)
         let other = try await parse(product,html.replacingOccurrences(of:">12345<",with:">56789<"))
         XCTAssertNil(other.sourceDetails)
+        let specs = """
+        <div id=vi-desc-maincntr><section class=itemAttr><span itemprop=brand>
+        <span itemprop=name>Items Co</span></span><span itemprop=mpn>AA-12</span></section></div>
+        <section class=itemAttr><span itemprop=mpn>Wrong item</span></section>
+        """
+        let exact = try await parse(product,html+specs)
+        XCTAssertEqual(exact.sourceDetails,"页面标价 24.50 EUR · 品牌 Items Co · 制造商零件号 AA-12")
+        let repeated = try await parse(product,html+specs+specs)
+        XCTAssertEqual(repeated.sourceDetails,original.sourceDetails)
         let merchant = "www.yelp.com/biz/store"
         let wrong = try await parse(merchant,"""
         <meta property="og:url" content="https://www.yelp.com/biz/other">
@@ -779,6 +788,12 @@ final class RotationTests: XCTestCase {
         let post = try await parse(column + "&from=share",body)
         XCTAssertEqual(post.sourceID,"column/505352")
         XCTAssertEqual(post.sourceKind,"文章")
+        let path = "user.guancha.cn/main/content/id/505352"
+        let legacy = try await parse(path,"<link rel=canonical href='https://\(column)'>" + body)
+        XCTAssertEqual(legacy.sourceID,post.sourceID)
+        XCTAssertEqual(legacy.sourceKind,"文章")
+        XCTAssertTrue(RenderedPage.matches(URL(string:"https://" + path)!,clip:post))
+        XCTAssertFalse(RenderedPage.matches(URL(string:"https://" + path + "?id=3")!,clip:post))
         let ambiguous = try await parse(column + "&id=4",body)
         XCTAssertNil(ambiguous.sourceID)
         let wrong = try await parse(column,"<link rel=canonical href='https://www.guancha.cn/news/2025_11_12_505352.shtml'>" + body)

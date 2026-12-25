@@ -209,7 +209,8 @@ private final class Probe: WebClient {
                 try require(checked.markdown.contains("Tokyo Tower") && checked.author != nil)
                 try require(checked.publishedText != nil && checked.bodyResult == .saved)
             case ("trakt","movies/kung-fury-2015"):
-                try require(checked.sourceDetails == "导演 David Sandberg · 上映 May 28, 2015 · 片长 31 mins · 类型 Action、Comedy、Fantasy、Science Fiction")
+                try require(checked.sourceDetails?.hasPrefix("导演 David Sandberg · 上映 May 28, 2015 · 片长 31 mins · 类型 Action、Comedy、Fantasy、Science Fiction") == true)
+                try require(checked.matches("Jorma Taccone") && checked.matches("Hackerman"))
                 try require(checked.matches("David Sandberg") && checked.publishedText == nil)
                 try require(checked.markdown.lowercased().contains("kung fu master"))
             case ("trakt","changelog/rocket-trakt-product-update-november-2026"):
@@ -252,7 +253,8 @@ private final class Probe: WebClient {
                 try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:6))
                 try require(!checked.markdown.contains("Share This") && !checked.markdown.contains("Blog-author-block"))
             case ("ebay", "381228738769"):
-                try require(checked.sourceDetails == "成色 New · 页面标价 349.99 USD")
+                try require(checked.sourceDetails == "成色 New · 页面标价 349.99 USD · 品牌 Best Choice Products · 制造商零件号 SKY1854")
+                try require(checked.matches("SKY1854"))
                 try require(checked.matches("349.99") && checked.author == "bestchoiceproducts")
                 try require(checked.profile == "https://www.ebay.com/usr/bestchoiceproducts")
                 try require(checked.title.hasPrefix("Outdoor Wicker") && checked.title.hasSuffix("Wicker Couch"))
@@ -260,6 +262,8 @@ private final class Probe: WebClient {
                 try require(checked.sourceDetails?.contains("Bubble Tea") == true && checked.matches("967-2622"))
                 try require(checked.markdown.contains("3491") && checked.author == nil)
                 try require(checked.matches("4.0（906 条评价）") && checked.comments.isEmpty)
+                try require(checked.matches("价位 $") && checked.matches("Mon Closed") && checked.matches("Fri 12:00 pm - 10:00 pm"))
+                try require(!checked.matches("Open now"))
             case ("codepen", "wrPKgL"):
                 try require(checked.matches("purnama_A") && checked.matches("wrPKgL"))
                 try require(checked.handle == "purnama_A" && checked.bodyResult == .partial)

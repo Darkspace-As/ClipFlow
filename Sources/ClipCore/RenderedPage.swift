@@ -62,6 +62,10 @@ public struct RenderedPage {
             return entry.path == url.path || (id.contains("/answer/") &&
                 (entry.path + ".html" == url.path || entry.path == url.path + ".html"))
         }
+        if site.id == "guancha", host == "user.guancha.cn", id.hasPrefix("column/") {
+            // Column permalinks use either the numeric path or an id query.
+            return entry.fragment == nil && url.fragment == nil
+        }
         if site.id == "guancha" {
             guard ["www.guancha.cn","m.guancha.cn","user.guancha.cn","trade.guancha.cn"].contains(host),
                   entry.path == url.path else { return false }

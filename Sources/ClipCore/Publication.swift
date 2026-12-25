@@ -139,7 +139,7 @@ enum Publication {
     }
 }
 
-private extension Element {
+extension Element {
     func one(_ selector:String) throws -> Element? {
         let found = try select(selector)
         return found.size() == 1 ? found.first() : nil

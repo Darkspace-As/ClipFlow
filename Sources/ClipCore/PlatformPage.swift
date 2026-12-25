@@ -755,6 +755,19 @@ extension PageAdapter {
                 }
             }
             facts = ["Director","Released","Runtime","Genres"].compactMap { fields[$0] }
+            let cast = "#overview.info #actors .posters"
+            if try doc.select(cast).size() == 1 {
+                var credits:[String] = []
+                for actor in try doc.select(cast + " li > a[href^=/people/] > .titles").prefix(5) {
+                    guard let person = try actor.one("h4.name[itemprop=name]"),
+                          let role = try actor.one("h4.character"),
+                          let who = try visible(person), let character = try visible(role),
+                          who.count <= 50, character.count <= 50 else { continue }
+                    let entry = who + "（" + character + "）"
+                    if !credits.contains(entry) { credits.append(entry) }
+                }
+                if !credits.isEmpty { facts.append("演员节选 " + credits.joined(separator:"、")) }
+            }
         case "ebay" where url.path.hasPrefix("/itm/"):
             guard try one("#descItemNumber") == id else { return nil }
             if let condition = try one("#mainContent #vi-itm-cond[itemprop=itemCondition]") {
@@ -766,6 +779,16 @@ extension PageAdapter {
                currency.wholeMatch(of:#/[A-Z]{3}/#) != nil {
                 facts.append("页面标价 " + price + " " + currency)
             }
+            let specs = "#vi-desc-maincntr .itemAttr"
+            if try doc.select(specs).size() == 1 {
+                if let brand = try one(specs + " [itemprop=brand] [itemprop=name]") {
+                    facts.append("品牌 " + brand)
+                }
+                if let part = try one(specs + " [itemprop=mpn]"),
+                   part.wholeMatch(of:#/[A-Za-z0-9][A-Za-z0-9._ -]{0,59}/#) != nil {
+                    facts.append("制造商零件号 " + part)
+                }
+            }
         case "yelp" where url.path.hasPrefix("/biz/"):
             guard try one(".biz-page-header h1.biz-page-title") != nil,
                   try one(".mapbox-container .map-box-address address") != nil else { return nil }
@@ -775,6 +798,27 @@ extension PageAdapter {
             if let phone = try one(".mapbox-container .biz-phone"),
                phone.wholeMatch(of:#/[+()0-9 .-]{6,30}/#) != nil {
                 facts.append("商户电话 " + phone)
+            }
+            if let range = try one(".biz-page-header [itemprop=priceRange]"),
+               range.wholeMatch(of:#/[$]{1,4}/#) != nil { facts.append("价位 " + range) }
+            // Include a full, unambiguous weekly schedule only. A clock-relative
+            // status such as "Open now" would be misleading in an offline copy.
+            if let schedule = try doc.one(".biz-hours .hours-table") {
+                var week:[String:String] = [:]
+                let days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
+                let rows = try schedule.select("tr")
+                if rows.size() == days.count {
+                    for row in rows {
+                        guard let day = try row.one("th"), let key = try visible(day), days.contains(key),
+                              let cell = try row.one("td:not(.extra)"), let hours = try visible(cell),
+                              hours == "Closed" || hours.wholeMatch(of:#/[0-9]{1,2}:[0-5][0-9] [ap]m - [0-9]{1,2}:[0-5][0-9] [ap]m/#) != nil
+                        else { break }
+                        week[key] = hours
+                    }
+                    if week.count == days.count {
+                        facts.append("页面营业时间 " + days.compactMap { day in week[day].map { day + " " + $0 } }.joined(separator:"、"))
+                    }
+                }
             }
             let score = ".biz-page-header [itemprop=aggregateRating] "
             if let stars = try one(score + "[itemprop=ratingValue]","content"),

@@ -38,9 +38,9 @@ struct PageAdapter: SourceAdapter {
         case "小红书", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
         case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Wikipedia": return "breadth/1.1"
-        case "腾讯新闻", "Reddit", "Trakt": return "breadth/1.2"
-        case "Yelp", "eBay", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
-        case "Dribbble", "CodePen": return "breadth/1.4"
+        case "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "Chiphell", "雪球", "Trakt": return "breadth/1.3"
+        case "Dribbble", "CodePen", "Yelp", "eBay", "观察者网": return "breadth/1.4"
         case "百度知道", "米游社": return "breadth/1.5"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
@@ -128,8 +128,10 @@ struct PageAdapter: SourceAdapter {
             return vid
         case "guancha" where host == "trade.guancha.cn":
             return url.path.wholeMatch(of:#//content/([1-9][0-9]{0,17})\.html/#).map { "trade/" + $0.1 }
-        case "guancha" where host == "user.guancha.cn" && url.path == "/main/content":
-            return digits("id").map { "column/" + $0 }
+        case "guancha" where host == "user.guancha.cn":
+            if url.path == "/main/content" { return digits("id").map { "column/" + $0 } }
+            guard !items.contains(where:{ $0.name == "id" }) else { return nil }
+            return url.path.wholeMatch(of:#//main/content/id/([1-9][0-9]{0,17})/?/#).map { "column/" + $0.1 }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "chiphell" where url.path == "/forum.php":
             guard items.filter({ $0.name == "mod" }).map(\.value) == ["viewthread"],
