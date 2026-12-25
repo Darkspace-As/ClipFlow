@@ -57,9 +57,11 @@ struct SaveToInboxIntent: AppIntent {
     @Published var busy = false
     @Published var restoredSummary:String?
     private struct ImportSummary:Sendable {
-        var added = 0, existing = 0, received = 0
+        var added = 0, existing = 0, received = 0, repaired = 0, pendingArchives = 0
         var message:String {
             var parts = [String]()
+            if pendingArchives > 0 { parts.append("待确认恢复 \(pendingArchives) 份 ZIP") }
+            if repaired > 0 { parts.append("已补回 \(repaired) 个本地附件") }
             if added > 0 { parts.append("恢复 \(added) 份收藏") }
             if existing > 0 { parts.append("已有 \(existing) 份，未覆盖") }
             if received > 0 { parts.append("待预览 \(received) 项") }
@@ -337,19 +339,23 @@ struct SaveToInboxIntent: AppIntent {
         monitorImport(Task.detached(priority:.userInitiated) {
             do {
                 try inbox.enqueueDocument(url,destination:destination)
-                return ImportSummary(received:1)
+                return url.pathExtension.lowercased() == "zip" ? ImportSummary(pendingArchives:1) : ImportSummary(received:1)
             } catch is CancellationError { throw CancellationError() }
             catch let problem as Problem { throw problem }
             catch { throw Problem("无法接收文档。请在「文件」中下载原件，检查可用空间后重试。") }
         })
     }
 
-    func restorePending(_ id:UUID) {
+    func restorePending(_ id:UUID, repairOnly:Bool = false) {
         guard !busy else { return }
         busy = true
         restoredSummary = nil
         restoringID = id
         monitorImport(Task { [library] in
+            if repairOnly {
+                let count = try await library.repairFromSharedArchive(id)
+                return ImportSummary(repaired:count)
+            }
             let report = try await library.restoreSharedArchive(id)
             return ImportSummary(added:report.added,existing:report.existing)
         })
@@ -381,7 +387,7 @@ struct SaveToInboxIntent: AppIntent {
                     try staged.copy(url)
                     try Task.checkCancellation()
                     try staged.commit()
-                    summary.received += 1
+                    summary.pendingArchives += 1
                 } else if url.pathExtension.lowercased() == "zip" || (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true {
                     let report = try await library.restoreExport(url)
                     summary.added += report.added
@@ -417,7 +423,7 @@ struct SaveToInboxIntent: AppIntent {
             }
             do {
                 let summary = try await work.value
-                if summary.added + summary.existing > 0, self.area == .inbox {
+                if summary.added + summary.existing + summary.repaired > 0, self.area == .inbox {
                     self.restoredSummary = summary.message
                 } else { self.notice = summary.message }
             }

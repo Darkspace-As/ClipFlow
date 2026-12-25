@@ -608,11 +608,13 @@ public actor Library {
             return (file,role,"assets/\(c.assets.count + index)." + ext)
         }
         var selected = [String:String](), seen = Set<String>()
-        for (file,role,path) in files where role.picture {
+        var picturePaths = Set<String>()
+        for (file,role,path) in files {
+            if role.picture { picturePaths.insert(path) }
             guard let name = input.fileNames?[file] else { continue }
             selected[name] = seen.insert(name).inserted ? path : nil
         }
-        var missing = 0, remote = 0
+        var missing = 0, remote = 0, unmatchedFiles = 0
         for (file,role,path) in files {
             try Task.checkCancellation()
             let source = inbox.folder(input.id).at(file)
@@ -663,7 +665,8 @@ public actor Library {
                     }
                 }
                 if ext == "md" {
-                    let resolved = ReadingDocument.importImages(text,selected:selected)
+                    let resolved = ReadingDocument.importAttachments(text,selected:selected,pictures:picturePaths)
+                    unmatchedFiles += resolved.unmatchedFiles
                     missing += resolved.missing
                     remote += resolved.remote
                     c.markdown += "\n\n" + resolved.body
@@ -675,6 +678,10 @@ public actor Library {
         }
         if missing > 0 { c.warnings.append("有 \(missing) 处图片未匹配，请同时导入 Markdown 和文件名唯一的图片。") }
         if remote > 0 { c.warnings.append("有 \(remote) 处远程图片仅保留链接，未下载。") }
+        if unmatchedFiles > 0 {
+            c.warnings.append("有 \(unmatchedFiles) 处附件未匹配，请同时选择 Markdown 引用的文件。")
+            c.bodyResult = .partial
+        }
         if missing + remote > 0 {
             c.unloadedImages = (c.unloadedImages ?? 0) + missing + remote
             c.bodyResult = .partial
@@ -818,16 +825,37 @@ public actor Library {
     /// Validate everything before the first move. Each rename adds a previously
     /// absent file, so relaunching after an interruption can safely finish the rest.
     public func restoreMissingAssets(_ id:UUID, from zip:URL) throws -> Int {
+        try fillMissingAssets(expected:id,from:zip)
+    }
+
+    /// Only called after explicit confirmation in the inbox. Use the validated
+    /// donor's snapshot ID, then prove each file against the local manifest.
+    public func repairFromSharedArchive(_ receipt:UUID) throws -> Int {
+        let input = try inbox.load(receipt)
+        guard input.isSharedArchive else { throw BundleIO.invalid }
+        let count = try fillMissingAssets(expected:nil,from:inbox.folder(receipt).at("0.zip"))
+        guard count > 0 else { throw Problem("该快照没有缺失附件。ZIP 仍在收件箱，可核对后丢弃。") }
+        do { try discard(receipt) }
+        catch { throw Problem("已补回附件，暂存 ZIP 未能移除。请核对后丢弃这条收件。") }
+        return count
+    }
+
+    private func fillMissingAssets(expected:UUID?,from zip:URL) throws -> Int {
         guard zip.isFileURL, zip.pathExtension.lowercased() == "zip" else { throw BundleIO.invalid }
         try recoverPendingBackup()
-        let destination = saved(id)
-        let local = Set(try BundleIO.inventory(destination))
+        try root.mkdir()
         let stage = root.at("." + UUID().uuidString)
         try stage.mkdir()
         defer { try? fm.removeItem(at:stage) }
         let donor = stage.at("donor"), proof = stage.at("check")
         let incoming = try BundleIO.unpack(zip,to:donor)
-        guard incoming.id == id else { throw Problem("版本不匹配，请选择此快照导出的单篇 ZIP。") }
+        let id = incoming.id
+        if let expected, expected != id { throw Problem("版本不匹配，请选择此快照导出的单篇 ZIP。") }
+        let destination = saved(id)
+        guard fm.fileExists(atPath:destination.path) else {
+            throw Problem("本机没有该版本，请选择恢复收藏。")
+        }
+        let local = Set(try BundleIO.inventory(destination))
 
         // Use original local Markdown, metadata, comments and checksums in a
         // private scratch directory. User annotations never leave Personal/.

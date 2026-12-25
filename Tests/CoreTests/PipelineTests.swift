@@ -248,6 +248,11 @@ final class PipelineTests: XCTestCase {
         }
         XCTAssertThrowsError(try BundleIO.unpack(path,to:base.at("unpacked")))
         XCTAssertFalse(fm.fileExists(atPath:base.at("out.txt").path))
+        c.markdown = "`![代码](assets/mock.png)` [缺少的[原件]](assets/missing.pdf)"
+        XCTAssertThrowsError(try BundleIO.validate(c))
+        c.markdown = "`未配对符号 ![越界](assets/../1.png)"
+        XCTAssertThrowsError(try BundleIO.validate(c))
+        c.markdown = ""
         c.assets = [Asset(role:.image,order:0,path:"assets/../1.png",size:2,result:.saved)]
         XCTAssertThrowsError(try BundleIO.validate(c))
     }

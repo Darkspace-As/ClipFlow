@@ -273,8 +273,10 @@ private struct PendingArchive:View {
                     .accessibilityIdentifier("capture.restoreZIP")
                     .confirmationDialog("恢复这份摘存归档？",isPresented:$confirm,titleVisibility:.visible) {
                         Button("恢复收藏") { store.restorePending(input.id) }
+                        Button("只补回缺失附件（单篇 ZIP）") { store.restorePending(input.id,repairOnly:true) }
+                        Button("取消",role:.cancel) {}
                     } message: {
-                        Text("仅支持摘存导出的单篇或批量 ZIP。已有快照会校验去重，本机笔记会保留。恢复成功后移除暂存包。")
+                        Text("恢复支持单篇和批量 ZIP。补回仅适用于本机已有的相同版本，不覆盖现有文件和笔记。成功后移除暂存包。")
                     }
             }
         }.padding(.vertical,4)

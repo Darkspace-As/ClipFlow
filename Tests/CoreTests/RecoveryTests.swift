@@ -37,7 +37,12 @@ final class RecoveryTests: XCTestCase {
         let image = source.at("夏 日.png")
         let body = """
         # 旅行手记
-        ![海边](./assets/夏%20日.png)
+        ![海边](./assets/夏%20日.png "傍晚")
+        [配套字幕](<assets/字幕 文件.srt>)
+        [未选择](assets/不存在.pdf)
+        ```
+        ![代码里的示例](assets/示例.png)
+        ```
         ![不能越界](../夏%20日.png)
         ![重名](重名.png)
         ![不能按暂存名猜测](assets/1.png)
@@ -52,6 +57,10 @@ final class RecoveryTests: XCTestCase {
         for _ in 0..<2 {
             try receipt.accept(receipt.nextCopy().copy(image,suggestedName:"重名.png"))
         }
+        let subtitle = source.at("字幕 文件.srt")
+        let subtitleBytes = Data("1\n00:00:01,000 --> 00:00:04,000\n旅行手记".utf8)
+        try subtitleBytes.write(to:subtitle)
+        try receipt.copy(subtitle)
         let id = try receipt.commit()
         try fm.removeItem(at:source)
         let preview = try await store.processCommitted(id,options:Options())
@@ -68,6 +77,10 @@ final class RecoveryTests: XCTestCase {
         let folder = restored.saved(copy.id)
         let exported = try String(contentsOf:folder.at("article.md"),encoding:.utf8)
         XCTAssertTrue(exported.contains("![海边](assets/1.png)"))
+        XCTAssertTrue(exported.contains("[配套字幕](assets/4.srt)"))
+        XCTAssertEqual(try Data(contentsOf:folder.at("assets/4.srt")),subtitleBytes)
+        XCTAssertTrue(exported.contains("〔附件未匹配 · 未选择〕"))
+        XCTAssertTrue(exported.contains("![代码里的示例](assets/示例.png)"))
         XCTAssertTrue(exported.contains("[远程图片 · 仅链接](https://example.org/no-download.png)"))
         XCTAssertFalse(exported.contains("![仅链接]"))
         XCTAssertEqual(try Data(contentsOf:folder.at("assets/1.png")),png)
@@ -154,7 +167,9 @@ final class RecoveryTests: XCTestCase {
 
         try await store.updatePersonal(clip.item) { $0.notes = "保留新的笔记"; $0.starred = true }
         try fm.removeItem(at:first)
-        do { _ = try await store.restoreMissingAssets(clip.id,from:bad); XCTFail("mismatched bytes") } catch {}
+        let wrongID = try inbox.enqueueDocument(bad)
+        do { _ = try await store.repairFromSharedArchive(wrongID); XCTFail("mismatched bytes") } catch {}
+        XCTAssertTrue(try inbox.load(wrongID).isSharedArchive)
         XCTAssertFalse(fm.fileExists(atPath:first.path))
         let intact = try Data(contentsOf:last)
         let damaged = Data(repeating:1,count:intact.count)
@@ -163,7 +178,10 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf:last),damaged)
         XCTAssertFalse(fm.fileExists(atPath:first.path))
         try intact.write(to:last)
-        let count = try await store.restoreMissingAssets(clip.id,from:zip)
+        let staged = try inbox.enqueueDocument(zip)
+        let count = try await Library(inbox:inbox).repairFromSharedArchive(staged)
+        XCTAssertThrowsError(try inbox.load(staged))
+        XCTAssertTrue(try inbox.load(wrongID).isSharedArchive)
         let again = try await store.restoreMissingAssets(clip.id,from:zip)
         XCTAssertEqual(count,1)
         XCTAssertEqual(again,0)

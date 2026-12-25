@@ -100,7 +100,8 @@ public struct ReadingDocument: Sendable {
 
     static func localizeImages(_ markdown:String,paths:[String:String], linkOnly:Set<String> = []) -> String {
         guard !paths.isEmpty || !linkOnly.isEmpty else { return markdown }
-        return rewriteImages(markdown) { label,address in
+        return rewriteLinks(markdown) { label,address,image in
+            guard image else { return nil }
             if let path = paths[address] { return "![\(label)](\(path))" }
             if linkOnly.contains(address) { return remoteImage(label,address) }
             return nil
@@ -114,29 +115,55 @@ public struct ReadingDocument: Sendable {
 
     /// Resolve references against the explicit selection only. No directory
     /// traversal, implicit reads of neighboring files or network requests.
-    static func importImages(_ markdown:String, selected:[String:String]) -> (body:String, missing:Int, remote:Int) {
-        var missing = 0, remote = 0
-        let body = rewriteImages(markdown) { label,raw in
+    static func importAttachments(_ markdown:String, selected:[String:String], pictures:Set<String>)
+        -> (body:String, missing:Int, remote:Int, unmatchedFiles:Int) {
+        var missing = 0, remote = 0, unmatched = 0
+        let body = rewriteLinks(markdown) { label,raw,image in
             var name = raw.trimmingCharacters(in:.whitespaces)
+            if let title = name.firstMatch(of:#/\s+("[^"\n]*"|'[^'\n]*')$/#) {
+                name = String(name[..<title.range.lowerBound])
+            }
             if name.hasPrefix("<"), name.hasSuffix(">") { name = String(name.dropFirst().dropLast()) }
             if let url = URL(string:name), url.web {
+                guard image else { return nil }
                 remote += 1
                 return remoteImage(label,url.absoluteString)
             }
             name = (name.removingPercentEncoding ?? name).precomposedStringWithCanonicalMapping
             if name.hasPrefix("./") { name.removeFirst(2) }
-            if name.hasPrefix("assets/") { name.removeFirst(7) }
-            if !name.contains("/"), !name.contains("\\"), !name.contains(":"), let path = selected[name] {
-                return "![\(label)](\(path))"
+            let assetReference = name.hasPrefix("assets/")
+            if assetReference { name.removeFirst(7) }
+            if !name.contains("/"), !name.contains("\\"), !name.contains(":"),
+               let path = selected[name], !image || pictures.contains(path) {
+                return (image ? "!" : "") + "[\(label)](\(path))"
+            }
+            if !image {
+                guard assetReference else { return nil }
+                unmatched += 1
+                return label.isEmpty ? "〔附件未匹配〕" : "〔附件未匹配 · \(label)〕"
             }
             missing += 1
             return label.isEmpty ? "〔图片未匹配〕" : "〔图片未匹配 · \(label)〕"
         }
-        return (body,missing,remote)
+        return (body,missing,remote,unmatched)
     }
 
-    private static func rewriteImages(_ markdown:String, replace:(String,String) -> String?) -> String {
-        guard markdown.contains("![") else { return markdown }
+    /// Code examples are inert. Only rendered destinations need to be in the
+    /// manifest. Always validate the source and the edited body independently.
+    static func validReferences(_ text:String,paths:Set<String>) -> Bool {
+        guard text.contains("](assets/") else { return true }
+        var valid = true
+        _ = transformProse(text) { line in
+            for match in line.matches(of:#/\]\((assets/[^)]*)\)/#) where !paths.contains(String(match.1)) {
+                valid = false
+            }
+            return line
+        }
+        return valid
+    }
+
+    private static func transformProse(_ markdown:String, transform:(String) -> String) -> String {
+        guard markdown.contains("](") else { return markdown }
         var fence:String?
         return markdown.components(separatedBy:"\n").map { line in
             let stripped = line.trimmingCharacters(in:.whitespaces)
@@ -148,29 +175,46 @@ public struct ReadingDocument: Sendable {
                 fence = String(stripped.prefix(while:{ $0 == stripped.first }))
                 return line
             }
-            guard line.contains("![") else { return line }
-            var result = "", start = line.startIndex, ticks = 0
-            for match in line.matches(of:#/!\[[^\]\n]*\]\(/#) {
+            guard line.contains("](") else { return line }
+            guard line.contains("`") else { return transform(line) }
+            // Only a matched backtick run opens an inline code span. One lone
+            // backtick must not suppress validation of the rest of the line.
+            let runs = line.matches(of:#/`+/#)
+            var next = [Int:Int](), mate = [Int:Int]()
+            for i in runs.indices.reversed() {
+                let length = runs[i].output.count
+                mate[i] = next[length]
+                next[length] = i
+            }
+            var start = line.startIndex, output = ""
+            for i in runs.indices where runs[i].range.lowerBound >= start {
+                guard let end = mate[i] else { continue }
+                let index = runs[i].range.lowerBound
+                output += transform(String(line[start..<index]))
+                start = runs[end].range.upperBound
+                output += line[index..<start]
+            }
+            return output + transform(String(line[start...]))
+        }.joined(separator:"\n")
+    }
+
+    private static func rewriteLinks(_ markdown:String, replace:(String,String,Bool) -> String?) -> String {
+        transformProse(markdown) { line in
+            var result = "", start = line.startIndex
+            for match in line.matches(of:#/(!?)\[([^\[\]\n]*)\]\(/#) {
                 guard match.range.lowerBound >= start else { continue }
                 let before = line[start..<match.range.lowerBound]
-                var run = 0
-                for character in before {
-                    if character == "`" { run += 1; continue }
-                    if run > 0 && (ticks == 0 || ticks == run) { ticks = ticks == 0 ? run : 0 }
-                    run = 0
-                }
-                if run > 0 && (ticks == 0 || ticks == run) { ticks = ticks == 0 ? run : 0 }
                 result += before
                 start = match.range.lowerBound
-                guard !before.hasSuffix("\\"), ticks == 0 else { continue }
-                var depth = 0
+                guard !before.hasSuffix("\\") else { continue }
+                var depth = 0, closed = false
                 for pos in line[match.range.upperBound...].indices {
                     if line[pos] == "(" { depth += 1 }
                     if line[pos] == ")" {
                         if depth == 0 {
+                            closed = true
                             let address = String(line[match.range.upperBound..<pos])
-                            let label = String(line[match.range].dropFirst(2).dropLast(2))
-                            if let replacement = replace(label,address) {
+                            if let replacement = replace(String(match.2),address,!match.1.isEmpty) {
                                 result += replacement
                                 start = line.index(after:pos)
                             }
@@ -179,9 +223,10 @@ public struct ReadingDocument: Sendable {
                         depth -= 1
                     }
                 }
+                if !closed { break }
             }
             return result + line[start...]
-        }.joined(separator:"\n")
+        }
     }
 
     public func matching(_ query: String) -> [Block] {
@@ -266,7 +311,7 @@ public struct ReadingEdits: Equatable {
                 throw Problem("已有其他版本的人工正文。请切换到该版本后再编辑。")
             }
             let paths = Set(clip.assets.compactMap(\.path))
-            for match in body.matches(of: #/\]\((assets/[^)]*)\)/#) where !paths.contains(String(match.1)) {
+            guard ReadingDocument.validReferences(body,paths:paths) else {
                 throw Problem("正文引用了当前版本里不存在的附件，请检查 assets 路径。")
             }
             next.bodyOverride = body == clip.markdown ? nil : body

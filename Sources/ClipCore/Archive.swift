@@ -98,9 +98,9 @@ public enum BundleIO {
                 parent = parents[key] ?? nil // A parent may lie outside the captured range.
             }
         }
-        for match in (clip.markdown + "\n" + clip.displayBody).matches(of: #/\]\((assets/[^)]*)\)/#) {
-            guard paths.contains(String(match.1)) else { throw invalid }
-        }
+        guard ReadingDocument.validReferences(clip.markdown,paths:paths),
+              clip.displayBody == clip.markdown || ReadingDocument.validReferences(clip.displayBody,paths:paths)
+        else { throw invalid }
     }
 
     static func imageLabel(_ value:String) -> String {
