@@ -183,7 +183,7 @@ public final class Receipt {
     private let staging: URL
     private var total = 0
     private var committed = false
-    public static let allowed = Set("png jpg jpeg heic heif gif webp avif tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt".split(separator: " ").map(String.init))
+    public static let allowed = Set("png jpg jpeg heic heif gif webp avif tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt gpx".split(separator: " ").map(String.init))
     init(inbox: Inbox) throws {
         self.inbox = inbox
         staging = inbox.pending.appendingPathComponent("." + input.id.uuidString)

@@ -411,7 +411,15 @@ public actor Library {
                 } else if fetch.type == "application/atom+xml" { origin = "Product Hunt 公开 Atom 发布说明" }
                 else { origin = "公开链接" }
             }
-            if let document, let link {
+            if let file = input.files.first, input.files.count == 1, file.hasSuffix(".gpx"),
+               input.providedSource == nil, link == nil, html == nil {
+                let source = inbox.folder(input.id).at(file)
+                guard try source.bytes <= TrailFile.limit, let trail = TrailFile(try Data(contentsOf:source)) else {
+                    throw Problem("请导入 8 MiB 以内、只含一条有效路线或轨迹的 GPX 1.1 文件。原件仍可保存。")
+                }
+                trail.apply(to:&c)
+                c.sharedText = input.text.blankNil
+            } else if let document, let link {
                 try PublicFiling.capture(document,requested:link,to:temp,clip:&c)
             } else if let html, !options.sourceOnly {
                 if final == nil || input.suppliedPage == true, let declared = try PageAdapter.importedPostURL(html) {
@@ -520,7 +528,7 @@ public actor Library {
             switch ext {
             case "mp4","mov","m4v": role = .video
             case "vtt","srt": role = .subtitle
-            case "txt","md","pdf","html","htm": role = .document
+            case "txt","md","pdf","html","htm","gpx": role = .document
             default: role = input.screenshots ? .screenshot : .image
             }
             let path = "assets/\(c.assets.count)." + ext
@@ -528,6 +536,9 @@ public actor Library {
             let size = try source.bytes
             total += size
             c.assets.append(Asset(role:role,order:c.assets.count,path:path,size:size,type:ext,result:.saved))
+            if ext == "gpx", c.adapter != "gpx/1" {
+                c.warnings.append("GPX 原件含位置数据，请注意分享范围。单独导入一条路线可生成摘要。")
+            }
             if role.picture, let recognize {
                 do {
                     let text = try recognize(source)
