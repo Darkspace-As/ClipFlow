@@ -99,7 +99,44 @@ public struct ReadingDocument: Sendable {
     }
 
     static func localizeImages(_ markdown:String,paths:[String:String], linkOnly:Set<String> = []) -> String {
-        guard (!paths.isEmpty || !linkOnly.isEmpty) && markdown.contains("![") else { return markdown }
+        guard !paths.isEmpty || !linkOnly.isEmpty else { return markdown }
+        return rewriteImages(markdown) { label,address in
+            if let path = paths[address] { return "![\(label)](\(path))" }
+            if linkOnly.contains(address) { return remoteImage(label,address) }
+            return nil
+        }
+    }
+
+    private static func remoteImage(_ label:String,_ address:String) -> String {
+        let suffix = label.isEmpty ? "" : " · \(label)"
+        return "[远程图片\(suffix)](\(address))"
+    }
+
+    /// Resolve references against the explicit selection only. No directory
+    /// traversal, implicit reads of neighboring files or network requests.
+    static func importImages(_ markdown:String, selected:[String:String]) -> (body:String, missing:Int, remote:Int) {
+        var missing = 0, remote = 0
+        let body = rewriteImages(markdown) { label,raw in
+            var name = raw.trimmingCharacters(in:.whitespaces)
+            if name.hasPrefix("<"), name.hasSuffix(">") { name = String(name.dropFirst().dropLast()) }
+            if let url = URL(string:name), url.web {
+                remote += 1
+                return remoteImage(label,url.absoluteString)
+            }
+            name = (name.removingPercentEncoding ?? name).precomposedStringWithCanonicalMapping
+            if name.hasPrefix("./") { name.removeFirst(2) }
+            if name.hasPrefix("assets/") { name.removeFirst(7) }
+            if !name.contains("/"), !name.contains("\\"), !name.contains(":"), let path = selected[name] {
+                return "![\(label)](\(path))"
+            }
+            missing += 1
+            return label.isEmpty ? "〔图片未匹配〕" : "〔图片未匹配 · \(label)〕"
+        }
+        return (body,missing,remote)
+    }
+
+    private static func rewriteImages(_ markdown:String, replace:(String,String) -> String?) -> String {
+        guard markdown.contains("![") else { return markdown }
         var fence:String?
         return markdown.components(separatedBy:"\n").map { line in
             let stripped = line.trimmingCharacters(in:.whitespaces)
@@ -132,14 +169,10 @@ public struct ReadingDocument: Sendable {
                     if line[pos] == ")" {
                         if depth == 0 {
                             let address = String(line[match.range.upperBound..<pos])
-                            if let path = paths[address] {
-                                result += line[match.range] + path
-                                start = pos
-                            } else if linkOnly.contains(address) {
-                                let label = line[match.range].dropFirst(2).dropLast(2)
-                                let suffix = label.isEmpty ? "" : " · \(label)"
-                                result += "[远程图片\(suffix)](" + address
-                                start = pos
+                            let label = String(line[match.range].dropFirst(2).dropLast(2))
+                            if let replacement = replace(label,address) {
+                                result += replacement
+                                start = line.index(after:pos)
                             }
                             break
                         }

@@ -136,8 +136,12 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
             $0.conforms(to:.image) || $0.conforms(to:.movie) || $0.conforms(to:.pdf) ||
             $0.conforms(to:.html) || $0.conforms(to:.zip)
         }
-        let hint = available.compactMap(\.preferredFilenameExtension)
-            .first(where:{ Receipt.allowed.contains($0) || $0 == "zip" })
+        let markdown = available.first {
+            ["md","markdown"].contains($0.preferredFilenameExtension ?? "") ||
+                ($0.conforms(to:.plainText) && ["md","markdown"].contains(((provider.suggestedName ?? "") as NSString).pathExtension.lowercased()))
+        }
+        let hint = markdown == nil ? available.compactMap(\.preferredFilenameExtension)
+            .first(where:{ Receipt.allowed.contains($0) || $0 == "zip" }) : "md"
         if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
            let page = try await webPage(provider) {
             let prior = receipt.input.link
@@ -147,13 +151,19 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
             return prior != page.link ? prior : nil
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            let alternative = media ?? available.first(where:{ $0.preferredFilenameExtension == hint && hint != nil })
+            let alternative = markdown ?? media ?? available.first(where:{ $0.preferredFilenameExtension == hint && hint != nil })
             if let copied = try await copyFileURL(provider, plan:receipt.nextCopy(),fallback:hint,
                                               allowAlternative:alternative != nil) {
                 try receipt.accept(copied)
             } else if let alternative {
                 try await copy(provider,alternative,receipt)
             } else { throw Problem("分享的文件已失效，请重新分享或从文件 App 导入。") }
+            return nil
+        }
+        // A document can also advertise plain text. Never treat its embedded
+        // links as a list of independent web captures.
+        if let markdown {
+            try await copy(provider,markdown,receipt)
             return nil
         }
         // A work URL outranks a preview bitmap from the same provider.
@@ -232,11 +242,12 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
 
     private func copyFileURL(_ provider: NSItemProvider, plan: Receipt.CopyPlan, fallback:String? = nil,
                              allowAlternative:Bool = false) async throws -> Receipt.Attachment? {
-        try await value(provider, .fileURL, allowAlternative:allowAlternative) { item in
+        let name = provider.suggestedName
+        return try await value(provider, .fileURL, allowAlternative:allowAlternative) { item in
             guard let url = Self.sharedURL(item), url.isFileURL else { return nil }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do { return try plan.copy(url,fallback:fallback) }
+            do { return try plan.copy(url,fallback:fallback,suggestedName:name) }
             catch let failure as CocoaError where allowAlternative &&
                 [.fileNoSuchFile,.fileReadNoSuchFile,.fileReadNoPermission].contains(failure.code) {
                 return nil
@@ -247,6 +258,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
     private func copy(_ provider:NSItemProvider, _ type:UTType, _ receipt:Receipt) async throws {
         let plan = try receipt.nextCopy()
         let fallback = type.preferredFilenameExtension
+        let name = provider.suggestedName
         let request = ProviderRequest<Receipt.Attachment>()
         let file: Receipt.Attachment = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -254,7 +266,7 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 let progress = provider.loadFileRepresentation(forTypeIdentifier:type.identifier) { url,error in
                     request.complete {
                         guard let url else { throw error ?? Problem("附件失效，请重新分享。") }
-                        return try plan.copy(url,fallback:fallback)
+                        return try plan.copy(url,fallback:fallback,suggestedName:name)
                     }
                 }
                 request.watch(progress)

@@ -596,10 +596,8 @@ public actor Library {
         c.bindReplyPictures()
         var total = c.assets.reduce(0) { $0 + ($1.size ?? 0) }
         var remainingText = (2 << 20) - input.text.utf8.count
-        for file in input.files {
-            try Task.checkCancellation()
-            let source = inbox.folder(input.id).at(file)
-            let ext = source.pathExtension
+        let files = input.files.enumerated().map { index,file -> (String,Role,String) in
+            let ext = (file as NSString).pathExtension
             let role: Role
             switch ext {
             case "mp4","mov","m4v": role = .video
@@ -607,7 +605,18 @@ public actor Library {
             case "txt","md","pdf","html","htm","gpx","kml": role = .document
             default: role = input.screenshots ? .screenshot : .image
             }
-            let path = "assets/\(c.assets.count)." + ext
+            return (file,role,"assets/\(c.assets.count + index)." + ext)
+        }
+        var selected = [String:String](), seen = Set<String>()
+        for (file,role,path) in files where role.picture {
+            guard let name = input.fileNames?[file] else { continue }
+            selected[name] = seen.insert(name).inserted ? path : nil
+        }
+        var missing = 0, remote = 0
+        for (file,role,path) in files {
+            try Task.checkCancellation()
+            let source = inbox.folder(input.id).at(file)
+            let ext = source.pathExtension
             try fm.copyItem(at:source,to:temp.at(path))
             let size = try source.bytes
             total += size
@@ -638,10 +647,37 @@ public actor Library {
                 if !c.markdown.isEmpty { c.markdown += "\n\n" }
                 c.markdown += Clip.sharedLiteral(plain)
                 c.bodyResult = .partial
-            } else if ["md","txt"].contains(ext), size < 2 << 20, let text = try? String(contentsOf:source,encoding:.utf8) {
-                c.markdown += "\n\n" + text
+            } else if ["md","txt"].contains(ext) {
+                guard size <= remainingText, let text = try? String(contentsOf:source,encoding:.utf8),
+                      !text.contains("\u{0}"), text.blankNil != nil else {
+                    c.warnings.append("已保留 \(file) 原件。正文仅收录合计不超过 2 MiB 的非空 UTF-8 文本。")
+                    continue
+                }
+                remainingText -= size
+                if ext == "md", link == nil, c.markdown.blankNil == nil {
+                    if let first = text.prefix(160).split(whereSeparator:\.isNewline).first,
+                       first.hasPrefix("# "), let heading = String(first.dropFirst(2)).blankNil {
+                        c.title = heading
+                    } else if let name = input.fileNames?[file] {
+                        c.title = (name as NSString).deletingPathExtension.blankNil ?? c.title
+                    }
+                }
+                if ext == "md" {
+                    let resolved = ReadingDocument.importImages(text,selected:selected)
+                    missing += resolved.missing
+                    remote += resolved.remote
+                    c.markdown += "\n\n" + resolved.body
+                } else {
+                    c.markdown += "\n\n" + text
+                }
                 c.bodyResult = .saved
             }
+        }
+        if missing > 0 { c.warnings.append("有 \(missing) 处图片未匹配，请同时导入 Markdown 和文件名唯一的图片。") }
+        if remote > 0 { c.warnings.append("有 \(remote) 处远程图片仅保留链接，未下载。") }
+        if missing + remote > 0 {
+            c.unloadedImages = (c.unloadedImages ?? 0) + missing + remote
+            c.bodyResult = .partial
         }
         if options.pictures {
             c = try await downloadPictures(c,to:temp,startingAt:total,failedOnly:false)

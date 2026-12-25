@@ -27,6 +27,55 @@ final class RecoveryTests: XCTestCase {
         if fm.fileExists(atPath:root.path) { try fm.removeItem(at:root) }
     }
     let original = "https://www.coolapk.com/feed/42?s=private"
+    func testCoSelectedMarkdownBindsOnlyUnambiguousPicturesThroughRestore() async throws {
+        let web = RecoveryWeb(fail:true)
+        let store = Library(inbox:inbox,web:web)
+        let receipt = try inbox.start()
+        let source = root.at("原件")
+        try source.mkdir()
+        let doc = source.at("文档.markdown")
+        let image = source.at("夏 日.png")
+        let body = """
+        # 旅行手记
+        ![海边](./assets/夏%20日.png)
+        ![不能越界](../夏%20日.png)
+        ![重名](重名.png)
+        ![不能按暂存名猜测](assets/1.png)
+        ![仅链接](https://example.org/no-download.png)
+        \u{60}![示例](夏%20日.png)\u{60}
+        """
+        let png = try XCTUnwrap(Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        try Data(body.utf8).write(to:doc)
+        try png.write(to:image)
+        try receipt.copy(doc)
+        try receipt.copy(image)
+        for _ in 0..<2 {
+            try receipt.accept(receipt.nextCopy().copy(image,suggestedName:"重名.png"))
+        }
+        let id = try receipt.commit()
+        try fm.removeItem(at:source)
+        let preview = try await store.processCommitted(id,options:Options())
+        XCTAssertEqual(preview.title,"旅行手记")
+        XCTAssertEqual(preview.unloadedImages,4)
+        XCTAssertEqual(preview.bodyResult,.partial)
+        XCTAssertEqual(ReadingDocument(preview.markdown).blocks.compactMap(\.imagePath),["assets/1.png"])
+        XCTAssertTrue(preview.markdown.contains("\u{60}![示例](夏%20日.png)\u{60}"))
+        let saved = try await store.save(preview)
+        let zip = try await store.export(saved,zipped:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let restored = Library(inbox:Inbox(root:root.at("independent")),web:web)
+        let copy = try await restored.restore(zip)
+        let folder = restored.saved(copy.id)
+        let exported = try String(contentsOf:folder.at("article.md"),encoding:.utf8)
+        XCTAssertTrue(exported.contains("![海边](assets/1.png)"))
+        XCTAssertTrue(exported.contains("[远程图片 · 仅链接](https://example.org/no-download.png)"))
+        XCTAssertFalse(exported.contains("![仅链接]"))
+        XCTAssertEqual(try Data(contentsOf:folder.at("assets/1.png")),png)
+        XCTAssertEqual(try String(contentsOf:folder.at("assets/0.md"),encoding:.utf8),body)
+        let requests = await web.visited
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testOfflineMediaPreservesSourceLinksNotesAndFileIntegrity() async throws {
         let web = RecoveryWeb()
         let store = Library(inbox:inbox,web:web)

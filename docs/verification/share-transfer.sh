@@ -39,6 +39,7 @@ struct NSItemProvider {
     var neverReturns = false
     var registeredTypeIdentifiers = ["public.url"]
     var expiredURL = false
+    var suggestedName:String?
     func hasItemConformingToTypeIdentifier(_ name:String) -> Bool { registeredTypeIdentifiers.contains(name) }
     let finished = DispatchGroup()
     func loadItem(forTypeIdentifier type:String, options: [AnyHashable:Any]?,
@@ -100,10 +101,18 @@ cat >> "$scratch/Transfer.swift" <<'SWIFT'
             precondition(staged.input.link == "https://example.org/work" && staged.input.files.isEmpty)
             let file = root.appendingPathComponent("lease.tmp")
             try Data([137,80,78,71,13,10,26,10]).write(to:file)
-            let alternate = NSItemProvider(source:file,registeredTypeIdentifiers:["public.file-url","public.image"],expiredURL:true)
+            let alternate = NSItemProvider(source:file,registeredTypeIdentifiers:["public.file-url","public.image"],expiredURL:true,suggestedName:"示例.png")
             _ = try await transfer.receive(alternate,into:staged)
             alternate.finished.wait()
             precondition(staged.input.files == ["0.png"] && !FileManager.default.fileExists(atPath:file.path))
+            try Data("![示例](示例.png)".utf8).write(to:file)
+            let doc = NSItemProvider(source:file,registeredTypeIdentifiers:["public.plain-text"],suggestedName:"笔记.md")
+            _ = try await transfer.receive(doc,into:staged)
+            doc.finished.wait()
+            let committed = try staged.commit()
+            let names = try inbox.load(committed).fileNames
+            precondition(names == ["0.png":"示例.png","1.md":"笔记.md"])
+            try FileManager.default.removeItem(at:inbox.folder(committed))
         }
         let receipt = try inbox.start()
         do {

@@ -31,6 +31,8 @@ public struct Input: Codable, Identifiable {
     public var providedTitle: String?
     public var excerptSource: String?
     public var files: [String] = []
+    /// Receipt-local basenames for matching co-selected Markdown images. Never filesystem paths.
+    public var fileNames: [String:String]?
     public var screenshots = false
     public var destination: String?
     public var forceVersion: Bool?
@@ -256,6 +258,7 @@ public final class Receipt {
     private let inbox: Inbox
     private let staging: URL
     private var total = 0
+    private var fileNames = [String:String]()
     private var committed = false
     public static let allowed = Set("png jpg jpeg heic heif gif webp avif tif tiff bmp mp4 mov m4v pdf txt md html htm vtt srt gpx kml".split(separator: " ").map(String.init))
     /// Generic image providers often return an extensionless lease. Read a
@@ -281,10 +284,22 @@ public final class Receipt {
         fileprivate let folder: URL
         fileprivate let index: Int
         fileprivate let remaining: Int
-        public func copy(_ source: URL, fallback: String? = nil) throws -> Attachment {
+        private func basename(_ value:String) -> String? {
+            guard !value.isEmpty, value.utf8.count <= 255, value != ".", value != "..",
+                  !value.contains("/"), !value.contains("\\"), !value.contains(":"),
+                  value.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+            return value.precomposedStringWithCanonicalMapping
+        }
+        public func copy(_ source: URL, fallback: String? = nil, suggestedName:String? = nil) throws -> Attachment {
             let suffix = source.pathExtension.lowercased()
             let temporary = ["","tmp","temp"].contains(suffix)
             var ext = temporary ? (fallback ?? "").lowercased() : suffix
+            let suggested = suggestedName.flatMap(basename)
+            if ext == "markdown" || (["txt",""].contains(ext) &&
+                (["md","markdown"].contains(fallback ?? "") ||
+                 ["md","markdown"].contains(((suggested ?? "") as NSString).pathExtension.lowercased()))) {
+                ext = "md"
+            }
             let fm = FileManager.default
             func size(_ url: URL) throws -> Int {
                 let facts = try fm.attributesOfItem(atPath:url.path)
@@ -308,7 +323,11 @@ public final class Receipt {
             try fm.copyItem(at:source,to:destination)
             do {
                 guard try size(destination) == expected else { throw Problem("复制时文件发生变化，请重试。") }
-                return Attachment(plan:self,url:destination,size:expected)
+                var name = suggested ?? basename(source.lastPathComponent)
+                if let stem = suggested, (stem as NSString).pathExtension.isEmpty {
+                    name = basename(stem + "." + ext)
+                }
+                return Attachment(plan:self,url:destination,size:expected,originalName:name)
             } catch {
                 try? fm.removeItem(at:destination)
                 throw error
@@ -320,6 +339,7 @@ public final class Receipt {
         fileprivate let plan: CopyPlan
         fileprivate let url: URL
         fileprivate let size: Int
+        fileprivate let originalName: String?
     }
 
     public func nextCopy() throws -> CopyPlan {
@@ -332,6 +352,7 @@ public final class Receipt {
         guard !committed, file.plan.folder == staging, file.plan.index == input.files.count,
               file.size <= (768 << 20) - total else { throw Problem("附件顺序已变化，请重新分享。") }
         input.files.append(file.url.lastPathComponent)
+        fileNames[file.url.lastPathComponent] = file.originalName
         total += file.size
     }
 
@@ -362,6 +383,9 @@ public final class Receipt {
         }
         #endif
         try freeze?(staging.appendingPathComponent("baseline"))
+        if input.files.contains(where:{ $0.hasSuffix(".md") }), input.providedSource == nil {
+            input.fileNames = fileNames
+        }
         try input.persist(to: staging.appendingPathComponent("input.json"))
         var seen = Set([input.link].compactMap { $0 })
         let others = additionalLinks.filter { seen.insert($0).inserted }
