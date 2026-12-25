@@ -12,7 +12,8 @@ OUTPUT = ROOT / "docs/platforms"
 STATES = "未开始 已识别 基础适配待验证 基础适配已验证 部分可用 需授权 受限阻塞 深度适配完成".split()
 HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口 分享接收 链接识别 稳定ID 标题 正文或说明 作者 "
           "发布原文时间 图片引用 实存图片 视频作品链接 原评论实取 Markdown与ZIP 样本 预期关键词 日期 批次 测试方式 "
-          "结果 状态 阻塞原因 后续 缺口复查").split()
+          "结果 状态 阻塞原因 后续 缺口复查 主动收录验证 主动样本 摘录出处 命中词 选文或坐标字符 附件数 实存字节 主动输入复核日期 最新限制与依据").split()
+SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
 
 def read():
@@ -51,6 +52,36 @@ def read():
     return definitions, samples, checks
 
 
+def share_reports(folder=None):
+    """A local selection does not change the original extraction evidence."""
+    definitions, _, checks = read()
+    rows = {}
+    for line in (OUTPUT / "SHARE_CHECKS.jsonl").read_text(encoding="utf8").splitlines():
+        row = json.loads(line)
+        n = row["number"]
+        assert n not in rows and row["platform"] == definitions[n][0]
+        assert row["date"] and row["note"]
+        rows[n] = row
+        if "report" not in row:
+            continue
+        item = row["report"]
+        assert checks[n][1]["transport"] != "synthetic"
+        assert item["number"] == n and item["platform"] == row["platform"]
+        assert item["transport"] == ("shared-url" if row["input"] == "pin" else "excerpt")
+        assert item["zip"] and item["body"] and item["length"] > 0 and item["network"] is False
+        assert item["result"] == "部分取得" and row["expected"] and row["input"] in SHARE_TYPES
+        assert row["sample"].startswith(("https://", "http://"))
+        assert not row["via"] or row["via"].startswith("https://")
+        assert (item["attachments"] > 0) == (item["localBytes"] > 0) == (row["input"] in {"shot", "file"})
+        if folder:
+            report = folder / f"{n}.json"
+            if not report.is_file() or json.loads(report.read_text(encoding="utf8")) != item:
+                raise SystemExit(f"Shared input mismatch: {n}")
+    if folder:
+        print("Local inputs OK:", sum("report" in r for r in rows.values()))
+    return rows
+
+
 def check_replay(folder):
     """Compare offline core output, including failures, without storing source data."""
     _, _, records = read()
@@ -84,11 +115,19 @@ def render():
     out = csv.writer(result, lineterminator="\n")
     out.writerow(HEADER)
     stats, groups = Counter(), {}
+    followups = share_reports()
+    inputs = []
     registry = []
     for n, (platform, name, domains, short, kind, pattern, selectors) in definitions.items():
         url, key = samples[n]
         batch, row = checks.get(n, ("", {}))
         method = row.get("transport", "")
+        shared = followups.get(n, {})
+        report = shared.get("report", {})
+        route_name = SHARE_TYPES.get(shared.get("input"), "")
+        if report:
+            stats[report["transport"]] += 1
+            inputs.append("\t".join([str(n), shared["sample"], shared["expected"], shared["input"], shared["via"] or "-"]))
         private = url == "-"
         real = bool(row) and method != "synthetic"
         ok = row.get("review", False)
@@ -98,7 +137,7 @@ def render():
         elif ok:
             status = "基础适配已验证"
         elif real:
-            status = "部分可用" if row["title"] or row["body"] else "受限阻塞"
+            status = "部分可用" if row["title"] or row["body"] or report else "受限阻塞"
         assert status in STATES
         stats[status] += 1
         stats["直接"] += int(ok and method in {"html", "oembed", "api"})
@@ -129,6 +168,10 @@ def render():
                 row["saved"] if row.get("attempted") else "未测", yn("video"), row.get("comments","未测"),
                 "恢复核对通过" if row.get("zip") else "未单测", url, key, row.get("date","—"), batch,
                 transport, sample if ok else ("输入已保留" if row else "待实测"), status, "" if ok else sample, retry, row.get("followup", "")]
+        line.extend([route_name + " · 断网恢复通过" if report else ("缺真实材料" if shared else ""),
+                     shared.get("sample",""), shared.get("via") or "", shared.get("expected",""),
+                     report.get("length",""), report.get("attachments",""), report.get("localBytes",""),
+                     shared.get("date",""), shared.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -138,6 +181,8 @@ def render():
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
 登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中 Swift 直接联网 {stats['直接']} 项，真实输入回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+
+[主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。以上只计为部分可用，未提高网页提取通过数。批次通过数只计算原网页、已加载页面或官方接口。
 
 ## 批次
 
@@ -155,14 +200,18 @@ def render():
 |编号|平台|ID|域名|短链|默认类型|状态|路径提取|
 |---|---|---|---|---|---|---|---|
 """
-    return {"COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
+    return {"SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--check-replay", type=Path, metavar="DIR", help="compare one offline probe JSON per recorded replay")
+    parser.add_argument("--check-shared", type=Path, metavar="DIR", help="compare offline selection and location reports")
     args = parser.parse_args()
+    if args.check_shared:
+        share_reports(args.check_shared)
+        args.check = True
     if args.check_replay:
         check_replay(args.check_replay)
         args.check = True

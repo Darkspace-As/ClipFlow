@@ -2,7 +2,9 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 90 项，其中 Swift 直接联网 71 项，真实输入回放 19 项。部分可用 2 项，受限阻塞 24 项。实存正文图、封面或缩略图的来源 27 项，共 73 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 90 项，其中 Swift 直接联网 71 项，真实输入回放 19 项。部分可用 17 项，受限阻塞 9 项。实存正文图、封面或缩略图的来源 27 项，共 73 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+
+[主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。以上只计为部分可用，未提高网页提取通过数。批次通过数只计算原网页、已加载页面或官方接口。
 
 ## 批次
 
@@ -27,21 +29,21 @@
 |---|---|---|---|---|---|---|---|
 |01|小红书 |rednote|xiaohongshu.com|xhslink.com|图文|基础适配已验证|`/(?:explore\|discovery/item)/([a-zA-Z0-9]+)(?:/\|$)`|
 |02|抖音 |douyin|douyin.com iesdouyin.com|v.douyin.com|视频|基础适配已验证|`^/(?:share/)?(?:video\|note)/([0-9]+)(?:/\|$)`|
-|03|快手 |kuaishou|kuaishou.com gifshow.com|v.kuaishou.com|视频|受限阻塞|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
+|03|快手 |kuaishou|kuaishou.com gifshow.com|v.kuaishou.com|视频|部分可用|`^/(?:short-video\|photo)/([A-Za-z0-9_-]+)(?=/\|$)`|
 |04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
-|05|微博 |weibo|weibo.com weibo.cn|—|帖子|受限阻塞|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
+|05|微博 |weibo|weibo.com weibo.cn|—|帖子|部分可用|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
-|07|百度贴吧 |tieba|tieba.baidu.com tieba.com|—|讨论|受限阻塞|`^/p/([0-9]+)(?=/\|$)`|
+|07|百度贴吧 |tieba|tieba.baidu.com tieba.com|—|讨论|部分可用|`^/p/([0-9]+)(?=/\|$)`|
 |08|豆瓣 |douban|douban.com|—|书影音|基础适配已验证|`^/((?:(?:book\|movie\|music)/)?(?:subject\|review\|note\|group/topic\|doulist)/[0-9]+)(?=/\|$)`|
 |09|酷安 |coolapk|coolapk.com coolapk.cn|—|图文|基础适配已验证|`^/feed/([0-9]+)(?:/\|$)`|
 |10|小黑盒 |heybox|xiaoheihe.cn heybox.cn|—|图文|基础适配已验证|`/(?:link\|bbs\|share/detail)/([a-fA-F0-9]+)(?:/\|$)`|
-|11|微信公众号 |wechat|mp.weixin.qq.com|—|文章|受限阻塞|`^/s/([A-Za-z0-9_-]+)(?=/\|$)`|
+|11|微信公众号 |wechat|mp.weixin.qq.com|—|文章|部分可用|`^/s/([A-Za-z0-9_-]+)(?=/\|$)`|
 |12|微信视频号 |channels|channels.weixin.qq.com finder.video.qq.com|—|视频|需授权|`查询参数或保留网址`|
 |13|微信朋友圈 |moments|手动指定|—|帖子|需授权|`查询参数或保留网址`|
 |14|QQ空间 |qzone|qzone.qq.com|—|帖子|需授权|`^/([0-9]+/(?:mood\|blog)/[A-Za-z0-9_-]+)(?=/\|$)`|
 |15|今日头条 |toutiao|toutiao.com toutiao.cn|—|新闻|基础适配已验证|`^/(?:article\|i\|group)/?([0-9]+)(?=/\|$)`|
 |16|西瓜视频 |ixigua|ixigua.com|v.ixigua.com|视频|基础适配已验证|`^/(?:video/)?([0-9]+)(?=/\|$)`|
-|17|腾讯视频 |tencent-video|v.qq.com film.qq.com|—|视频|受限阻塞|`/([A-Za-z0-9]+)\.html$`|
+|17|腾讯视频 |tencent-video|v.qq.com film.qq.com|—|视频|部分可用|`/([A-Za-z0-9]+)\.html$`|
 |18|爱奇艺 |iqiyi|iqiyi.com|iqiyi.cn|视频|基础适配已验证|`^/([va]_[a-zA-Z0-9]+)\.html$`|
 |19|优酷 |youku|youku.com|—|视频|基础适配已验证|`/id_([A-Za-z0-9=]+)\.html$`|
 |20|芒果TV |mgtv|mgtv.com hunantv.com|—|视频|基础适配已验证|`^/b/([0-9]+/[0-9]+)\.html$`|
@@ -65,7 +67,7 @@
 |38|吾爱破解 |52pojie|52pojie.cn|—|讨论|基础适配已验证|`^/thread-([0-9]+)-1-1\.html$`|
 |39|Chiphell |chiphell|chiphell.com|—|讨论|受限阻塞|`^/thread-([0-9]+)-1-1\.html$`|
 |40|什么值得买 |smzdm|smzdm.com|—|商品|基础适配已验证|`^/p/([a-z0-9]+)(?=/\|$)`|
-|41|雪球 |xueqiu|xueqiu.com|—|帖子|受限阻塞|`^/([0-9]+/[0-9]+)(?=/\|$)`|
+|41|雪球 |xueqiu|xueqiu.com|—|帖子|部分可用|`^/([0-9]+/[0-9]+)(?=/\|$)`|
 |42|东方财富 |eastmoney|eastmoney.com|—|新闻|基础适配已验证|`^/a/([0-9]+)\.html$`|
 |43|36氪 |36kr|36kr.com|—|新闻|基础适配已验证|`^/(?:zh/)?p/([0-9]+)(?=/\|$)`|
 |44|澎湃新闻 |thepaper|thepaper.cn|—|新闻|基础适配已验证|`^/newsDetail_forward_([0-9]+)(?=/\|$)`|
@@ -101,7 +103,7 @@
 |74|Telegram |telegram|t.me telegram.me|—|帖子|基础适配已验证|`^/(?:s/)?([A-Za-z0-9_]+/[0-9]+)(?=/\|$)`|
 |75|Discord |discord|discord.com discordapp.com|discord.gg|讨论|需授权|`^/channels/([0-9]+/[0-9]+/[0-9]+)(?=/\|$)`|
 |76|Quora |quora|quora.com|—|问答|受限阻塞|`查询参数或保留网址`|
-|77|Medium |medium|medium.com|link.medium.com|文章|受限阻塞|`-([a-f0-9]{12})$`|
+|77|Medium |medium|medium.com|link.medium.com|文章|部分可用|`-([a-f0-9]{12})$`|
 |78|Substack |substack|substack.com|—|文章|基础适配已验证|`^/p/([^/]+)(?=/\|$)`|
 |79|WordPress |wordpress|wordpress.com wordpress.org|wp.me|文章|基础适配已验证|`查询参数或保留网址`|
 |80|Blogger |blogger|blogspot.com blogger.com|—|文章|基础适配已验证|`^/([0-9]{4}/[0-9]{2}/[^/]+)\.html$`|
@@ -112,8 +114,8 @@
 |85|NicoNico |niconico|nicovideo.jp|nico.ms|视频|基础适配已验证|`^/(?:watch/)?((?:sm\|so\|nm)[0-9]+)(?=/\|$)`|
 |86|Pixiv |pixiv|pixiv.net|pixiv.me|图片|基础适配已验证|`/(?:artworks)/([0-9]+)(?=/\|$)`|
 |87|DeviantArt |deviantart|deviantart.com|fav.me|图片|基础适配已验证|`/art/[^/]*-([0-9]+)(?=/\|$)`|
-|88|Behance |behance|behance.net|be.net|图片|受限阻塞|`^/gallery/([0-9]+)(?=/\|$)`|
-|89|Dribbble |dribbble|dribbble.com|drbl.in|图片|受限阻塞|`^/shots/([0-9]+)(?:-\|$)`|
+|88|Behance |behance|behance.net|be.net|图片|部分可用|`^/gallery/([0-9]+)(?=/\|$)`|
+|89|Dribbble |dribbble|dribbble.com|drbl.in|图片|部分可用|`^/shots/([0-9]+)(?:-\|$)`|
 |90|Flickr |flickr|flickr.com|flic.kr|图片|基础适配已验证|`^/photos/[^/]+/([0-9]+)(?=/\|$)`|
 |91|Imgur |imgur|imgur.com|—|图片|基础适配已验证|`^/((?:a/\|gallery/)?[A-Za-z0-9_-]+)(?=/\|$)`|
 |92|Spotify |spotify|open.spotify.com|spotify.link spoti.fi|音乐|基础适配已验证|`^/(?:intl-[a-z-]+/)?((?:episode\|show\|track\|album\|playlist)/[A-Za-z0-9]+)(?=/\|$)`|
@@ -124,24 +126,24 @@
 |97|IMDb |imdb|imdb.com|imdb.to|影视|受限阻塞|`^/title/(tt[0-9]+)(?=/\|$)`|
 |98|MyAnimeList |myanimelist|myanimelist.net|—|影视|基础适配已验证|`^/((?:anime\|manga)/[0-9]+)(?=/\|$)`|
 |99|AniList |anilist|anilist.co|—|影视|基础适配已验证|`^/((?:anime\|manga)/[0-9]+)(?=/\|$)`|
-|100|Trakt |trakt|trakt.tv|—|影视|受限阻塞|`^/(movies/[^/]+)(?=/\|$)`|
+|100|Trakt |trakt|trakt.tv|—|影视|部分可用|`^/(movies/[^/]+)(?=/\|$)`|
 |101|GitHub |github|github.com|git.io|代码|基础适配已验证|`^/([^/]+/[^/]+(?:/(?:issues\|pull\|discussions)/[0-9]+\|/commit/[a-f0-9]+)?)$`|
 |102|GitLab |gitlab|gitlab.com|—|代码|基础适配已验证|`^/([^/]+/[^/]+/-/(?:issues\|merge_requests)/[0-9]+)(?=/\|$)`|
 |103|Stack Overflow |stackoverflow|stackoverflow.com|—|问答|基础适配已验证|`^/(?:questions\|q)/([0-9]+)(?=/\|$)`|
 |104|Hacker News |hackernews|news.ycombinator.com|—|讨论|基础适配已验证|`查询参数或保留网址`|
-|105|Product Hunt |producthunt|producthunt.com|—|产品|受限阻塞|`^/((?:products\|posts)/[^/]+)(?=/\|$)`|
+|105|Product Hunt |producthunt|producthunt.com|—|产品|部分可用|`^/((?:products\|posts)/[^/]+)(?=/\|$)`|
 |106|DEV Community |devto|dev.to|—|文章|基础适配已验证|`^/([^/]+/[^/]+)(?=/\|$)`|
 |107|Hashnode |hashnode|hashnode.com hashnode.dev|—|文章|基础适配已验证|`查询参数或保留网址`|
-|108|CodePen |codepen|codepen.io|cdpn.io|代码|受限阻塞|`^/[^/]+/(?:pen\|full\|details)/([A-Za-z0-9]+)(?=/\|$)`|
+|108|CodePen |codepen|codepen.io|cdpn.io|代码|部分可用|`^/[^/]+/(?:pen\|full\|details)/([A-Za-z0-9]+)(?=/\|$)`|
 |109|Steam Community |steam|steamcommunity.com|—|游戏|基础适配已验证|`查询参数或保留网址`|
 |110|itch.io |itch|itch.io|—|游戏|基础适配已验证|`^/([^/]+)$`|
 |111|Google Maps |google-maps|maps.google.com google.com/maps www.google.com/maps|maps.app.goo.gl goo.gl/maps|地点|部分可用|`查询参数或保留网址`|
 |112|TripAdvisor |tripadvisor|tripadvisor.com tripadvisor.co.uk tripadvisor.cn tripadvisor.jp|—|旅行|受限阻塞|`^/((?:Hotel\|Restaurant\|Attraction)_Review-g[0-9]+-d[0-9]+)-`|
-|113|Yelp |yelp|yelp.com|yelp.to|地点|受限阻塞|`^/biz/([^/]+)(?=/\|$)`|
+|113|Yelp |yelp|yelp.com|yelp.to|地点|部分可用|`^/biz/([^/]+)(?=/\|$)`|
 |114|Amazon |amazon|amazon.com amazon.cn amazon.co.jp amazon.co.uk amazon.ca amazon.de amazon.fr amazon.in amazon.it amazon.es amazon.com.au|amzn.to a.co amzn.asia|商品|基础适配已验证|`/(?:dp\|gp/product)/([A-Z0-9]{10})(?=/\|$)`|
-|115|eBay |ebay|ebay.com ebay.co.uk ebay.de ebay.ca ebay.com.au|ebay.us|商品|受限阻塞|`^/itm/(?:[^/]+/)?([0-9]+)(?=/\|$)`|
+|115|eBay |ebay|ebay.com ebay.co.uk ebay.de ebay.ca ebay.com.au|ebay.us|商品|部分可用|`^/itm/(?:[^/]+/)?([0-9]+)(?=/\|$)`|
 |116|Etsy |etsy|etsy.com|etsy.me|商品|受限阻塞|`/listing/([0-9]+)(?=/\|$)`|
 |117|Wikipedia |wikipedia|wikipedia.org|w.wiki|百科|基础适配已验证|`^/wiki/([^?#]+)(?=/\|$)`|
 |118|Fandom |fandom|fandom.com wikia.com|—|百科|受限阻塞|`^/wiki/([^?#]+)(?=/\|$)`|
 |119|Strava |strava|strava.com|strava.app.link|运动|基础适配已验证|`^/((?:activities\|routes\|segments)/[0-9]+)(?=/\|$)`|
-|120|AllTrails |alltrails|alltrails.com|—|旅行|受限阻塞|`/trail/([^?#]+)(?=/\|$)`|
+|120|AllTrails |alltrails|alltrails.com|—|旅行|部分可用|`/trail/([^?#]+)(?=/\|$)`|
