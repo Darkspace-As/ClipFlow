@@ -6,7 +6,7 @@
 
 ## 120 个目标来源
 
-粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。81 项通过真实样本核心库闭环，其中 Swift 直接联网 64 项，真实页面或公开数据回放 17 项。部分样本只能取得摘要、封面或视频作品信息。尚有 2 项部分可用、33 项受限、4 项需要本人提供。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
+粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。90 项通过真实样本核心库闭环，其中 Swift 直接联网 71 项，真实页面或公开数据回放 19 项。部分样本只能取得摘要、封面或视频作品信息。尚有 2 项部分可用、24 项受限、4 项需要本人提供。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
 
 ## 改造前的基线与历史验证
 

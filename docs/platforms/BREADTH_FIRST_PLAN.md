@@ -22,14 +22,17 @@ CLIPFLOW_LIVE=1 bash docs/verification/breadth.sh 8
 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 bash docs/verification/breadth.sh 29
 CLIPFLOW_HTML_FILE=/path/to/public-page.html bash docs/verification/breadth.sh 62
 CLIPFLOW_HTML_FILE=/path/to/official-response.json bash docs/verification/breadth.sh 81
+CLIPFLOW_RENDERED=1 CLIPFLOW_HTML_FILE=/path/to/visible-snapshot.html bash docs/verification/breadth.sh 27
 ```
 
-最后两行使用与 TSV 地址相符的合法输入。默认不请求图片。启用图片会联网。脚本使用 Linux SwiftPM 调试构建的测试对象。程序按样本号核对平台并输出无凭据的 JSON，失败卡片往返也可能正常退出，须检查内容字段。要独立禁网，可先构建再用 `unshare --net` 运行已编译的 Breadth，参数依次为编号、完整公开网址和关键词。实机另在 Xcode 运行 ClipFlow scheme，核对 App Group、Safari 当前页面、应用分享、剪贴板和附件来源，再关闭网络重启查找及导入。
+最后三行使用与 TSV 地址相符的合法输入。默认不请求图片。启用图片会联网。脚本使用 Linux SwiftPM 调试构建的测试对象。程序按样本号核对平台并输出无凭据的 JSON，失败卡片往返也可能正常退出，须检查内容字段。要独立禁网，可先构建再用 `unshare --net` 运行已编译的 Breadth，参数依次为编号、完整公开网址和关键词。实机另在 Xcode 运行 ClipFlow scheme，核对 App Group、Safari 当前页面、应用分享、剪贴板和附件来源，再关闭网络重启查找及导入。
 
 维护 [samples](samples/) 的三列为编号、公开网址和内容关键词，竖线分隔多个可匹配的词。没有可用公开样本填两个短横线。每批在 [checks](checks/) 存放精简 JSONL 结果，含来源、日期、关键词、字段存在情况、长度、ZIP、review 和人工说明。只在确认该作品后写入 review。不要提交原始网页、账户会话、媒体或私密记录。执行 `python3 Scripts/platforms.py` 更新两张表。网址、关键词、编号、证据或通过条件不一致时校验会失败。
 
+回放时，`CLIPFLOW_RENDERED=1` 只给已经由浏览器加载并经 Share/Preprocess.js 处理的真实输入加标记，不会替你渲染页面。需要原始 HTML 或与 TSV 作品对应的官方 JSON，受限来源不要提交登录态或原始材料。将每个标记 replay 的断网进程输出保存为同一目录下的 `4.json`、`27.json` 等文件，编号不补零。可执行 `python3 Scripts/platforms.py --check-replay /path/to/reports` 比较字段、关键词、长度、附件引用数和恢复结果。此检查不负责断网，执行时仍须隔离网络。开启图片下载后，行内 URL 可能改写为较短的相对路径，replayLength 单独记录禁网不取图的长度。
+
 ## 轮换顺序
 
-1. 优先补未验证的 B 站、快手、微博、贴吧、公众号、Reddit、X、Medium、腾讯视频、NGA、Google Maps 与 Stack Overflow。优先选择未试过的有效公开样本或用户打开后主动分享的内容，遇验证即停止该来源。
+1. 矩阵“缺口复查”列只针对基线 af807d2 的 39 项，注明直接验证、浏览器回放、合成验证和访问限制。B 站等新增 9 项达到本轮样本门槛。下一批优先用已加载页面或合法分享样本补快手、微博、贴吧、公众号、Reddit、腾讯视频、LOFTER、Medium、Google Maps、NGA 和 CodePen。遇验证即停止该来源，不重试同一受限地址。
 2. 按矩阵转到其余阻塞、部分可用和需本人提供的来源。复查短链真实落地、标题误配、卡片替代全文及失效图片。保留旧成果与失败输入。未取得真实资料的私密平台不计为通过。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。

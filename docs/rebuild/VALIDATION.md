@@ -1,6 +1,16 @@
 # 验证记录 · 2026-12-25
 
-## 120 平台广度分支
+## 39 项缺口复查
+
+在 `feat/clipflow-platform-breadth-first` 从 `af807d2df9ebfbde1bd1bf4f327cb600c2532117` 接续，功能提交 `13d8348146a006e97142f70aed49a41b453ac323`。平台验证记录保留各自的采集路径，未重新联网抓取全部 120 项。
+
+- 9 项新增真实样本闭环。Swift 联网通过哔哩哔哩、今日头条、芒果 TV、开源中国、Imgur、X 和 Stack Overflow。另用无登录的桌面 Chrome 加载米游社与喜马拉雅公开页，限制为站点页面和必要静态资源及数据请求，不下载音视频或执行验证码。用 Share/Preprocess.js 提取可见内容，交给 Swift 回放。具体字段、文章类型和限制见[分项记录](../platforms/LIMITATIONS.md)。Reddit 公开卡片和 Google Maps 地点标签仅记部分可用。
+- Linux Swift 6.1.2 在 WSL 中用 `CLIPFLOW_LIVE=1` 运行 Debug 与 Release 各 143 项，均通过。含 15 项 BreadthTests，含主动输入四来源的离线 ZIP 往返、跨帖拒收、追踪参数过滤、API 响应归属与退避、模拟商品和地点字段。ZIPFoundation 仍提示 Linux 未处理 PrivacyInfo.xcprivacy。开发中修复了地图查询参数含加号时 URLComponents 编码崩溃。调整嵌入脚本测试，避免将 description 中的字母误认为脚本标签。
+- 用 `unshare --net` 逐项重新执行 98 份可复用真实输入，含失败和部分内容。保存、重开、按平台搜索、导出、独立恢复及清单校验均执行。没有重新请求图片。关闭图片时正文保留线上 URL，6 项的长度不同于替换为本地相对路径后的长度。另存 replayLength。新增 `python3 Scripts/platforms.py --check-replay 报告目录` 对 98 份输入的字段比对通过。复制报告并将第 63 项作者改为缺失，负测正确报告对应字段差异。98 是含失败的回放总数，90 是累计通过平台数。
+- `CLIPFLOW_OFFLINE=1 CLIPFLOW_LIVE=1 bash docs/verification/restart.sh` 通过。最终七个进程 1794、1795、1806、1811、1816、1821、1826。W3C 文章 17,746 字符，图像文件 1/2。断网检索、Markdown ZIP、空库恢复、再次打开、笔记和附件字节一致。快照 `319EB767-1CC9-4C4B-AA64-7159D9AED971`。
+- `python3 Scripts/check_project.py`、矩阵生成检查、Node 语法检查、桌面 Chrome 中 docs/verification/preprocess.html 合成快照、四组 Swift Apple 目标语法、plist 与工程检查、分享提供者回调模拟通过。Apple 构建检查退出 2，缺 Xcode 与 SDK。iOS 编译、模拟器、签名、真机、系统 Safari 和 115 授权均未执行。
+
+## 120 平台广度分支初次验证（历史）
 
 基线 `74d4e0c8f9752f9e2b4c6b2cab4ee73901c86a3f`，功能提交 `4d814402f86f5668698500c01fda45fa15f7c15d`。在 Windows 上用 WSL Swift 6.1.2 x86_64 执行。没有 Xcode、模拟器或 Apple SDK。未生成新 IPA 和真机截图，未触发远端打包。未做真实 115 验收。
 
