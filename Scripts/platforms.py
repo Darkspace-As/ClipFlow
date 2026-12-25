@@ -7,7 +7,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/platforms"
@@ -26,7 +26,8 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "嵌入复核日期 嵌入复核前主证据 嵌入复核路径 嵌入复核地址 嵌入回放SHA256 补充实测地址 补充回放SHA256 嵌入直连与限制 "
           "署名复核日期 署名复核前主证据 署名复核路径 署名复核地址 署名回放SHA256 署名历史HTML出处 署名独立导入 署名直连与限制 "
           "平台直连范围 本轮日期 本轮主类型请求 本轮主类型地址 补充直连类型 补充直连样本 补充标题核对 补充正文 补充作者 补充时间 补充图片实存 "
-          "补充ZIP与独立导入 补充原页SHA256 本轮辅助回放 本轮直连与限制").split()
+          "补充ZIP与独立导入 补充原页SHA256 本轮辅助回放 本轮直连与限制 "
+          "社区轮换日期 社区轮换结果 社区轮换请求 社区轮换原页SHA256 补充回复数 社区轮换说明").split()
 assert len(set(HEADER)) == len(HEADER)
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
@@ -705,6 +706,79 @@ def format_reports(folder=None):
     return rows
 
 
+def public_reports(folder=None):
+    """Validate new routes independently of the frozen primary and editorial captures."""
+    previous = format_reports()
+    rows = {}
+    if folder:
+        hosts = dict(line.split() for line in (folder / "hosts.log").read_text().splitlines())
+
+    def receipt(key, value):
+        assert value["number"] == n and value["platform"] == row["platform"] and value["zip"]
+        if folder and json.loads((folder / f"{key}.json").read_bytes()) != value:
+            raise SystemExit(f"Public capture mismatch: {key}")
+
+    for row in map(json.loads, (OUTPUT / "PUBLIC_CHECKS.jsonl").read_text(encoding="utf8").splitlines()):
+        n, route = row["number"], row["route"]
+        old = previous[n]
+        assert n not in rows and row["platform"] == old["platform"] and row["before"] == old["before"]
+        assert row["host"] == urlsplit(old["primary"]).hostname and row["note"] and row["date"]
+        assert route in {"held", "guarded", "discovery", "unavailable", "direct"}
+        assert row["hostCheck"] == ("guarded" if route == "guarded" else "eligible")
+        if folder:
+            assert hosts[row["host"]] == row["hostCheck"]
+        rows[n] = row
+        probes = row.get("probes", [])
+        assert bool(probes) == (route not in {"held","guarded"})
+        for p in probes:
+            assert re.fullmatch(f"{n}[ab]", p["key"]) and p["sample"].startswith("https://")
+            receipt(p["key"]+"-first", p["report"])
+            assert p["scope"] in {"work","discovery","beforeFix"}
+            if p["scope"] == "work":
+                assert route == "unavailable" and p["report"]["result"] == "失败" and not p["report"]["body"]
+            if p["scope"] == "discovery":
+                assert urlsplit(p["sample"]).path == "/"
+            if p["scope"] == "beforeFix":
+                assert route == "direct" and p["sample"] == row["sample"] and not p["report"]["id"]
+        if "card" in row:
+            assert n == 108 and row["card"]["status"] == 403
+            if folder:
+                assert (folder / "card.log").read_text().split()[:2] == ["403", "text/html"]
+        assert (route == "direct") == ("report" in row)
+        if "source" not in row:
+            assert route != "direct"
+            continue
+        source = row["source"]
+        assert row["sample"].startswith("https://") and source["bytes"] and re.fullmatch("[0-9a-f]{64}",source["sha256"])
+        if folder:
+            data = (folder / f"{n}.html").read_bytes()
+            assert len(data) == source["bytes"] and hashlib.sha256(data).hexdigest() == source["sha256"]
+        raw, doc = row["replay"], row["document"]
+        receipt(f"{n}-raw",raw)
+        receipt(f"{n}-doc",doc)
+        assert raw["transport"] == "offline" and not raw["attempted"] and not raw["saved"]
+        assert raw["body"] and raw["id"] and raw["length"] > 0
+        assert doc == dict(raw, transport="html-file", sha256=source["sha256"], network=False)
+        if route != "direct":
+            assert n in {50,89,108} and row["sample"].removesuffix(".html") == old["primary"]
+            continue
+        live = row["report"]
+        receipt(f"{n}-live",live)
+        if folder:
+            assert (folder / f"{n}-live.html").read_bytes() == data
+        assert "report" not in old and any(p["scope"] == "beforeFix" for p in probes)
+        assert live["transport"] == "html" and live["attempted"] and live["result"] == "已保存"
+        assert live["time"] and live["author"] and live["saved"] == live["images"]
+        assert (live["kind"],live["images"],live["comments"]) == {113:("文章",7,0),115:("讨论",0,4)}[n]
+        assert all(live[k] == v for k,v in raw.items() if k not in {"transport","length","attempted","saved"})
+    assert rows.keys() == previous.keys()
+    assert {n for n,r in rows.items() if "source" in r} == {50,89,108,113,115}
+    assert {n for n,r in rows.items() if "report" in r} == {113,115}
+    if folder:
+        print("Public checks OK:",len(rows),"sources, 2 additional direct formats, 3 historical originals")
+    return rows
+
+
 def render():
     definitions, samples, checks = read()
     result = io.StringIO()
@@ -721,6 +795,7 @@ def render():
     embedded, _ = embed_reports()
     captions, _ = caption_reports()
     formats, more = format_reports(), []
+    public = public_reports()
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -883,6 +958,9 @@ def render():
         line.extend(fields)
         line.extend(review_fields(captions.get(n, {})))
         current = formats.get(n, {})
+        latest = public.get(n, {})
+        if latest.get("report"):
+            current = latest
         observed = current.get("report")
         if current:
             assert current["before"] == lane
@@ -890,8 +968,12 @@ def render():
             more.append("\t".join([str(n),current["sample"],current["expected"]]))
             stats["补充附件"] += observed["saved"]
         scope = "主样本直连" if direct else "仅补充类型直连" if observed else "仅回放" if ok else "需本人提供"
-        tested = current.get("probes", [])
-        status_label = ("主类型未通过" if tested else CYCLE_ROUTES.get(current.get("route"),""))
+        tested = [p for p in current.get("probes", []) if p.get("scope","work") == "work"]
+        if latest.get("report"):
+            # A community sample cannot promote a merchant or listing URL.
+            status_label = "未请求主类型"
+        else:
+            status_label = "主类型未通过" if tested else CYCLE_ROUTES.get(current.get("route"),"")
         line.extend([scope,current.get("date",""),status_label," ".join(p["sample"] for p in tested),
                      current.get("format",""),current.get("sample","")])
         if observed:
@@ -901,6 +983,12 @@ def render():
         else:
             line.extend([""] * 7)
         line.extend([{27:"历史实页 DOM",67:"官方 JSON 卡片，无正文"}.get(n,""), current.get("note","")])
+        label = {"guarded":"地址检查中止","held":"沿用限制","discovery":"仅检查入口",
+                 "unavailable":"未取目标正文","direct":"补充类型直连通过"}.get(latest.get("route"),"")
+        line.extend([latest.get("date",""),label," ".join(p["sample"] for p in latest.get("probes",[])),
+                     latest.get("source",{}).get("sha256",""),observed["comments"] if observed else "",latest.get("note","")])
+        if observed:
+            assert not direct and status_label in {"未请求主类型","主类型未通过"}
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -911,7 +999,7 @@ def render():
 
 登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中主样本 Swift 直接联网 {stats['直接']} 项，主样本回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
-[29 项轮换](FORMAT_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。主样本保持不变，另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{len(formats)-len(more)} 个仅有回放，4 个仍需本人提供。知道日报文章、Dribbble Stories 和 CodePen Radio 简介分别独立于问答、设计稿和 Pen 作品。
+[29 项轮换](FORMAT_CHECKS.jsonl)与[社区及作品复查](PUBLIC_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。主样本保持不变，另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{len(formats)-len(more)} 个仅有回放，4 个仍需本人提供。知道日报文章、Dribbble Stories、CodePen Radio 简介、Yelp 社区指南及 eBay 社区讨论分别独立于问答、设计稿、Pen 作品、商户及商品页。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
@@ -969,8 +1057,12 @@ if __name__ == "__main__":
     parser.add_argument("--check-mobile", type=Path, metavar="DIR", help="verify mobile probes, shares and route files")
     parser.add_argument("--check-embed", type=Path, metavar="DIR", help="verify mobile video and public trail card evidence")
     parser.add_argument("--check-caption", type=Path, metavar="DIR", help="verify work captions and article metadata receipts")
+    parser.add_argument("--check-public", type=Path, metavar="DIR", help="verify new public community formats and historical work comparisons")
     parser.add_argument("--check-formats", type=Path, metavar="DIR", help="verify separate editorial and primary receipts")
     args = parser.parse_args()
+    if args.check_public:
+        public_reports(args.check_public)
+        args.check = True
     if args.check_formats:
         format_reports(args.check_formats)
         args.check = True
