@@ -46,6 +46,8 @@ struct Home:View {
     @Environment(\.horizontalSizeClass) private var size
     @AppStorage("theme") var theme = Palette.neutral
     @AppStorage("magic.leading") var leading = false
+    @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
+    @AppStorage("magic.size") private var magicSize = 54.0
 
     @AppStorage("customHue") var hue = 0.51
     @AppStorage("automaticPaste") var paste = false
@@ -151,9 +153,10 @@ struct Home:View {
     }
     @ViewBuilder private var layout:some View {
         if compact {
-            page.safeAreaInset(edge:.bottom,spacing:0) {
+            page.magicOverlay(magicPlacement != .bar,size:magicSize,top:48) { magic }
+            .safeAreaInset(edge:.bottom,spacing:0) {
                 HStack(spacing:12) {
-                    if leading { magic }
+                    if magicPlacement == .bar && leading { magic }
                     HStack(spacing:0) {
                         ForEach(Area.primary) { choice in
                             Button {
@@ -170,14 +173,17 @@ struct Home:View {
                             .accessibilityAddTraits(store.area == choice ? .isSelected : [])
                         }
                     }.padding(4).flowGlass()
-                    if !leading { magic }
+                    if magicPlacement == .bar && !leading { magic }
                 }.padding(.horizontal,16).padding(.bottom,4)
             }
         } else {
             NavigationSplitView {
                 Sidebar().navigationSplitViewColumnWidth(min:190,ideal:226,max:280)
             } content: {
-                page.safeAreaInset(edge:.bottom,alignment:leading ? .leading : .trailing) { magic.padding(12) }
+                page.magicOverlay(magicPlacement != .bar,size:magicSize,top:48) { magic }
+                    .safeAreaInset(edge:.bottom,alignment:leading ? .leading : .trailing,spacing:0) {
+                        if magicPlacement == .bar { magic.padding(12) }
+                    }
                     .navigationSplitViewColumnWidth(min:290,ideal:410)
             } detail: {
                 NavigationStack { detail }

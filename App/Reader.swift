@@ -192,6 +192,8 @@ private struct ReadingPage: View {
     @State private var gallery: Asset?
     @AppStorage("reading.magic") private var magic = true
     @AppStorage("magic.leading") private var magicLeading = false
+    @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
+    @AppStorage("magic.size") private var magicSize = 54.0
     private var style = ReaderTypography()
     private var root: URL { store.library.saved(clip.id) }
     private var positionKey: String { "reading.position." + clip.id.uuidString }
@@ -207,6 +209,9 @@ private struct ReadingPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(immersive ? .hidden : .visible, for: .navigationBar)
             .toolbar { navigation }
+            .magicOverlay(magic && !immersive && magicPlacement != .bar, size: magicSize) {
+                MagicButton(context: .reading, clip: clip)
+            }
             .safeAreaInset(edge: .bottom) { tools }
             .sheet(item: $panel) { selected in
                 NavigationStack {
@@ -444,7 +449,7 @@ private struct ReadingPage: View {
                     .accessibilityHint("也可向右轻扫退出沉浸阅读")
             } else {
                 HStack(spacing: 12) {
-                    if magic && magicLeading { MagicButton(context: .reading, clip: clip) }
+                    if magic && magicPlacement == .bar && magicLeading { MagicButton(context: .reading, clip: clip) }
                     HStack(spacing: 0) {
                         Button { panel = .outline } label: {
                             ZStack {
@@ -467,7 +472,7 @@ private struct ReadingPage: View {
                     }
                     .labelStyle(.iconOnly).font(.body.weight(.medium))
                     .padding(6).flowGlass()
-                    if magic && !magicLeading { MagicButton(context: .reading, clip: clip) }
+                    if magic && magicPlacement == .bar && !magicLeading { MagicButton(context: .reading, clip: clip) }
                 }
             }
         }.padding(.bottom, 5)
@@ -1026,7 +1031,7 @@ private struct PostView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: ()) { uiView.stopLoading() }
 }
 
-private struct LivePageSheet: View {
+@MainActor private struct LivePageSheet: View {
     let clip: Clip
     let startExtraction: Bool
     let complete: () -> Void
@@ -1039,90 +1044,131 @@ private struct LivePageSheet: View {
     @State private var loadingStatus: String?
     @State private var issue: String?
     @State private var busy = false
+    @State private var didStart = false
+    @State private var discarding = false
+    @Environment(\.scenePhase) private var scene
+
     var body: some View {
         NavigationStack {
             VStack(spacing:8) {
-                Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
-                if let loadingStatus {
-                    HStack {
-                        ProgressView(loadingStatus).font(.footnote)
-                        Button("停止提取") { captureTask?.cancel() }
-                    }
-                }
-                if let issue { Text(issue).foregroundStyle(.orange).padding(.horizontal) }
-                if let browser, clip.platform == "小黑盒", !busy {
-                    Button("重新加载原帖",systemImage:"arrow.clockwise") {
-                        issue = nil
-                        browser.reloadOriginal()
-                    }.font(.footnote)
-                }
+                status
                 if let browser {
-                    PostView(browser:browser)
-                    if clip.sourceID != nil {
-                        VStack(spacing:6) {
-                            if ["小红书","酷安"].contains(clip.platform) && store.options.mode != .none {
-                                Text("可逐页添加已展开的回复。提交后合并到新预览，关闭会丢弃未提交的选择。")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if let batch, canOpenNext {
-                                    Button("打开原帖提供的下一页") {
-                                        do {
-                                            try browser.openNextReplies(batch,options:store.options)
-                                            canOpenNext = false
-                                            issue = nil
-                                        } catch { issue = error.localizedDescription }
-                                    }
-                                }
-                                HStack {
-                                    Button("添加本页评论") { addPage() }
-                                    if let batch {
-                                        Button("提交 \(batch.count) 条 · \(batch.pages) 页") { submit(batch) }
-                                    }
-                                }
-                            }
-                            if !clip.failedPictures.isEmpty {
-                                Button("用本页更新失效图片") { capture(images:true) }.disabled(batch != nil)
-                            }
-                        }.buttonStyle(.bordered).disabled(busy).padding(.horizontal)
+                    PostView(browser:browser).onAppear {
+                        // Start sampling after WebKit has a real layout viewport.
+                        guard startExtraction, !didStart else { return }
+                        didStart = true
+                        capture()
                     }
+                    if clip.sourceID != nil { pageActions(browser) }
+                } else if issue == nil {
+                    ProgressView("正在打开原帖")
+                } else {
+                    Button("重新打开") { captureTask = Task { await open() } }.disabled(busy)
+                    Spacer()
                 }
-                else if issue == nil { ProgressView() }
-                else { Spacer() }
             }
             .navigationTitle(clip.platform).navigationBarTitleDisplayMode(.inline)
             .onDisappear { captureTask?.cancel(); browser?.stop() }
+            .onChange(of:scene) { _, phase in
+                if phase == .background { captureTask?.cancel() }
+            }
             .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement:.cancellationAction) {
+                    Button("关闭") {
+                        if batch != nil { discarding = true } else { dismiss() }
+                    }.disabled(busy && loadingStatus == nil)
+                }
                 ToolbarItem(placement:.confirmationAction) {
                     Button("提取全文") { capture() }.disabled(busy || browser == nil || batch != nil)
                 }
             }
-            .task {
-                do {
-                    guard let file = Bundle.main.url(forResource:"Preprocess",withExtension:"js") else {
-                        throw Problem("缺少网页预处理资源，请从 Safari 分享。")
-                    }
-                    let active = try await PostBrowser(clip:clip,scriptURL:file)
-                    guard !Task.isCancelled else { active.stop(); return }
-                    browser = active
-                    if startExtraction { capture(using:active) }
-                } catch { issue = "无法打开临时网页，请从 Safari 分享。" }
+            .confirmationDialog("丢弃未提交的评论？",isPresented:$discarding,titleVisibility:.visible) {
+                Button("丢弃并关闭",role:.destructive) { dismiss() }
+                Button("继续查看",role:.cancel) {}
             }
+            .interactiveDismissDisabled(busy || batch != nil)
+            .task { await open() }
         }
     }
+
+    @ViewBuilder private var status: some View {
+        if let loadingStatus {
+            HStack {
+                ProgressView(loadingStatus).font(.footnote)
+                Button("停止提取") { captureTask?.cancel() }
+            }
+        } else if let issue {
+            Text(issue).foregroundStyle(.orange).padding(.horizontal)
+        } else if browser != nil, !busy {
+            Text("临时浏览，不读取 Safari 登录态。请展开正文和需要的评论，再点提取。")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+        }
+        if let browser, clip.platform == "小黑盒", !busy {
+            Button("重新加载原帖",systemImage:"arrow.clockwise") {
+                issue = nil
+                browser.reloadOriginal()
+            }.font(.footnote)
+        }
+    }
+
+    private func pageActions(_ browser:PostBrowser) -> some View {
+        VStack(spacing:6) {
+            if ["小红书","酷安"].contains(clip.platform) && store.options.mode != .none {
+                Text("展开楼中楼后添加本页。逐页核对，提交后生成新预览。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let batch, canOpenNext {
+                    Button("打开原帖提供的下一页") {
+                        do {
+                            try browser.openNextReplies(batch,options:store.options)
+                            canOpenNext = false
+                            issue = nil
+                        } catch { issue = error.localizedDescription }
+                    }
+                }
+                HStack {
+                    Button("添加本页评论") { addPage() }
+                    if let batch {
+                        Button("提交 \(batch.count) 条 · \(batch.pages) 页") { submit(batch) }
+                    }
+                }
+            }
+            if !clip.failedPictures.isEmpty {
+                Button("用本页更新失效图片") { capture(images:true) }.disabled(batch != nil)
+            }
+        }.buttonStyle(.bordered).disabled(busy).padding(.horizontal)
+    }
+
+    private func open() async {
+        guard browser == nil, !busy else { return }
+        issue = nil
+        busy = true
+        defer { busy = false }
+        do {
+            guard let file = Bundle.main.url(forResource:"Preprocess",withExtension:"js") else {
+                throw Problem("缺少网页预处理资源，请从 Safari 分享。")
+            }
+            let active = try await PostBrowser(clip:clip,scriptURL:file)
+            guard !Task.isCancelled else { active.stop(); return }
+            browser = active
+        } catch { issue = (error as? Problem)?.message ?? "无法打开临时网页，请从 Safari 分享。" }
+    }
+
     private func addPage() {
         guard let browser else { return }
         busy = true
-        Task {
-            defer { busy = false }
+        loadingStatus = "正在核对可见评论…"
+        captureTask = Task {
+            defer { busy = false; loadingStatus = nil }
             do {
                 var pending = batch ?? VisibleReplies(clip)
                 let page = try await browser.snapshot()
+                try Task.checkCancellation()
                 try pending.append(page,for:clip,options:store.options)
                 canOpenNext = pending.continuation(on:page.url,options:store.options) != nil
                 batch = pending
                 issue = nil
-            } catch { issue = error.localizedDescription }
+            } catch is CancellationError { issue = "已停止读取，保留之前选取的评论。" }
+              catch { issue = error.localizedDescription }
         }
     }
     private func submit(_ replies:VisibleReplies) {
@@ -1135,11 +1181,11 @@ private struct LivePageSheet: View {
             } catch { issue = error.localizedDescription }
         }
     }
-    private func capture(images:Bool = false,using active:PostBrowser? = nil) {
-        guard let browser = active ?? browser, !busy else { return }
+    private func capture(images:Bool = false) {
+        guard let browser, !busy else { return }
         busy = true
         issue = nil
-        if !images && clip.platform == "小黑盒" { loadingStatus = "正在等候原帖正文…" }
+        loadingStatus = images ? "正在读取图片引用…" : "正在等候原帖正文…"
         captureTask = Task {
             defer { busy = false; loadingStatus = nil }
             do {

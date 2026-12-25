@@ -234,6 +234,11 @@ struct ReadingIndex: View {
         }
         .navigationTitle(noteFirst ? "笔记与摘录" : "编辑收藏")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(MagicEditorButton(draft: MagicDraftActions(
+            body: edits.body, notes: edits.notes, changed: changed,
+            save: { if !saving && changed { save() } },
+            close: { if changed { confirmDiscard = true } else { dismiss() } }
+        )))
         .interactiveDismissDisabled(changed || saving)
         .onAppear { recover() }
         .onDisappear {
