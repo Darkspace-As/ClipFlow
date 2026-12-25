@@ -1,6 +1,23 @@
 # 第一轮限制与降级
 
-截至 2026-12-25，固定样本有 **111/120** 个基础闭环，含 48 个简介、摘要或资料卡等部分结果。Swift 直连 82 个，含 78 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 8 份原页 HTML、15 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。30 个来源合计 109 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+截至 2026-12-25，固定样本有 **112/120** 个基础闭环，含 49 个简介、摘要或资料卡等部分结果。Swift 直连 83 个，含 79 个网页、X 官方 oEmbed、Stack Exchange API、Product Hunt Atom 和 Medium RSS。其余来自 7 份原页 HTML、16 份历史原站 HTML、5 份桌面浏览器 DOM 和 Vimeo 官方 JSON。30 个来源合计 109 个图片附件经过 ZIP 恢复核对。统计跨批次，不代表所有链接当下均能访问。
+
+## 从 48999c6 接续的 9 个缺口与 29 个回放来源
+
+[38 项记录](ACCESS_CHECKS.jsonl)保留本轮样本、来源、失败响应的判定和上轮主证据。以下条目在 Linux 核心库核对，实机分享仍待验证。
+
+|来源|本次取得的内容|计数边界|
+|---|---|---|
+|[TikTok](https://www.tiktok.com/@scout2015/video/6718335390845095173)|Swift 直连取得 81 字符作品说明、作者、账号、发布时间、作品链接，封面 1/1 恢复|原页回放升级为直连，不重复计数。未下载视频或音频|
+|[Behance 历史文件](https://github.com/reapexca/indesign-templates-2/blob/71e66a3e14654c3e1d87e1fa50e780b6f333281d/Marzia%20Lookbook/Marzia%20Lookbook%20on%20Behance.htm)|Marzia Lookbook，署名 Rifqi Ali Ridho，页面日期 2016-02-02。介绍和图片标记共 1,130 字符。无预填网址导入、搜索、ZIP 恢复并核对 315,882 字节原件|仅历史原页。8 个项目图引用和 1 个封面引用，图片未落盘。此前文本回放仍单列。另测的当前作品未通过公共地址检查|
+|[快手官网公告](https://ir.kuaishou.com/news-releases/news-release-details/kuaishou-becomes-rights-holding-broadcaster-paris-2024-summer/)|Swift 直连取得 5,630 字符公告、署名和日期，排除分发站点图标。另测[转载摘要](https://ir.kuaishou.com/zh-hans/news-releases/news-release-details-57)，仅保留 221 字符摘录|独立文章与第三方摘录均不计为短视频成功。另测作品未取得支持格式的页面|
+
+- **受限 1 项**。Chiphell 评测仅取得 987 字节脚本页。未执行脚本。回放可辨认分页面身份，保留链接，不收录正文。
+- **部分可用 3 项**。快手短视频缺可核对的作品说明，雪球专刊和 AllTrails 博客拒绝访问。雪球多帖定位仅做模拟。AllTrails 域名含检索词，失败报告中的标题命中不能证明取得正文。
+- **仅本人提供 4 项**。微信视频号、朋友圈、QQ 空间、Discord 均缺实际材料。Discord 模拟输入验证单条消息定位、忽略邻帖、拒绝重复和隐藏消息、不请求图片。导入时仍保留用户提供的原始文件。
+- **回放组**。另测的贴吧、Etsy 受限，百度知道未确认重定向，观察者网请求失败，Trakt 跳转通用支持页。YouTube、Facebook、Reddit、Vimeo、Wikipedia、Fandom 因公共地址检查停止。Google Maps 位置未外发，另 16 项没有新的可用条件，未重试相同限制。
+
+以下各节保留当时的记录，当前状态以[矩阵](COVERAGE_MATRIX.csv)的主证据和本轮列为准。
 
 ## 从 b94f1b9 接续的 12 个缺口与 27 个回放来源
 
@@ -19,8 +36,6 @@
 - **部分可用 4 项**。快手只得到非 HTML 响应，雪球和 AllTrails 拒绝访问，Behance 未通过地址检查。先前公告 PDF、文本投影和选文仍独立保留。
 - **仅本人提供 4 项**。微信视频号、微信朋友圈、QQ 空间和 Discord 未收到真实本人输入，未访问私人页面。
 - **其余回放来源**。腾讯视频、米游社、喜马拉雅仅有页面外壳。部分新闻链接返回服务错误，部分主机未通过公开地址检查。另有 3 项未重试此前限制，Google Maps 未外发坐标。没有新增浏览器 DOM、可见文本或用户输入通过记录。
-
-后续各节为当时的记录，当前口径以本节和矩阵中的主证据为准。
 
 ## 从 933cd38 接续的 14 个缺口与 34 个回放来源
 

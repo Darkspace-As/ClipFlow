@@ -94,22 +94,39 @@ python3 Scripts/platforms.py --check-direct /path/to/round6
 
 ## 39 项复核与拒收对照
 
-[本轮证据](CYCLE_CHECKS.jsonl)覆盖 `b94f1b9` 的 12 项缺口与 27 项回放来源。每个编号只对应一个主样本。previous 保留被替换的旧记录。probes 保存 26 次未命中的试验，其中包括地址检查中止，不能当作 26 次网站响应。其余来源的处置与不重试理由按行查看。
+[39 项证据](CYCLE_CHECKS.jsonl)覆盖 `b94f1b9` 的 12 项缺口与 27 项回放来源。每个编号只对应一个主样本。previous 保留被替换的旧记录。probes 保存 26 次未命中的试验，其中包括地址检查中止，不能当作 26 次网站响应。其余来源的处置与不重试理由按行查看。
 
 ```sh
 # 当前公开文章会联网
 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 5
 # 以下比对仅使用另行保存的样本或报告
 python3 docs/verification/direct.py /path/to/round7 .build/Breadth --cycle
-python3 Scripts/platforms.py --check-cycle /path/to/round7 --check-replay /path/to/round7/regression
+python3 Scripts/platforms.py --check-cycle /path/to/round7
 ```
 
 - Windows 调用沿用上一节的 `--wsl DISTRO`，使用本轮目录并加 `--cycle`。仅校验仓库文件时运行 `python3 Scripts/platforms.py --check`。
 - 九个断网比对使用 `5.html`、`59.html`、`108.html`、`112.html`，后 3 项同时核对无预填 URL 的文件导入。另用 `5-negative.html` 验证关注限制和 `41-negative.html` 验证非目标行情页。原始 HTML 不入库。报告按编号加 `-raw.json`、`-doc.json` 或 `-negative.json`。直连另有 `5-pic.json`，未命中试验按 probes 中的 key 加 `-live.json`。
 - 比对原始字节和 SHA-256，区分当前站点返回、历史站点文件、浏览器 DOM、外部工具可见文本和主动选文。旧清单继续对应原来的材料。外部原页若变化，需重新审阅并单独记录，不以复用旧摘要代替验证。
 
+## 38 项复核与补充文章
+
+[本轮证据](ACCESS_CHECKS.jsonl)从 `48999c6` 的 9 个缺口与 29 个回放来源生成。主样本只替换 TikTok 和 Behance。快手公告的联网与回放记录在 article 字段，转载摘录的回放在 excerpt 字段。10 份未命中报告包括地址检查中止，均未计入通过。未发起新请求的旧限制在矩阵标为“未重试旧限制”。
+
+```sh
+# 明确启用单篇作品页与封面联网
+CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REQUIRE_BODY=1 bash docs/verification/breadth.sh 62
+# 另行保留原文件，按字节复制为 88.html
+CLIPFLOW_DOCUMENT_FILE=/path/to/round8/88.html bash docs/verification/breadth.sh 88
+python3 docs/verification/direct.py /path/to/round8 .build/Breadth --access
+python3 Scripts/platforms.py --check-access /path/to/round8 --check-replay /path/to/round8/regression
+```
+
+- 普通仓库检查仍使用 `python3 Scripts/platforms.py --check`。上面的断网命令需要本机另存的响应或文件，网址、散列和报告不能代替原件。输入文件不进仓库。
+- `--access` 断网比对使用 `62.html`、`88.html`、`3-article.html`、`3-excerpt.html`、`39-negative.html`。第 88 项分别走带原址回放和无预填网址文件导入。[独立文件清单](DOCUMENT_INPUTS.tsv)保留首个可独立导入的样本，允许与主样本不同。
+- `--check-access` 比对上述文件的 SHA-256、字节数与对应报告。常规回放使用同名加 `-raw.json`，另有 `88-doc.json`、`39-negative.json`、`62-pic.json`、`3-article-pic.json`。其余受限响应按 probes 里的 key 加 `-live.json`。回归目录按当前矩阵中的 replay 样本编号保存报告，包含失败对照。
+
 ## 轮换顺序
 
-1. Chiphell 仍需新公开原帖或可核对出处的原页。轮换快手、雪球、Behance、AllTrails 四个部分可用来源。四个私人来源维持本人主动提供。
+1. Chiphell 仍需新公开原帖或可核对出处的原页。轮换快手短视频、雪球单帖、AllTrails 路线三个部分可用来源。四个私人来源维持本人主动提供。
 2. 按可用条件轮换 29 个回放来源。当前仅有历史页证明的景点地址、专辑简介、作品说明需公开直连。没有新样本时跳过相同限制，保持公开地址检查。
 3. 全体基础层缺口处理后再轮换增强正文、图片、评论、分页与增量更新。维持已有 iPhone、iPad、归档与云端适配，开发分支不主动运行远端 CI、发布、打包或合并。

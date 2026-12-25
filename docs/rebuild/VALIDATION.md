@@ -1,5 +1,15 @@
 # 验证记录 · 2026-12-25
 
+## 38 项轮换与原件比对
+
+基线 `48999c6`，代码 `79ef041`，[矩阵与证据](../platforms/ACCESS_CHECKS.jsonl) `1901a93`。验证覆盖核心库和本机工具。操作方法见[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)，逐站范围见[限制说明](../platforms/LIMITATIONS.md)。
+
+- Swift 6.1.2，WSL Linux。开启 CLIPFLOW_LIVE 后，Debug、Release 各 177 项，零跳过、零失败。W3C 文章 17,746 字符，图片 1/2。七个独立进程完成收件、预览、保存、断网搜索、导出、跨库恢复和重开，核对个人笔记与实存附件。ZIPFoundation 仍有 PrivacyInfo.xcprivacy 资源警告。
+- TikTok 公开作品直连与 1/1 封面恢复通过。Behance 历史原站 HTML 回放和文件导入通过。快手官网公告直连与摘录回放分列，短视频未通过。10 个未命中记录含地址检查中止。未新增实页 DOM、文本投影或真实本人输入通过项。
+- 禁网回归比对 112 份，其中 110 份是已通过样本，另 2 份为快手和 Chiphell 失败对照。累计闭环中小红书和抖音没有本次离线回放。另核对 17 份独立 HTML 导入，全部搜索与原件还原通过。16 份报告完全相同，旧贴吧文件新增首楼时间，延续前轮已核对的差异。
+- `direct.py` 分别通过 6、9、12 个断网比对。矩阵脚本核对本批 38 项、旧批 39、48、28 项、11 份分区及原件和 17 份主动输入报告。内存副本中把 TikTok 实存数改为零或将 Behance 回放改写成直连，均按预期拒绝。各组有重合，不相加计入平台数。
+- Safari 预处理脚本语法、工程结构、plist、App、分享扩展、小组件与 UI 测试 Swift 语法检查通过。Swift 6 回调模拟核对 80 份有序文件、临时 URL、取消、数量限制和 Safari 字段。无 Xcode 和 iOS SDK，Apple 检查退出 2。未执行 iOS 编译、模拟器、真机、真实 Safari 分享、IPA 或 115 联测。
+
 ## 39 项广度轮换与独立文件验证
 
 以 `b94f1b9` 为基线，代码见 `4d5d81a`、`335020f`，矩阵与[逐项记录](../platforms/CYCLE_CHECKS.jsonl)见 `b3bc697`。[限制与来源](../platforms/LIMITATIONS.md)和[复查命令](../platforms/BREADTH_FIRST_PLAN.md)区分网站请求、文件与回放。未改动数据库、归档版本、115 或工作流。
