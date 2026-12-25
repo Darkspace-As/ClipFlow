@@ -260,14 +260,19 @@ extension PageAdapter {
             // Empty placeholders are normal. An active pay prompt or a
             // different article ID must not fall through to quoted metadata.
             if let pay = try doc.select("article.js-article .js-pay-wrap").first(),
-               try pay.hasText() || !pay.children().isEmpty() { return true }
+               pay.hasText() || !pay.children().isEmpty() { return true }
             if try doc.select("article.js-article").size() > 1 { return true }
             if let declared = try doc.select("html[data-id]").first()?.field("data-id"),
                let url, let key = contentID(url), key != declared { return true }
+        case "alltrails":
+            // A trail URL can return the discovery page without a canonical URL.
+            if let url, let key = contentID(url), !key.hasPrefix("blog/") {
+                if heading.hasPrefix("alltrails: trail guides") { return true }
+                if try !doc.select(".trail-list").isEmpty(),
+                   try doc.select("[data-testid=trail-description], .trail-description").isEmpty(),
+                   heading == "alltrails" || heading.hasPrefix("alltrails:") { return true }
+            }
         case "zhidao" where heading == "百度知道 - 信息提示": return true
-        case "kuaishou":
-            if let failure = try doc.select(".error-content").first()?.text(),
-               ["作品未找到","作品已删除","作品不可见"].contains(failure) { return true }
         case "imdb","dribbble":
             if try !doc.select("#challenge-container, #aws-waf-captcha-container").isEmpty() { return true }
         default: break
@@ -578,6 +583,7 @@ extension PageAdapter {
 
     func cleanSummary(_ text:String?,title:String) -> String {
         guard let summary = text?.blankNil, !looksLikeHome(title) else { return "" }
+        if definition?.id == "alltrails", summary.range(of:#"(?i)^search over [0-9,.]+ trails\b"#,options:.regularExpression) != nil { return "" }
         if definition?.id == "qqmusic", summary.hasPrefix("QQ音乐是腾讯公司") { return "" }
         if definition?.id == "tripadvisor", summary.contains("See reviews, articles, and photos of") { return "" }
         if definition?.id == "codepen", ["...", "…", "Untitled"].contains(summary) { return "" }

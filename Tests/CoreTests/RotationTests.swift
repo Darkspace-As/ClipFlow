@@ -443,6 +443,16 @@ final class RotationTests: XCTestCase {
         XCTAssertEqual(itinerary.markdown,"路线地点 · The Gorge")
     }
 
+    func testExploreLandingPageIsNotATrail() async throws {
+        let url = "www.alltrails.com/explore/trail/us/colorado/burning-bear-trail"
+        let meta = "<meta name=description content='Search over 100,000 trails with maps'>"
+        let landing = try await parse(url, "<title>AllTrails: Trail Guides &amp; Maps</title>" + meta + "<div class=trail-list>Nearby routes</div>")
+        XCTAssertEqual(landing.bodyResult,.failed)
+        XCTAssertTrue(landing.markdown.isEmpty)
+        let trail = try await parse(url, "<title>Burning Bear | AllTrails</title>" + meta + "<div class=trail-description>Across the meadow and down to the creek</div><div class=trail-list>Nearby routes</div>")
+        XCTAssertEqual(trail.markdown,"Across the meadow and down to the creek")
+    }
+
     func testPodcastSummaryCannotComeFromAnotherEpisode() async throws {
         let html = """
         <meta property="og:title" content="The Moon"><meta property="og:description" content="Star Talk · Episode">

@@ -275,8 +275,20 @@ extension PageAdapter {
         guard definition != nil, c.markdown.isEmpty, let original = c.original, Inbox.links(text) == [original],
               let prefix = text.components(separatedBy:original).first?.blankNil, prefix.count <= 1500 else { return }
         guard prefix.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains) else { return }
-        if !domestic, let url = URL(string:original), c.title != url.host && c.title != name { return }
+        let shortVideo = definition?.id == "kuaishou" && URL(string:original)?.host == "v.kuaishou.com"
+        if !domestic, let url = URL(string:original), c.title != url.host && c.title != name {
+            // The failed response can be labelled with the confirmed redirect
+            // host. Never overwrite a real title or describe a link as a video file.
+            guard shortVideo, c.bodyResult == .failed, c.title == "v.m.chenzhongtech.com",
+                  let raw = c.canonical, let target = URL(string:raw), target.host == c.title,
+                  let id = c.sourceID, contentID(target) == id else { return }
+        }
         var title: String? = prefix, byline: String?
+        if shortVideo {
+            let stripped = prefix.trimmingCharacters(in:CharacterSet(charactersIn:"\"“” ").union(.whitespacesAndNewlines))
+            guard !["复制此消息","打开快手","打开【快手】","点击链接"].contains(where:stripped.hasPrefix) else { return }
+            title = stripped.blankNil
+        }
         if name == "小红书", let match = prefix.firstMatch(of:#/【(.+?) - ([^|】]+) \| 小红书[^】]*】/#) {
             title = String(match.1).blankNil
             byline = String(match.2).blankNil

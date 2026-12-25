@@ -11,6 +11,39 @@ final class SharedEvidenceTests:XCTestCase {
         }
     }
 
+    func testKuaishouFailedRedirectKeepsShareLabelButNeverPromotesItToBody() async throws {
+        struct Missing:WebClient {
+            func get(_ url:URL,image:Bool) async throws -> Fetch {
+                let html = "<div class=error-content>作品未找到</div>"
+                return Fetch(data:Data(html.utf8),finalURL:URL(string:"https://v.m.chenzhongtech.com/fw/photo/3x1234567890abc")!,type:"text/html")
+            }
+        }
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let inbox = Inbox(root:root)
+        let url = "https://v.kuaishou.com/example"
+        let input = "\" 周末旅行 " + url + " 复制此消息，打开【快手】直接观看！"
+        try inbox.enqueue(input)
+        let receipt = try XCTUnwrap(inbox.list().first)
+        let clip = try await Library(inbox:inbox,web:Missing()).prepare(receipt)
+        XCTAssertEqual(clip.original,url)
+        XCTAssertEqual(clip.sourceID,"3x1234567890abc")
+        XCTAssertEqual(clip.title,"周末旅行")
+        XCTAssertEqual(clip.provenance,"分享附文")
+        XCTAssertEqual(clip.sharedText,input)
+        XCTAssertTrue(clip.markdown.isEmpty && clip.assets.isEmpty)
+        XCTAssertEqual(clip.bodyResult,.failed)
+        XCTAssertTrue(clip.warnings.contains(where:{ $0.contains("作品未找到") }))
+        var local = receipt
+        local.sourceOnly = true
+        let offline = try await Library(inbox:inbox,web:Offline()).prepare(local)
+        XCTAssertEqual(offline.title,"周末旅行")
+        XCTAssertEqual(offline.bodyResult,.skipped)
+        local.text = input + " https://example.org/other"
+        let multiple = try await Library(inbox:inbox,web:Offline()).prepare(local)
+        XCTAssertNotEqual(multiple.title,"周末旅行")
+    }
+
     func testExplicitExcerptAndOriginalSurviveReceiptRestartAndArchive() async throws {
         let root = fm.temporaryDirectory.at(UUID().uuidString)
         defer { try? fm.removeItem(at:root) }

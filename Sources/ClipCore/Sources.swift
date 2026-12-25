@@ -38,7 +38,8 @@ struct PageAdapter: SourceAdapter {
         case "喜马拉雅": return "rss/1"
         case "网易新闻": return "breadth/1.1"
         case "Chiphell", "雪球": return "breadth/1.3"
-        case "快手", "AllTrails", "米游社": return "breadth/1.3"
+        case "快手": return "breadth/1.4"
+        case "AllTrails", "米游社": return "breadth/1.3"
         case "TikTok", "Behance", "Discord": return "breadth/1.1"
         default: return broad ? "breadth/1" : domestic ? "dom/2.3" : "dom/1.2"
         }
@@ -189,6 +190,13 @@ struct PageAdapter: SourceAdapter {
         c.title = meta("og:title") ?? meta("twitter:title") ?? get("h1") ?? get("title") ?? url?.host ?? "网页摘存"
         if broad {
             let restricted = ["false","0"].contains(schema.data.str("isAccessibleForFree").lowercased())
+            if definition?.id == "kuaishou", let issue = get(".error-content"),
+               ["作品未找到","作品已删除","作品不可见"].contains(issue) {
+                c.title = url?.host ?? name
+                c.bodyResult = .failed
+                c.warnings = ["快手提示“" + issue + "”。已保留来源，可从可访问的原页分享文字或截图。"]
+                return c
+            }
             if try blockedPage(doc,title:get("title") ?? c.title,url:url) {
                 var failure = c
                 failure.title = url?.host ?? name

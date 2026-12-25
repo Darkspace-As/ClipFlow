@@ -501,7 +501,10 @@ public actor Library {
         c.selection = input.selection
         if !excerpt, let link, let text = input.text.blankNil, text != input.link {
             c.sharedText = text
-            if !options.sourceOnly { PageAdapter.forURL(link).applyShareText(text,to:&c) }
+            let site = PageAdapter.forURL(link)
+            if !options.sourceOnly || (site.definition?.id == "kuaishou" && !selectedOnly && link.host == "v.kuaishou.com") {
+                site.applyShareText(text,to:&c)
+            }
         }
         if let link, let selection = input.selection?.blankNil, c.markdown.isEmpty,
            excerpt || selectedOnly || (!options.sourceOnly && c.bodyResult != .saved) {

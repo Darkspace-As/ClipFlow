@@ -59,9 +59,20 @@ private final class Probe: WebClient {
         let inbox = Inbox(root:dir)
         let probe = Probe()
         let selection = env["CLIPFLOW_EXCERPT_FILE"]
+        let share = env["CLIPFLOW_SHARE_FILE"]
         let files = env["CLIPFLOW_ATTACHMENT"].map { [URL(fileURLWithPath:$0)] } ?? []
         let id: UUID
-        if let fileInput {
+        if let share {
+            try require(fileInput == nil && selection == nil && files.isEmpty && env["CLIPFLOW_HTML_FILE"] == nil &&
+                        env["CLIPFLOW_READABLE_FILE"] == nil && env["CLIPFLOW_LIVE"] != "1" && env["CLIPFLOW_IMAGES"] != "1")
+            probe.localOnly = true
+            probe.transport = "share-text"
+            let receipt = try inbox.start()
+            receipt.input.text = try String(contentsOfFile:share,encoding:.utf8)
+            receipt.input.link = Inbox.links(receipt.input.text).first
+            receipt.input.sourceOnly = true
+            id = try receipt.commit()
+        } else if let fileInput {
             try require(archival && selection == nil && files.isEmpty && env["CLIPFLOW_HTML_FILE"] == nil &&
                         env["CLIPFLOW_READABLE_FILE"] == nil && env["CLIPFLOW_LOCAL_LINK"] != "1")
             probe.documentOnly = true
@@ -215,7 +226,13 @@ private final class Probe: WebClient {
             let restored = try await dest.entries()
             try require(Clip.catalog(restored,folder:.platform(platform.name),search:String(keyword)).count == 1)
         }
-        if probe.localOnly {
+        if share != nil {
+            try require(checked.provenance == "分享附文" && checked.title == args[3] && checked.original == args[2])
+            try require(checked.bodyResult == .skipped && checked.markdown.isEmpty && checked.assets.isEmpty)
+            try require(checked.sharedText == incoming.text && md.contains(incoming.text))
+            let restored = try await dest.entries()
+            try require(Clip.catalog(restored,folder:.platform(platform.name),search:args[3]).count == 1)
+        } else if probe.localOnly {
             try require(checked.provenance == c.provenance && checked.bodyResult == .partial && hit(checked.markdown))
             if selection != nil {
                 try require(checked.excerptOnly == true && checked.selection == incoming.selection)
