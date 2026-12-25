@@ -62,6 +62,7 @@ struct Preview:View {
     @State private var confirmRetry = false
     @State private var confirmLeave = false
     @State private var retryLinkOnly = false
+    @State private var previewImage:Asset?
     private var original: Clip { store.previews[input.id] ?? clip }
     private var requiredVersion: Bool { input.forceVersion == true || input.repair != nil }
     private var changed: Bool {
@@ -115,7 +116,7 @@ struct Preview:View {
             .disabled(store.current != nil || saving)
             RepairControls(clip:clip).disabled(saving || changed)
             Section(clip.excerptOnly == true ? "选文（非全文）" : "本次正文") {
-                Article(text:clip.markdown)
+                DraftArticle(clip:clip,root:store.library.draft(clip.id)) { previewImage = $0 }
                 TextField("用户补充（与原文分开）",text:Binding(get:{ clip.correction ?? "" },set:{ clip.correction = $0 }),axis:.vertical)
                 if let s = clip.separateSelection { Text("选中 · "+s) }
                 if let s = clip.sharedText { Text("分享附文\n" + s).foregroundStyle(.secondary) }
@@ -126,6 +127,9 @@ struct Preview:View {
         }
         .modifier(ReadingLinks())
         .navigationTitle("预览").navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item:$previewImage) { image in
+            PhotoDeck(clip:clip,root:store.library.draft(clip.id),selected:image).modifier(ContextShield())
+        }
         .disabled(saving || store.current == input.id)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -479,7 +483,7 @@ private struct ReadingPage: View {
     @ViewBuilder private func paragraph(_ block: ReadingDocument.Block) -> some View {
         if style.format == .rich, let path = block.imagePath,
            let asset = clip.pictures.first(where: { $0.path == path }) {
-            picture(asset, path: path)
+            picture(asset, path: path, alt: block.imageDescription)
         } else {
             ReadingBlockView(block: block, style: style)
                 .contextMenu {
@@ -489,18 +493,10 @@ private struct ReadingPage: View {
         }
     }
 
-    private func picture(_ asset: Asset, path: String) -> some View {
-        Button { gallery = asset } label: {
-            VStack(spacing: 8) {
-                Photo(url: root.appending(path: path), maxPixel: 1500).id(mediaRevision).frame(maxHeight: 560)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                if let caption = asset.caption {
-                    Text(verbatim: caption).font(.caption).foregroundStyle(.secondary)
-                }
-            }.frame(maxWidth: .infinity)
+    private func picture(_ asset: Asset, path: String, alt:String? = nil) -> some View {
+        InlinePhoto(file:root.appending(path:path), revision:mediaRevision, pixels:1500, caption:asset.caption ?? alt) {
+            gallery = asset
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("全屏查看图集")
     }
 
     private func insetText(_ title: String, _ value: String) -> some View {
@@ -824,12 +820,50 @@ private struct RelatedReading: View {
     }
 }
 
-struct Article: View {
-    let text: String
+private extension ReadingDocument.Block {
+    var imageDescription:String? {
+        guard imagePath != nil, let end = raw.firstIndex(of:"]") else { return nil }
+        let label = raw[..<end].dropFirst(2)
+        return label.isEmpty ? nil : String(label)
+    }
+}
+
+private struct InlinePhoto:View {
+    let file:URL
+    let revision:UUID
+    let pixels:Int
+    let caption:String?
+    let openGallery:() -> Void
+
+    var body:some View {
+        Button(action:openGallery) {
+            VStack(spacing:8) {
+                Photo(url:file,maxPixel:pixels).id(revision).frame(maxHeight:560)
+                    .clipShape(RoundedRectangle(cornerRadius:14))
+                if let caption, !caption.isEmpty {
+                    Text(verbatim:caption).font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("全屏查看图集")
+    }
+}
+
+private struct DraftArticle: View {
+    let clip:Clip
+    let root:URL
+    let openPhoto:(Asset) -> Void
+    private var text:String { clip.markdown }
     private var style = ReaderTypography()
     @State private var document = ReadingDocument("")
     @State private var rendered:String?
-    init(text:String) { self.text = text }
+
+    init(clip:Clip,root:URL,openPhoto:@escaping (Asset) -> Void) {
+        self.clip = clip
+        self.root = root
+        self.openPhoto = openPhoto
+    }
 
     var body: some View {
         if rendered != text {
@@ -842,10 +876,16 @@ struct Article: View {
             Text("暂未取得正文，请检查来源或附件。").font(.callout).foregroundStyle(.secondary)
         } else {
             ForEach(document.blocks) { block in
-                ReadingBlockView(block: block, style: style)
-                    .foregroundStyle(style.paper.ink)
-                    .listRowBackground(style.paper.surface)
-
+                if style.format == .rich, let path = block.imagePath,
+                   let photo = clip.assets.first(where:{ $0.path == path && $0.role.picture && $0.result == .saved }) {
+                    InlinePhoto(file:root.appending(path:path),revision:photo.id,pixels:900,caption:photo.caption ?? block.imageDescription) {
+                        openPhoto(photo)
+                    }
+                } else {
+                    ReadingBlockView(block: block, style: style)
+                        .foregroundStyle(style.paper.ink)
+                        .listRowBackground(style.paper.surface)
+                }
             }
         }
     }

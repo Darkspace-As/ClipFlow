@@ -58,7 +58,7 @@ struct CaptureList:View {
                                 Button(source.rawValue) { excerpt = false; provided = source }
                             }
                         }
-                        Button("照片、文件或本地视频") { choose() }
+                        Button("照片、视频、Markdown 等文件") { choose() }
                         Button("截图与文字识别") { choose(ocr:true) }
                         Button("HTML 书签或链接列表") { choose(links:true) }
                         Button("恢复单篇、批量 ZIP 或单篇目录") { choose(restore:true) }
@@ -123,7 +123,7 @@ struct CaptureList:View {
                 ForEach(store.queue) { input in
                     entry(input)
                         .swipeActions {
-                            if store.current != input.id && store.restoringID != input.id {
+                            if store.current != input.id && store.restoringID != input.id && store.savingID != input.id {
                                 Button("丢弃",role:.destructive) { discard = input }
                             }
                         }
