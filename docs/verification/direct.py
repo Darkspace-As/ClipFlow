@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 import subprocess
 
-RECEIPTS = Path(__file__).resolve().parents[1] / "platforms" / "DIRECT_CHECKS.jsonl"
+DIRECTORY = Path(__file__).resolve().parents[1] / "platforms"
 
 
-def check(folder, probe, distro):
+def check(folder, probe, distro, cycle=False):
     prefix = ["wsl.exe", "-d", distro, "--exec"] if distro else []
     binary = str(probe) if distro else str(Path(probe).resolve())
     if distro:
@@ -20,10 +20,27 @@ def check(folder, probe, distro):
         ).strip()
     else:
         linux_dir = str(folder.resolve())
+    def run(file, source, kind, expected, body=False):
+        if file.stat().st_size != source["bytes"] or hashlib.sha256(file.read_bytes()).hexdigest() != source["sha256"]:
+            raise SystemExit(f"Source mismatch: {file.name}")
+        flags = ["CLIPFLOW_REQUIRE_BODY=1"] if body else []
+        result = subprocess.run(
+            prefix + ["unshare", "--net", "env", "-i", *flags, f"CLIPFLOW_{kind}_FILE={linux_dir}/{file.name}",
+                      binary, str(n), source["sample"], source["expected"]],
+            stdout=subprocess.PIPE, timeout=90, check=True,
+        )
+        if json.loads(result.stdout) != expected:
+            raise SystemExit(f"Replay mismatch: {file.name} {kind}")
+
     tested = 0
-    for line in RECEIPTS.read_text(encoding="utf8").splitlines():
+    receipts = DIRECTORY / ("CYCLE_CHECKS.jsonl" if cycle else "DIRECT_CHECKS.jsonl")
+    for line in receipts.read_text(encoding="utf8").splitlines():
         record = json.loads(line)
         n, route = record["number"], record["route"]
+        if "negative" in record:
+            control = record["negative"]
+            run(folder / f"{n}-negative.html", control, "HTML", control["report"])
+            tested += 1
         if route not in {"direct", "archive", "text"}:
             continue
         mode, suffix = "HTML", "html"
@@ -32,20 +49,11 @@ def check(folder, probe, distro):
         elif record["report"]["transport"] in {"rss", "atom"}:
             suffix = "xml"
         file = folder / f"{n}.{suffix}"
-        source = record.get("archive") or record["source"]
-        if file.stat().st_size != source["bytes"] or hashlib.sha256(file.read_bytes()).hexdigest() != source["sha256"]:
-            raise SystemExit(f"Source mismatch: {file.name}")
-        cases = [(mode, record.get("replay") or record["report"])]
+        source = dict(record.get("archive") or record["source"], sample=record["sample"], expected=record["expected"])
+        run(file, source, mode, record.get("replay") or record["report"], body=cycle)
+        tested += 1
         if "document" in record:
-            cases.append(("DOCUMENT", record["document"]))
-        for kind, expected in cases:
-            result = subprocess.run(
-                prefix + ["unshare", "--net", "env", "-i", f"CLIPFLOW_{kind}_FILE={linux_dir}/{file.name}",
-                          binary, str(n), record["sample"], record["expected"]],
-                stdout=subprocess.PIPE, timeout=90, check=True,
-            )
-            if json.loads(result.stdout) != expected:
-                raise SystemExit(f"Replay mismatch: {n} {kind}")
+            run(file, source, "DOCUMENT", record["document"])
             tested += 1
     print(f"Network-isolated comparisons passed: {tested}")
 
@@ -55,5 +63,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path, help="Directory of local HTML, XML and text inputs")
     parser.add_argument("probe", help="Linux Breadth executable built from this revision")
     parser.add_argument("--wsl", metavar="DISTRO", help="Use this WSL distribution when running Python on Windows")
+    parser.add_argument('--cycle', action='store_true', help='Use the 39-source rotation and rejection samples')
     args = parser.parse_args()
-    check(args.folder, args.probe, args.wsl)
+    check(args.folder, args.probe, args.wsl, args.cycle)
