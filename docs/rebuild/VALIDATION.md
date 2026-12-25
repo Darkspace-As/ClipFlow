@@ -1,22 +1,24 @@
 # 验证记录 · 2026-12-25
 
-本次实现从 `953d224d5ca02f08e979c3f89e0a5d6bf57882f3` 开始。本轮从 `feb394953b333346f5577f625856e35bbdcfce8d` 续作，最后一次代码提交为 `28711f70d4995c0e1bb6e2da2a502b3b4de94737`。工作站为 Windows、PowerShell 与 WSL x86_64，Linux Swift 6.1.2。部署目标沿用项目的 iOS / iPadOS 17.0。未获得本次重构的 Xcode 构建、IPA、模拟器、真机或界面截图。
+本次实现从 `953d224d5ca02f08e979c3f89e0a5d6bf57882f3` 开始。本轮从 `aa42caa2901233b0e9d46d743a436ac31615d6ea` 续作，最后一次代码提交为 `a6240a4a880ce27a64c46aa90274db51f8c6912f`。工作站为 Windows、PowerShell 与 WSL x86_64，Linux Swift 6.1.2。部署目标沿用项目的 iOS / iPadOS 17.0。未获得本次重构的 Xcode 构建、IPA、模拟器、真机或界面截图。
 
 ## 本地执行结果
 
 |检查|结果及边界|
 |---|---|
-|SwiftPM Debug + CLIPFLOW_LIVE=1|112 项通过，0 失败。仅 Swift Package 和 XCTest，可替换客户端的 115 测试不包含正式账号。|
-|SwiftPM Release + CLIPFLOW_LIVE=1|112 项通过，0 失败。ZIPFoundation 0.9.21 在 Linux 报 PrivacyInfo.xcprivacy 为未处理资源。|
-|七进程回归|从 W3C 取得 Cool URIs don't change，正文计数 17,746，图片 1/2，评论未请求。进程 1022、1023、1033 接收、预览、保存。1038、1043、1048、1053 分别在独立无外网命名空间检索、导出 ZIP、恢复到新库、重新打开。恢复快照 94F2C621-98F0-4CD2-8189-8C0A59498557。Markdown、笔记、资源次序和实际本机附件逐字节一致。未保存的另一张图片仍标缺失。|
-|分享接收回调|Swift 6 严格并发与警告视作错误，80 文件按序、输入缺失和取消通过。使用模拟 NSItemProvider，不证明系统扩展已启动。|
+|SwiftPM Debug + CLIPFLOW_LIVE=1|128 项通过，0 失败。仅 Swift Package 和 XCTest，可替换客户端的 115 测试不包含正式账号。|
+|SwiftPM Release + CLIPFLOW_LIVE=1|128 项通过，0 失败。ZIPFoundation 0.9.21 在 Linux 报 PrivacyInfo.xcprivacy 为未处理资源。|
+|七进程回归|从 W3C 取得 Cool URIs don't change，正文计数 17,746，图片 1/2，评论未请求。进程 545、546、559 接收、预览、保存。575、580、585、590 分别在独立无外网命名空间检索、导出 ZIP、恢复到新库、重新打开。恢复快照 01BA21C2-F56C-4EB4-BF8B-F26AA6DFE0DB。Markdown、笔记、资源次序和实际本机附件逐字节一致。未保存的另一张图片仍标缺失。|
+|分享接收回调|Swift 6 严格并发与警告视作错误，79 个文件表示与 1 个回调后即删除的文件 URL 按序提交，第 81 项拒绝，Safari 选区、链接、预处理 HTML、缺失输入和取消通过。使用模拟 NSItemProvider，不证明系统扩展已启动。|
 |Swift 前端语法|App、Share、Widget、UITests 对 arm64-apple-ios17.0 进行 -parse。没有加载 Apple SDK，无法证明 API 类型、可用性或运行行为。|
 |工程与配置|check_project.py 核对 scheme、29 个主应用源文件、分享源文件、2 个组件源文件（含共享 OpenIntent）、UI 测试、扩展嵌入、App Group、资源和签名模板。plutil 检查工程、三个 Info.plist、三份 entitlements（含可选 iCloud 模板）通过。候选脚本 bash -n 通过，未产出 IPA。|
 |同步|两个临时资料区与一个普通交换目录。检查关闭时零访问、用户图保留、精简升级完整、独立编辑、延迟事件、过期选择、损坏包、重试、删除隔离和同时间排序。分类定义独立授权、同名、并发编辑与删除、恢复、缺失定义文件、改名中断时暂停交换通过。真实 iCloud、Keychain 与文件提供器未执行。|
 |播放、专注与分类|播放 ID、UTF-16 朗读边界、恢复偏好、筛选优先级、过期回调、分类修订、备份及恢复已有分类通过。新增测试覆盖单位脉冲与静音、采样断点、时间戳、Focus 超时和迟到回调、分类子树改名及恢复对手动修改的保护。均为核心逻辑。|
-|网页|node --check 及独立 Chrome 159 执行 [预处理样本](../verification/preprocess.html) 通过。小红书与酷安真实联网、小黑盒浏览器回放及历史补采记录见[能力表](../CAPABILITIES.md)。真实小红书和酷安翻页均未通过验证。|
-|iOS 编译风险|核对 AppIntent 描述类型和前台模式可用性。为直接使用 UIKit 的文件明确导入。Swift 6.2 分支与 iOS 26 前台执行声明、音频解码和系统过滤器均待 Xcode 类型检查。运行 check-apple.sh 返回 2，未开始 Apple 编译。|
-|过程记录|首次测试发现正文节点移动会干扰加载判断，空评论区域也会误报验证页。改用副本并限定空态范围后复测通过。缺失 HTML 的探针原会异常退出，现给提示并返回 2，已复测。|
+|网页|node --check 通过。Windows Playwright 1.56.0 使用 WebKit 26.0 和 Chrome 159 在断网页面中内联生产脚本，执行 [预处理样本](../verification/preprocess.html) 通过。小红书与酷安真实联网、小黑盒浏览器回放及历史补采记录见[能力表](../CAPABILITIES.md)。真实小红书和酷安翻页均未通过验证。|
+|iOS 编译风险|按 Apple 接口核对 NSItemProvider、WKNavigationDelegate、SwiftUI 的 refreshable 与键盘入口，拆分部分 SwiftUI 表达式。用临时模拟声明对 PostBrowser 做 Swift 5 类型检查。四组源码通过 -parse -warnings-as-errors。check-apple.sh 返回 2，未执行 Apple SDK 类型检查、链接或安装。|
+|新增交互与数据|MagicCommandsTests 核对旧键兼容、动作槽、草稿安全、方向和窗口比例坐标。ReadingTests 核对简介、封面、编辑冲突、顺序与 ZIP 还原。界面均未运行。|
+|采集边界|PostCaptureTests 检查超时、迟到回调、取消、回退短文、延迟多段、锁定评论与整页验证。浏览器合成页覆盖超过 5,000,000 字节时移除完整评论区、正文仍过大时拒收。真实小黑盒当次验证页未通过。|
+|过程记录|分享模拟提供者旧签名返回 Void，更新为与 Apple 一致的 Progress 后扩测。临时 URL 初次被设为第 81 项，命中实际容量限制。改用第 80 项验证复制，并保留超限拒收断言。浏览器版本不匹配及独立下载遇空间不足后，使用与已有 WebKit 匹配的驱动复测。|
 
 范围见 [STATUS](STATUS.md)。公开网页网络测试使用 [W3C 原文](https://www.w3.org/Provider/Style/URI.html)。未对接口返回、成功分享弹窗或生成本地副本作云端验收推断。未使用其他聊天中存放的材料。
 
@@ -56,6 +58,8 @@ CLIPFLOW_HTML_FILE="$HTML" CLIPFLOW_BODY_CHECK="$TEXT" CLIPFLOW_COMMENTS=first \
   unshare --net "$CLIPFLOW_SCRATCH/SamplePages" "$POST_URL"
 ```
 
+重放 dom/2.7 时仅使用已有的 5 份小黑盒预处理 DOM。隔离浏览器禁网、禁脚本与外部资源，去除可执行节点和事件属性后复制正文节点。重新调用 Preprocess.js 的 checkArticle 模式，将结果交给上述离线核对程序。两种浏览器分别对同一批样本完成 99 项顺序匹配，不能按 10 个不同来源计数。
+
 ## Apple 平台未执行的验收
 
 在 macOS 本地打开项目或执行下列命令。使用 xcodebuild 自带的设备列表选实际存在的 iPhone 和 iPad，各跑一轮。默认配置可先禁用签名做模拟器检查。Liquid Glass 分支需要支持该 API 的 SDK 与 Swift 6.2 或更新编译器。旧系统保留材质或不透明回退。
@@ -81,7 +85,13 @@ bash Scripts/build-candidate.sh
 6. iCloud Documents 需在主应用绑定同一有效容器，在两个独立测试库启用。交替开关网页图，测试飞行模式下双方改笔记、迟到事件、明确选版、账号切换、进程终止和缓存释放。检查本机原件与另端笔记。登录或容器不可用时确认暂停。单独授权分类定义，测试同名冲突、删除与离线编辑冲突、选版恢复和关闭授权。
 7. 系统设置添加摘存专注过滤器，检查手动优先与解除、投屏遮挡。播放器检查隐私暂停、耳机断开、声线缺失、重启不自播。播放已导入的本机单音轨视频，开关频谱后拖动，验证静音、低电量、切后台及遮挡时的行为。UI 测试包含文本保存重启和空文件夹重启，均未执行。
 
+8. 在 iPad 分屏、横屏和大字号下验证 Magic Button 自由拖动、贴边、斜扫、四个快捷位、模块开关、分类接收和正文编辑防误触。测试键盘与旁白。编辑简介并切换封面后再采集新版本，检查原件和旧版本选择。
+9. 在真实 iOS WebKit 验证小黑盒页面切换、验证页停止、手动取消、评论限额及超时恢复。若来源给出可访问的下一页，逐页记录实取新增、重复、直接父 ID、停止原因与 ZIP 还原结果。
+
 ## 本轮核对的接口依据
+
+- [NSItemProvider 文件回调](https://developer.apple.com/documentation/foundation/nsitemprovider/loadfilerepresentation(fortypeidentifier:completionhandler:))、[加载分享项](https://developer.apple.com/documentation/foundation/nsitemprovider/loaditem(fortypeidentifier:options:completionhandler:))、[下拉刷新](https://developer.apple.com/documentation/swiftui/view/refreshable(action:))、[按键处理](https://developer.apple.com/documentation/swiftui/view/onkeypress(_:phases:action:))、[切换控制](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityswitchcontrolenabled)。
+- [导航提交](https://developer.apple.com/documentation/webkit/wknavigationdelegate/webview(_:didcommit:))、[执行客户端脚本](https://developer.apple.com/documentation/webkit/wkwebview/callasyncjavascript(_:arguments:in:in:completionhandler:))、[内容规则](https://developer.apple.com/documentation/webkit/wkcontentruleliststore/compilecontentrulelist(foridentifier:encodedcontentrulelist:completionhandler:))。
 
 - [App Intent 前台模式](https://developer.apple.com/documentation/appintents/intentmodes/foreground(_:))、[Intent 描述](https://developer.apple.com/documentation/appintents/appintent/description)、[当前专注过滤器](https://developer.apple.com/documentation/appintents/setfocusfilterintent/current)、[捕获场景信号](https://developer.apple.com/documentation/swiftui/environmentvalues/isscenecaptured)、[元数据查询状态](https://developer.apple.com/documentation/foundation/nsmetadataquery/isstarted)。
 - [AVAssetReader](https://developer.apple.com/documentation/avfoundation/avassetreader)、[轨道输出](https://developer.apple.com/documentation/avfoundation/avassetreadertrackoutput)、[PCM 排列](https://developer.apple.com/documentation/avfaudio/avlinearpcmisnoninterleaved)、[读取缓冲区](https://developer.apple.com/documentation/coremedia/cmblockbuffercopydatabytes(_:atoffset:datalength:destination:))。
