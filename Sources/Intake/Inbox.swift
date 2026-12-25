@@ -35,6 +35,8 @@ public struct Input: Codable, Identifiable {
     public var destination: String?
     public var forceVersion: Bool?
     public var duplicatePolicy: String?
+    /// Only the share extension tags a receipt. Never persisted in exported clips.
+    public var extensionBuild: String?
     public var sourceOnly: Bool?
     /// A single shared ZIP stays pending until a person requests a restore.
     /// It is never an ordinary asset or a page to be fetched.
@@ -346,6 +348,7 @@ public final class Receipt {
                 child.destination = input.destination
                 child.sourceOnly = input.sourceOnly
                 child.duplicatePolicy = input.duplicatePolicy
+                child.extensionBuild = input.extensionBuild
                 let target = batch.appendingPathComponent(child.id.uuidString)
                 try fm.createDirectory(at:target,withIntermediateDirectories:false)
                 try child.persist(to:target.appendingPathComponent("input.json"))

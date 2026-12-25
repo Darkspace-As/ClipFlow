@@ -214,6 +214,7 @@ final class LibraryBackupTests: XCTestCase {
         let empty = try await target.entries()
         XCTAssertTrue(empty.isEmpty)
         let receipt = try target.inbox.start()
+        receipt.input.extensionBuild = "2 · fixture"
         let temporary = base.at("provided.tmp")
         try fm.copyItem(at:zip,to:temporary)
         try receipt.copy(temporary,fallback:"zip")
@@ -223,6 +224,8 @@ final class LibraryBackupTests: XCTestCase {
         let restart = library("fresh")
         let pending = try await restart.captureQueue()
         XCTAssertEqual(Set(pending.inputs.filter(\.isSharedArchive).map(\.id)),[badID,shared])
+        XCTAssertEqual(pending.inputs.first { $0.id == shared }?.extensionBuild,"2 · fixture")
+        XCTAssertNil(pending.inputs.first { $0.id == badID }?.extensionBuild)
         let report = try await restart.restoreSharedArchive(shared)
         XCTAssertEqual(try target.inbox.list().map(\.id),[badID])
         XCTAssertEqual(report.added,2)

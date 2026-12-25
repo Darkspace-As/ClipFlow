@@ -56,6 +56,12 @@ def device_binary(binary, minimum, signed=False):
             "bytes": len(binary), "sha256": digest(binary)}
 
 
+def check_app_permissions(info):
+    for key in ("NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSFaceIDUsageDescription"):
+        check(isinstance(info.get(key), str) and info[key].strip() and "$(" not in info[key],
+              f"missing or unresolved app permission purpose: {key}")
+
+
 def source_settings():
     config = (ROOT / "Config/Project.xcconfig").read_text(encoding="utf-8")
     settings = dict(re.findall(r"^(\w+)\s*=[ \t]*(.*)$", config, re.M))
@@ -109,6 +115,11 @@ def verify(path, revision, number, *, development=None):
             if "PlugIns/" in entry and not (signed and entry == APP + "PlugIns/"):
                 check(entry.count("PlugIns/") == 1 and entry.startswith((SHARE, WIDGET)), "unexpected plugin")
         check(archive.testzip() is None, "IPA CRC")
+        # Inventory what actually shipped. Presence does not attest compliance.
+        manifests = sorted(n for n in entries if n.endswith("/PrivacyInfo.xcprivacy"))
+        for manifest in manifests:
+            check(isinstance(plistlib.loads(archive.read(manifest)), dict), f"invalid {manifest}")
+        metadata["privacyManifests"] = manifests
         for base, name, suffix, kind in [(APP, "ClipFlow", "", "APPL"), (SHARE, "ClipFlowShare", ".Share", "XPC!"),
                                          (WIDGET, "ClipFlowWidget", ".Widget", "XPC!")]:
             info = plistlib.loads(archive.read(base + "Info.plist"))
@@ -148,6 +159,7 @@ def verify(path, revision, number, *, development=None):
                         metadata["drive115"] = "configured, authorization not verified"
                 else:
                     check(not info.get("DriveAppID"), "unexpected 115 configuration")
+                check_app_permissions(info)
                 check(archive.getinfo(APP + "Assets.car").file_size > 0, "empty asset catalog")
                 icons = []
                 for key in ("CFBundleIcons", "CFBundleIcons~ipad"):

@@ -99,6 +99,10 @@ private final class ProviderRequest<Value:Sendable>: @unchecked Sendable {
                 guard let context = extensionContext else { throw Problem("未收到分享内容。") }
                 let inbox = try Inbox.shared()
                 let receipt = try inbox.start()
+                if let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String {
+                    let sha = Bundle.main.object(forInfoDictionaryKey:"ClipFlowRevision") as? String ?? ""
+                    receipt.input.extensionBuild = sha.isEmpty ? build : build + " · " + String(sha.prefix(12))
+                }
                 var extra: [String] = []
                 for item in context.inputItems.compactMap({ $0 as? NSExtensionItem }) {
                     if let text = item.attributedContentText?.string { receipt.input.text += text + "\n" }

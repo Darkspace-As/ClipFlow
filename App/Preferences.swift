@@ -152,6 +152,45 @@ private struct IntakePreferences:View {
         }.navigationTitle("收录与整理")
     }
 }
+private struct ShareDiagnostics:View {
+    @EnvironmentObject private var store:Store
+
+    // Installed resources and matching Info.plists cannot prove that
+    // SpringBoard ran the extension or granted it container access.
+    private static let installation:String = {
+        let app = Bundle.main
+        let url = app.bundleURL.appending(path:"PlugIns/ClipFlowShare.appex")
+        guard let share = Bundle(url:url), let identifier = app.bundleIdentifier,
+              share.bundleIdentifier == identifier + ".Share",
+              share.url(forResource:"Preprocess",withExtension:"js") != nil else {
+            return "分享扩展或 Safari 脚本缺失，请重新安装完整包。"
+        }
+        for key in ["CFBundleVersion","CFBundleShortVersionString","GroupIdentifier","ClipFlowRevision"] {
+            let value = app.object(forInfoDictionaryKey:key) as? String
+            guard value == (share.object(forInfoDictionaryKey:key) as? String),
+                  key == "ClipFlowRevision" || value?.isEmpty == false else {
+                return "主应用与扩展的版本或共享组不一致，请核对签名和构建。"
+            }
+        }
+        return "扩展与脚本已嵌入，版本和组配置一致"
+    }()
+
+    var body:some View {
+        Section("系统分享") {
+            Text(Self.installation)
+            if store.localOnly {
+                Text("主应用无法访问共享组，请检查三份描述文件和 App Group。").foregroundStyle(.orange)
+            } else if let delivery = store.lastShareDelivery {
+                LabeledContent("本次启动读到的最近分享",value:delivery.received.formatted())
+                LabeledContent("收件来自扩展构建",value:delivery.build)
+            } else {
+                Text("本次启动还未读到扩展标记的收件。可从 Safari 分享一篇文章，再回到摘存核对。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 private struct Diagnostics:View {
     @EnvironmentObject var store:Store
     @EnvironmentObject var cloud:Cloud
@@ -170,6 +209,7 @@ private struct Diagnostics:View {
                 LabeledContent("快照",value:"\(store.clips.count)")
                 LabeledContent("待确认",value:"\(store.queue.count)")
             }
+            ShareDiagnostics()
             Section("使用与接入") {
                 Text("轻点悬浮加号收录，检查预览后保存。长按卡片可整理或重新解析。阅读时从菜单导出带实际附件的 Markdown。")
                 Text("分享扩展先保存任务，回到主应用再解析。没有配置共享空间时请用主应用导入。")

@@ -36,6 +36,7 @@ struct SaveToInboxIntent: AppIntent {
     let context = ContextState()
     let library: Library
     @Published var queue: [Input] = []
+    @Published private(set) var lastShareDelivery:(received:Date,build:String)?
     @Published var clips: [Clip] = []
     @Published var previews: [UUID:Clip] = [:]
     @Published var current: UUID?
@@ -116,6 +117,13 @@ struct SaveToInboxIntent: AppIntent {
         } catch { organizationError = error.localizedDescription }
         let snapshot = try await library.captureQueue()
         queue = snapshot.inputs
+        // Report only a receipt actually seen by this app session. Do not
+        // retain its text, URL, file names or a permanent activity history.
+        for input in snapshot.inputs {
+            if let build = input.extensionBuild, input.received > (lastShareDelivery?.received ?? .distantPast) {
+                lastShareDelivery = (input.received,build)
+            }
+        }
         previews = snapshot.previews
         failed = snapshot.failures.filter { $0.key != current }
         var issues = [String]()

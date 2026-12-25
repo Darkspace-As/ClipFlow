@@ -6,7 +6,11 @@ python3 -B Scripts/check_project.py
 revision=$(python3 -B Scripts/delivery.py)
 test "$revision" = "${GITHUB_SHA:-$revision}"
 command -v xcodebuild >/dev/null || { echo "Requires macOS and Xcode" >&2; exit 2; }
-number=${GITHUB_RUN_NUMBER:-1}
+number=${GITHUB_RUN_NUMBER:-}
+if [[ -z "$number" ]]; then
+    number=$(python3 -B -c 'import sys; sys.path.insert(0,"Scripts"); from verify_ipa import source_settings; print(source_settings()["CURRENT_PROJECT_VERSION"])')
+fi
+[[ "$number" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid device build number" >&2; exit 1; }
 build=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ClipFlowDevice.XXXXXXXX")
 out="$PWD/DerivedData/Candidate"
 test ! -e "$out" || { echo "Move the previous DerivedData/Candidate aside before packaging"; exit 1; }
