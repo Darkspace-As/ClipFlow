@@ -1,6 +1,8 @@
 BASE_BUNDLE_ID = org.example.clipflow
 CLIP_GROUP = group.$(BASE_BUNDLE_ID)
 DRIVE_APP_ID =
+// Optional public client ID only, never the Trakt secret or a token.
+CLIPFLOW_TRAKT_CLIENT_ID =
 // Local.xcconfig can opt the main app into its own iCloud Documents container.
 CLIPFLOW_ICLOUD_CONTAINER =
 CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow.entitlements

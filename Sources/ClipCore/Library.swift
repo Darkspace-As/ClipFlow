@@ -156,8 +156,17 @@ public struct PublicWeb: WebClient {
         }
     }
 
-    private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false, feed:Bool = false) async throws -> Fetch {
-        var request = image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20)
+    public func preview(_ lookup: TraktLookup) async throws -> TraktLookup.Summary {
+        let request = lookup.request
+        guard let url = request.url, url.host == "api.trakt.tv" else { throw Problem("无效的 Trakt 请求。") }
+        let reply = try await fetch(url,image:false,page:nil,metadata:true,trakt:lookup)
+        try Task.checkCancellation()
+        return try lookup.summary(reply.data)
+    }
+
+    private func fetch(_ source: URL, image: Bool, page: URL?, metadata:Bool = false, feed:Bool = false,
+                       trakt: TraktLookup? = nil) async throws -> Fetch {
+        var request = trakt?.request ?? (image ? Self.pictureRequest(source,page:page) : URLRequest(url:source,timeoutInterval:20))
         guard let url = request.url, Self.allowed(url), PlatformRegistry.match(url)?.acceptsNetwork(url) != false else { throw Problem("仅自动加载公开 HTTPS 页面，请从 Safari 分享正文。") }
         guard await WebAccess.publicHost(url) else { throw Problem("地址无法解析或不是公共网络地址。") }
         try Task.checkCancellation()
@@ -172,7 +181,8 @@ public struct PublicWeb: WebClient {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForResource = 40
         let route = Route(start:url,image:image)
-        let session = URLSession(configuration:config,delegate:Redirects(route,follow:!feed),delegateQueue:nil)
+        if trakt != nil { config.urlCache = nil }
+        let session = URLSession(configuration:config,delegate:Redirects(route,follow:!feed && trakt == nil),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         let limit = feed ? PublicFeed.limit : metadata ? 256 << 10 : image ? 20 << 20 : 5 << 20
         #if os(Linux)
@@ -192,7 +202,7 @@ public struct PublicWeb: WebClient {
         guard !data.isEmpty else { throw Problem("来源没有返回内容，请从 Safari 分享可见页面。") }
         guard let final = response.url, Self.allowed(final),
               let mime = response.mimeType, feed ? (http.statusCode == 200 && PublicFeed.types.contains(mime) && final == url) :
-                metadata ? (mime == "application/json" && final == url) : image ? mime.hasPrefix("image/") :
+                metadata ? (mime == "application/json" && final == url && (trakt == nil || http.statusCode == 200)) : image ? mime.hasPrefix("image/") :
                 filing ? (http.statusCode == 200 && mime == "application/pdf" && final == url) : ["text/html","application/xhtml+xml"].contains(mime)
         else { throw Problem("来源响应的地址或文件类型不符合预期，请用 Safari 分享已打开的页面。") }
         let resolved = PlatformRegistry.isKuaishouShare(final) ? PageAdapter.pageRequest(final) : final

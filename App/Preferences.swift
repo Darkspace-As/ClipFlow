@@ -172,6 +172,12 @@ private struct Diagnostics:View {
                 Text("115 需要获批的 AppID 和授权。上传完成后还需取回并校验。iCloud Drive 手动副本由文件提供商后续处理。")
                 Link("项目与问题反馈",destination:URL(string:"https://github.com/Darkspace-As/ClipFlow/issues")!)
             }
+            if TraktLookup.configured {
+                Section("Trakt") {
+                    Text("公开影视简介按需查询，仅在当前面板显示。关闭面板即清除，不进入归档或同步。")
+                    Text(verbatim: "ClipFlow uses Trakt but is not endorsed or certified by Trakt.")
+                }
+            }
             Section("待处理诊断") {
                 if store.failed.isEmpty && cloud.status.isEmpty { Text("没有任务错误记录") }
                 ForEach(store.failed.keys.sorted(by:{ $0.uuidString < $1.uuidString }),id:\.self) { id in

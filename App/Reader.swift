@@ -8,6 +8,47 @@ import WebKit
 import ClipCore
 import Intake
 
+/// Keep service metadata out of persisted Clip state, including failed captures.
+private struct TraktPanel: View {
+    let lookup: TraktLookup
+    @State private var loading = false
+    @State private var result: TraktLookup.Summary?
+    @State private var issue: String?
+
+    var body: some View {
+        Section("Trakt 影视简介") {
+            if let result {
+                Text(verbatim:result.title).font(.headline)
+                if let year = result.year { Text(verbatim:String(year)) }
+                Text(verbatim:result.overview)
+            } else if loading {
+                ProgressView("正在查询简介")
+                Button("取消查询",role:.cancel) { loading = false }
+            } else {
+                if let issue { Text(verbatim:issue).foregroundStyle(.secondary) }
+                Button(issue == nil ? "向 Trakt 查询本片简介" : "重试查询") {
+                    issue = nil
+                    loading = true
+                }
+            }
+            Text("仅发送作品路径和应用标识。简介只在此处显示，不写入收藏或导出。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id:loading) {
+            guard loading else { return }
+            do {
+                let value = try await PublicWeb().preview(lookup)
+                guard !Task.isCancelled, loading else { return }
+                result = value
+            } catch {
+                guard !Task.isCancelled, loading else { return }
+                issue = (error as? Problem)?.errorDescription ?? "未取得简介，请检查网络后重试。"
+            }
+            loading = false
+        }
+    }
+}
+
 struct Preview:View {
     @EnvironmentObject var store:Store
     @Environment(\.dismiss) private var dismiss
@@ -54,6 +95,9 @@ struct Preview:View {
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
                 if let url = clip.original.flatMap({ URL(string:$0) }), url.web { Link("打开原文",destination:url) }
                 if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
+            }
+            if let original = clip.original, let url = URL(string:original), let lookup = TraktLookup(source:url) {
+                TraktPanel(lookup:lookup).id(original)
             }
             Section {
                 if input.localExcerpt != true {
@@ -538,6 +582,9 @@ private struct ReadingPage: View {
                 if let facts = clip.sourceDetails {
                     LabeledContent("页面资料") { Text(verbatim: facts).textSelection(.enabled) }
                 }
+            }
+            if let original = clip.original, let url = URL(string:original), let lookup = TraktLookup(source:url) {
+                TraktPanel(lookup:lookup).id(original)
             }
             Section("本机收藏") {
                 if let text = clip.personal.cardDescription {
