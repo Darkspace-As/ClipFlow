@@ -36,7 +36,7 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "观察者网", "腾讯视频": return "breadth/1.1"
+        case "网易新闻", "观察者网", "腾讯视频", "QQ音乐": return "breadth/1.1"
         case "腾讯新闻": return "breadth/1.2"
         case "Chiphell", "雪球": return "breadth/1.3"
         case "快手", "AllTrails": return "breadth/1.5"
@@ -95,6 +95,12 @@ struct PageAdapter: SourceAdapter {
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "lofter" where host == "www.lofter.com" && url.path == "/selection":
             return digits("id").map { "selection/" + $0 }
+        case "qqmusic" where (host == "i.y.qq.com" && url.path == "/n2/m/share/details/album.html") ||
+                             (host == "i2.y.qq.com" && url.path == "/n3/other/pages/details/album.html"):
+            let albums = items.filter { $0.name == "albummid" }
+            guard albums.count == 1, let album = albums.first?.value,
+                  album.wholeMatch(of:#/[a-zA-Z0-9]{14}/#) != nil else { return nil }
+            return "albumDetail/" + album
         case "tencent-news" where url.path.hasPrefix("/omn/"):
             // The first component of a legacy /omn/YYYYMMDD/article.html
             // permalink is shared by every article that day.

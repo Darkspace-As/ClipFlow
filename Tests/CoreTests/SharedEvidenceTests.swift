@@ -11,6 +11,15 @@ final class SharedEvidenceTests:XCTestCase {
         }
     }
 
+    func testTrailEmbedKeepsQueryAndDoesNotDecodePlainOrPrivateShares() {
+        let src = "https://www.alltrails.com/widget/trail/canada/alberta/skyline-trail-jasper?u=m&amp;map=true"
+        let plain = src.replacingOccurrences(of:"&amp;",with:"&")
+        XCTAssertEqual(Inbox.links("<iframe src='\(src)'></iframe>"),[plain])
+        XCTAssertEqual(Inbox.links("<iframe src=\"\(src)\"></iframe>"),[plain])
+        XCTAssertEqual(Inbox.links(src),[src])
+        XCTAssertTrue(Inbox.links("【微信朋友圈】<iframe src='\(src)'></iframe>").isEmpty)
+    }
+
     func testKuaishouFailedRedirectKeepsShareLabelButNeverPromotesItToBody() async throws {
         struct Missing:WebClient {
             func get(_ url:URL,image:Bool) async throws -> Fetch {

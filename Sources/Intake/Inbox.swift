@@ -83,6 +83,13 @@ public struct Inbox {
         var seen = Set<String>()
         return text.matches(of: #/(?i:https?)://[^\s<>"“”，。！？、；「」《》【】（）]+/#).compactMap {
             var value = String($0.output)
+            // A copied embed snippet can use single quotes and HTML entities.
+            // Decode the src boundary only, leaving literal URL query text alone.
+            let prefix = text[..<$0.range.lowerBound].suffix(5).lowercased()
+            if prefix == "src='" || prefix == "src=\"" {
+                if prefix == "src='", value.last == "'" { value.removeLast() }
+                value = value.replacingOccurrences(of:"&amp;",with:"&")
+            }
             var balance = value.reduce(0) { $0 + ($1 == "(" ? 1 : $1 == ")" ? -1 : 0) }
             while let end = value.last {
                 if ".,!;]".contains(end) { value.removeLast() }
