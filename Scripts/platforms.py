@@ -24,7 +24,9 @@ HEADER = ("编号 平台 平台ID 域名 短链 默认类型 样本类型 入口
           "作品复核日期 作品复核前主证据 作品复核路径 作品复核地址 作品回放SHA256 作品历史HTML出处 作品独立导入 作品直连与限制 "
           "移动复核日期 移动复核前主证据 移动复核路径 移动复核地址 移动回放SHA256 移动附加验证 移动附加出处 移动直连与限制 "
           "嵌入复核日期 嵌入复核前主证据 嵌入复核路径 嵌入复核地址 嵌入回放SHA256 补充实测地址 补充回放SHA256 嵌入直连与限制 "
-          "本轮日期 上轮主证据 本轮路径 本轮地址 回放文件SHA256 本轮历史HTML出处 本轮独立导入 本轮直连与限制").split()
+          "署名复核日期 署名复核前主证据 署名复核路径 署名复核地址 署名回放SHA256 署名历史HTML出处 署名独立导入 署名直连与限制 "
+          "平台直连范围 本轮日期 本轮主类型请求 本轮主类型地址 补充直连类型 补充直连样本 补充标题核对 补充正文 补充作者 补充时间 补充图片实存 "
+          "补充ZIP与独立导入 补充原页SHA256 本轮辅助回放 本轮直连与限制").split()
 assert len(set(HEADER)) == len(HEADER)
 SHARE_TYPES = {"excerpt":"公开选文", "shot":"选文及截图", "file":"选文及文件", "pin":"分享地点坐标"}
 
@@ -638,6 +640,71 @@ def review_fields(review):
             review.get("note","")]
 
 
+def format_reports(folder=None):
+    """Measure additional formats without replacing the original work samples."""
+    _, _, checks = read()
+    rows = {}
+
+    def receipt(key, result):
+        assert result["number"] == n and result["platform"] == row["platform"] and result["zip"]
+        if folder and json.loads((folder / f"{key}.json").read_bytes()) != result:
+            raise SystemExit(f"Format receipt mismatch: {key}")
+
+    def verify(file, item):
+        assert item["bytes"] > 0 and re.fullmatch("[0-9a-f]{64}", item["sha256"])
+        if folder:
+            data = (folder / file).read_bytes()
+            if len(data) != item["bytes"] or hashlib.sha256(data).hexdigest() != item["sha256"]:
+                raise SystemExit(f"Format input mismatch: {file}")
+
+    for row in map(json.loads, (OUTPUT / "FORMAT_CHECKS.jsonl").read_text(encoding="utf8").splitlines()):
+        n = row["number"]
+        primary = checks[n][1]
+        assert n not in rows and row["primary"] == primary["sample"] and primary["review"]
+        assert row["platform"] == primary["platform"] and row["date"] and row["note"]
+        route = row["route"]
+        assert route in {"direct", "guarded", "held", "unavailable", "shell"}
+        assert row["hostCheck"] == ("guarded" if route == "guarded" else "eligible")
+        assert (route == "direct") == ("report" in row) == (n in {50, 89, 108})
+        assert bool(row.get("probes")) == (route not in {"guarded", "held"})
+        rows[n] = row
+        for p in row.get("probes", []):
+            assert re.fullmatch(f"{n}[ab]", p["key"]) and p["sample"].startswith("https://")
+            failed = p["report"]
+            receipt(p["key"] + "-live", failed)
+            assert failed["result"] == "失败" and not failed["length"] and not failed["saved"]
+        if "historical" in row:
+            previous = row["historical"]
+            name = f"{n}-supplement"
+            verify(name + (".html" if n == 27 else ".json"), previous)
+            receipt(name if n == 27 else name + "-result", previous["report"])
+            expected = {27: ("rendered", True), 67: ("offline-oembed", False)}[n]
+            assert (previous["report"]["transport"], previous["report"]["body"]) == expected
+        if route != "direct":
+            continue
+        old, live, raw, doc = row["beforeFix"], row["report"], row["replay"], row["document"]
+        assert old["sample"] == row["sample"] != primary["sample"]
+        assert old["report"]["transport"] == "html" and live["kind"] != primary["kind"]
+        receipt(old["key"] + "-live", old["report"])
+        receipt(f"{n}-pic", live)
+        receipt(f"{n}-raw", raw)
+        receipt(f"{n}-doc", doc)
+        verify(f"{n}.html", row["source"])
+        assert live["transport"] == "html" and live["attempted"] and live["id"] and live["time"]
+        assert live["body"] and live["length"] > 0 and live["result"] in {"已保存","部分取得"}
+        assert raw["transport"] == "offline" and not raw["attempted"] and not raw["saved"]
+        assert all(live[k] == v for k,v in raw.items() if k not in {"transport","length","attempted","saved"})
+        assert doc == dict(raw, transport="html-file", sha256=row["source"]["sha256"], network=False)
+        assert live["saved"] == live["images"] == {50: 8, 89: 5, 108: 0}[n]
+        assert live["author"] == (n != 108) and (live["result"] == "部分取得") == (n == 108)
+    assert {n for n,r in rows.items() if "historical" in r} == {27, 67}
+    assert set(rows) == {n for n,(_,r) in checks.items() if r.get("review") and
+                         r["transport"] in {"rendered","offline","offline-oembed","offline-api"}}
+    if folder:
+        print("Formats OK:",len(rows),"sources,",sum("report" in r for r in rows.values()),"additional formats")
+    return rows
+
+
 def render():
     definitions, samples, checks = read()
     result = io.StringIO()
@@ -653,6 +720,7 @@ def render():
     mobile, _ = mobile_reports()
     embedded, _ = embed_reports()
     captions, _ = caption_reports()
+    formats, more = format_reports(), []
     recent = direct_reports()
     rotations = rotation_reports(recent=recent)
     inputs, probes, documents = [], [], []
@@ -814,6 +882,25 @@ def render():
         fields[5:7] = [control.get("sample",""),control.get("sha256","")]
         line.extend(fields)
         line.extend(review_fields(captions.get(n, {})))
+        current = formats.get(n, {})
+        observed = current.get("report")
+        if current:
+            assert current["before"] == lane
+        if observed:
+            more.append("\t".join([str(n),current["sample"],current["expected"]]))
+            stats["补充附件"] += observed["saved"]
+        scope = "主样本直连" if direct else "仅补充类型直连" if observed else "仅回放" if ok else "需本人提供"
+        tested = current.get("probes", [])
+        status_label = ("主类型未通过" if tested else CYCLE_ROUTES.get(current.get("route"),""))
+        line.extend([scope,current.get("date",""),status_label," ".join(p["sample"] for p in tested),
+                     current.get("format",""),current.get("sample","")])
+        if observed:
+            line.extend(["归档标题已核对",f'{observed["result"]} {observed["length"]} 字符',"有" if observed["author"] else "未取",
+                         "有" if observed["time"] else "未取",f'{observed["saved"]}/{observed["images"]}',
+                         "原件与归档恢复通过",current["source"]["sha256"]])
+        else:
+            line.extend([""] * 7)
+        line.extend([{27:"历史实页 DOM",67:"官方 JSON 卡片，无正文"}.get(n,""), current.get("note","")])
         assert len(line) == len(HEADER)
         out.writerow(line)
         route = pattern.replace("|", r"\|") or "查询参数或保留网址"
@@ -822,7 +909,9 @@ def render():
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中 Swift 直接联网 {stats['直接']} 项，真实输入回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 {len(definitions)} 项，网页提取实现 {sum(url != '-' for url, _ in samples.values())} 项，另有 {stats['需授权']} 项仅主动提供。基础样本闭环 {stats['基础适配已验证']} 项，其中主样本 Swift 直接联网 {stats['直接']} 项，主样本回放 {stats['基础适配已验证'] - stats['直接']} 项。部分可用 {stats['部分可用']} 项，受限阻塞 {stats['受限阻塞']} 项。实存正文图、封面或缩略图的来源 {stats['图片']} 项，共 {stats['已恢复图片']} 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+
+[29 项轮换](FORMAT_CHECKS.jsonl)另核对[补充内容类型](FORMAT_INPUTS.tsv)。主样本保持不变，另有 {len(more)} 个平台的其他类型直连通过，实存及恢复 {stats['补充附件']} 个图片附件。按至少一种内容类型计算，有 {stats['直接'] + len(more)} 个平台具备直连证据，{len(formats)-len(more)} 个仅有回放，4 个仍需本人提供。知道日报文章、Dribbble Stories 和 CodePen Radio 简介分别独立于问答、设计稿和 Pen 作品。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 {len(followups)} 个缺口，{stats['excerpt']} 个真实选文或附件来源、{stats['shared-url']} 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
@@ -862,7 +951,7 @@ def render():
 |编号|平台|ID|域名|短链|默认类型|状态|路径提取|
 |---|---|---|---|---|---|---|---|
 """
-    return {"DOCUMENT_INPUTS.tsv":"\n".join(documents)+"\n", "ROUND_INPUTS.tsv":"\n".join(probes)+"\n", "SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
+    return {"FORMAT_INPUTS.tsv":"\n".join(more)+"\n", "DOCUMENT_INPUTS.tsv":"\n".join(documents)+"\n", "ROUND_INPUTS.tsv":"\n".join(probes)+"\n", "SHARE_INPUTS.tsv":"\n".join(inputs)+"\n", "COVERAGE_MATRIX.csv":result.getvalue(), "PLATFORM_REGISTRY.md":intro+"\n".join(registry)+"\n"}
 
 
 if __name__ == "__main__":
@@ -880,7 +969,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-mobile", type=Path, metavar="DIR", help="verify mobile probes, shares and route files")
     parser.add_argument("--check-embed", type=Path, metavar="DIR", help="verify mobile video and public trail card evidence")
     parser.add_argument("--check-caption", type=Path, metavar="DIR", help="verify work captions and article metadata receipts")
+    parser.add_argument("--check-formats", type=Path, metavar="DIR", help="verify separate editorial and primary receipts")
     args = parser.parse_args()
+    if args.check_formats:
+        format_reports(args.check_formats)
+        args.check = True
     if args.check_caption:
         caption_reports(args.check_caption)
         args.check = True

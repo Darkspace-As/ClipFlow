@@ -2,7 +2,16 @@
 # Linux SwiftPM. One explicitly selected public sample at a time. Never echo HTML or response URLs.
 set -euo pipefail
 [[ $# == 1 && $1 =~ ^[1-9][0-9]{0,2}$ && $1 -le 120 ]] || { echo 'usage: bash docs/verification/breadth.sh 1..120' >&2; exit 2; }
-if [[ -n ${CLIPFLOW_DOCUMENT_FILE:-} ]]; then
+if [[ ${CLIPFLOW_FORMAT:-0} == 1 ]]; then
+    [[ -z ${CLIPFLOW_EXCERPT_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} && -z ${CLIPFLOW_SHARE_FILE:-} &&
+       ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 && ${CLIPFLOW_FILING:-} != 1 ]] || exit 2
+    if [[ -n ${CLIPFLOW_DOCUMENT_FILE:-} || -n ${CLIPFLOW_HTML_FILE:-} ]]; then
+        [[ ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 ]] || exit 2
+        [[ -z ${CLIPFLOW_DOCUMENT_FILE:-} || -z ${CLIPFLOW_HTML_FILE:-} ]] || exit 2
+    fi
+    IFS=$'\t' read -r number address expected < <(tr -d '\r' <docs/platforms/FORMAT_INPUTS.tsv | grep -E "^$1[[:space:]]") || exit 2
+    export CLIPFLOW_REQUIRE_BODY=1
+elif [[ -n ${CLIPFLOW_DOCUMENT_FILE:-} ]]; then
     [[ $CLIPFLOW_DOCUMENT_FILE == *.html && -z ${CLIPFLOW_HTML_FILE:-} && -z ${CLIPFLOW_READABLE_FILE:-} &&
        -z ${CLIPFLOW_EXCERPT_FILE:-} && ${CLIPFLOW_LOCAL_LINK:-} != 1 && ${CLIPFLOW_FILING:-} != 1 &&
        ${CLIPFLOW_LIVE:-} != 1 && ${CLIPFLOW_IMAGES:-} != 1 && ${CLIPFLOW_RENDERED:-} != 1 ]] || exit 2
