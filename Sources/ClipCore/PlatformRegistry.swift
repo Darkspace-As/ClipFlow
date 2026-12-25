@@ -37,6 +37,7 @@ public struct PlatformDefinition {
         return true
     }
     func category(_ url:URL?) -> String {
+        if let url, let article = Publication(url) { return article.kind }
         let path = url?.path ?? ""
         switch id {
         case "kuaishou" where url?.host == "ir.kuaishou.com" || path.hasPrefix("/help/feedback/"),

@@ -167,6 +167,24 @@ private final class Probe: WebClient {
         try require(checked.handle == c.handle && checked.profile == c.profile)
         if probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             switch (c.platformID, c.sourceID) {
+            case ("zhidao", "daily/4076"):
+                try require(checked.title == "穿越地心，需要多久？" && checked.author == "科学世界")
+                try require(checked.publishedText == "2015-03-30" && checked.category == "文章")
+                try require(checked.markdown.contains("地球大炮") && checked.markdown.contains("简谐振动"))
+                try require(checked.markdown.contains("Adrian Cho") && !checked.markdown.contains("特别声明"))
+                try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:7))
+            case ("dribbble", "story/2024/06/10/work-in-progress-part-1"):
+                try require(checked.title.hasPrefix("Work In Progress, Part 1") && checked.category == "文章")
+                try require(checked.author == "Constantine Anastasakis" && checked.publishedText == "Jun 10, 2024")
+                try require(checked.markdown.contains("Designer Search") && checked.markdown.contains("Around 3%"))
+                try require(!checked.markdown.contains("More in this category") && !checked.markdown.contains("stories@dribbble.com"))
+                try require(checked.pictures.map(\.role) == [.cover] + Array(repeating:.image,count:4))
+            case ("codepen", "episode/2022/02/02/353-with-louis-hoebregts"):
+                try require(checked.title == "353: With Louis Hoebregts" && checked.author == nil)
+                try require(checked.category == "播客" && checked.published != nil && checked.bodyResult == .partial)
+                try require(checked.markdown.contains("/pen/ynzCu") && checked.markdown.contains("/pen/WNxOvjo"))
+                try require(!checked.markdown.contains("WooCommerce") && !checked.markdown.contains("Transcript"))
+                try require(!checked.markdown.contains(".mp3") && !checked.assets.contains(where:{ $0.role != .document }))
             case ("guancha", "913893"):
                 try require(checked.author == "夏曼波" && checked.publishedText == "2026-12-25 11:21:41")
                 try require(checked.published != nil && checked.markdown.contains("方向盘加热"))

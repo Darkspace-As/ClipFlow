@@ -500,6 +500,72 @@ final class RotationTests: XCTestCase {
         XCTAssertTrue(wrong.markdown.isEmpty)
     }
 
+    func testDailyRequiresThePublishedIssueAndExactTitle() async throws {
+        let path = "zhidao.baidu.com/daily/view?id=21"
+        let html = """
+        <body class=daily-view><div id=j-daily-union-dom>
+        <h1 id=daily-title>科普</h1><div class=info><span>2025-03-30</span>
+        <a href="/daily/author?un=writer"><span class=name>作者</span></a></div>
+        <div id=daily-cont><p>正文</p><div class=detail_statement>平台信息</div></div></div>
+        <div class=target-text>其他问答</div>
+        <script>require.async(['daily:widget/detail/detail'],function(obj){
+        obj.init({id:21,title:'科普',aid:1,focusNum:4,isPreview:'0'});});</script></body>
+        """
+        let issue = try await parse(path,html)
+        XCTAssertEqual(issue.sourceID,"daily/21")
+        XCTAssertEqual(issue.author,"作者")
+        XCTAssertEqual(issue.markdown,"正文")
+        XCTAssertEqual(issue.category,"文章")
+        XCTAssertEqual(try PageAdapter.importedPostURL(html)?.absoluteString,"https://" + path)
+        for bad in [html.replacingOccurrences(of:"id:21",with:"id:42"),
+                    html.replacingOccurrences(of:"'0'",with:"'1'"),
+                    html.replacingOccurrences(of:"'科普'",with:"'别篇'"),html+html] {
+            let failed = try await parse(path,bad)
+            XCTAssertEqual(failed.bodyResult,.failed)
+            XCTAssertTrue(failed.assets.isEmpty)
+        }
+        for query in ["&id=22","&preview=true"] {
+            let bad = try await parse(path+query,html)
+            XCTAssertEqual(bad.bodyResult,.failed)
+        }
+    }
+
+    func testStudioStoriesDoNotUseAnIllustratorAsTheWriter() async throws {
+        let path = "dribbble.com/stories/2025/03/12/design"
+        let html = """
+        <link rel=canonical href="https://\(path)">
+        <div class=dd-hero-inner>Art by Illustrator<header><h1 class=dd-hero-title>Story</h1>
+        <p class=byline>by <a href="/writer">Reporter</a><span class=date>Mar 12, 2025</span></p></header></div>
+        <div id=main><div class=post-full><div class=post-content><p>Design notes</p>
+        <p class=find-more-prompt>Promotion</p></div></div></div>
+        """
+        let article = try await parse(path,html)
+        XCTAssertEqual(article.author,"Reporter")
+        XCTAssertEqual(article.markdown,"Design notes")
+        XCTAssertEqual(article.sourceID,"story/2025/03/12/design")
+        let wrong = try await parse(path+"s",html)
+        XCTAssertEqual(wrong.bodyResult,.failed)
+    }
+
+    func testShowNotesOmitAdsAndThePlayer() async throws {
+        let path = "blog.codepen.io/2025/02/01/22-guest/"
+        let html = """
+        <link rel=canonical href="https://\(path)">
+        <header class=podcast-header><h1>22 Guest</h1></header>
+        <article class="podcast-text status-publish"><p class=wp-block-paragraph>Introduction</p>
+        <ul><li><a href="https://codepen.io/user/pen/abc">Demo</a></li></ul>
+        <audio src="/unknown"></audio><p>Advertisement</p><h2>Transcript</h2></article>
+        """
+        let show = try await parse(path,html)
+        XCTAssertEqual(show.category,"播客")
+        XCTAssertEqual(show.bodyResult,.partial)
+        XCTAssertTrue(show.markdown.contains("user/pen/abc"))
+        XCTAssertFalse(show.markdown.contains("Advertisement"))
+        XCTAssertTrue(show.assets.isEmpty)
+        let other = try await parse(path,html.replacingOccurrences(of:"22-guest",with:"23-other"))
+        XCTAssertEqual(other.bodyResult,.failed)
+    }
+
     func testDatedNewsRequiresArticleAndVisibleClockAgreement() async throws {
         let path = "www.guancha.cn/News/2026_01_02_123.shtml"
         let html = """

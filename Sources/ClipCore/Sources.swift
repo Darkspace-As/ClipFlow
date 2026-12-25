@@ -36,8 +36,8 @@ struct PageAdapter: SourceAdapter {
         switch name {
         case "小红书", "小黑盒", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "百度知道", "Reddit", "腾讯视频", "QQ音乐": return "breadth/1.1"
-        case "腾讯新闻", "观察者网": return "breadth/1.2"
+        case "网易新闻", "Dribbble", "CodePen", "Reddit", "腾讯视频", "QQ音乐": return "breadth/1.1"
+        case "百度知道", "腾讯新闻", "观察者网": return "breadth/1.2"
         case "Chiphell", "雪球": return "breadth/1.3"
         case "快手": return "breadth/1.6"
         case "AllTrails": return "breadth/1.5"
@@ -56,6 +56,7 @@ struct PageAdapter: SourceAdapter {
 
     func contentID(_ url: URL) -> String? {
         guard let definition, PlatformRegistry.match(url)?.id == definition.id else { return nil }
+        if let publication = Publication(url) { return publication.id }
         let host = url.host?.lowercased() ?? ""
         let items = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
         func digits(_ key:String) -> String? {
@@ -227,7 +228,7 @@ struct PageAdapter: SourceAdapter {
                 failure.warnings = ["页面需要登录、验证或已不可用。可分享可见文字或截图。"]
                 return failure
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -241,6 +242,38 @@ struct PageAdapter: SourceAdapter {
                         return c
                     }
                 }
+            }
+            if let url, let article = Publication(url) {
+                guard !restricted, article.id == c.sourceID, let content = try article.read(doc) else {
+                    c.title = name
+                    c.bodyResult = .failed
+                    c.warnings = ["未能确认作品身份或可见正文，请分享原页或选中文字。"]
+                    return c
+                }
+                if let cover = content.cover { _ = md.add(cover,.cover,nil) }
+                c.markdown = try content.blocks.map { try md.render($0) }
+                    .joined(separator:"\n\n").trimmingCharacters(in:.whitespacesAndNewlines)
+                guard !c.markdown.isEmpty else {
+                    c.bodyResult = .failed
+                    c.warnings = ["正文尚未加载，请打开原文后再试。"]
+                    return c
+                }
+                c.title = content.title
+                c.author = content.author
+                c.publishedText = content.stamp
+                c.published = content.stamp.flatMap { ISO8601DateFormatter().date(from:$0) }
+                c.bodyResult = content.partial ? .partial : .saved
+                c.assets = md.assets
+                c.coverage.mode = mode
+                c.coverage.limit = limit
+                if mode != .none { c.coverage.stop = "未采集文章或节目评论" }
+                if content.partial { c.warnings = ["仅收录节目简介和附带的作品链接，未获取音频、转录或代码。"] }
+                return c
+            }
+            if definition?.id == "zhidao", url?.path == "/daily/view" || doc.body()?.hasClass("daily-view") == true {
+                c.bodyResult = .failed
+                c.warnings = ["知道日报缺少唯一的公开文章编号，请核对原址。"]
+                return c
             }
             if definition?.id == "zhidao", let key = c.sourceID, key.contains("/answer/"),
                let answer = key.split(separator:"/").last, try doc.select("#target-content-\(answer)").size() != 1 {

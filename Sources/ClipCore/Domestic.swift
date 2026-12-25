@@ -37,6 +37,12 @@ extension PageAdapter {
                 }
             }
         }
+        if declarations.isEmpty(), doc.body()?.hasClass("daily-view") == true {
+            guard let url = try Publication.dailyIdentity(doc) else {
+                throw Problem("无法核对知道日报的文章编号，请分享原址或选中文字。")
+            }
+            return url
+        }
         if declarations.isEmpty(), try !doc.select(".content.all-txt").isEmpty(),
            let article = try guanchaArticle(doc) { return article.url }
         if declarations.isEmpty(), try doc.title() == "快手", try !doc.select(KuaishouWork.selector).isEmpty() {
