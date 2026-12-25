@@ -37,8 +37,8 @@ struct PageAdapter: SourceAdapter {
         case "小黑盒": return "dom/2.8"
         case "小红书", "酷安": return "dom/2.7"
         case "喜马拉雅": return "rss/1"
-        case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Trakt", "Wikipedia": return "breadth/1.1"
-        case "腾讯新闻", "Reddit": return "breadth/1.2"
+        case "网易新闻", "腾讯视频", "QQ音乐", "Vimeo", "Wikipedia": return "breadth/1.1"
+        case "腾讯新闻", "Reddit", "Trakt": return "breadth/1.2"
         case "Yelp", "eBay", "Chiphell", "雪球", "观察者网": return "breadth/1.3"
         case "Dribbble", "CodePen", "米游社": return "breadth/1.4"
         case "百度知道": return "breadth/1.5"
@@ -96,6 +96,7 @@ struct PageAdapter: SourceAdapter {
             return url.path.wholeMatch(of:#//forum/[a-zA-Z0-9-]+-[0-9]+/topic/[a-zA-Z0-9-]+-([1-9][0-9]{0,17})/?/#).map { "topic/" + $0.1 }
         case "trakt" where host == "forums.trakt.tv":
             return url.path.wholeMatch(of:#//t/[^/]+/([0-9]+)/#).map { "forum/" + $0.1 }
+        case "trakt" where !["trakt.tv","www.trakt.tv","app.trakt.tv","og.trakt.tv"].contains(host): return nil
         case "wechat" where url.path == "/s":
             let account = items.filter { $0.name == "__biz" }
             guard account.count == 1, let key = account[0].value,
@@ -257,7 +258,7 @@ struct PageAdapter: SourceAdapter {
                     }
                 }
             }
-            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay"].contains(site),
+            if let site = definition?.id, ["xueqiu","chiphell","kuaishou","alltrails","behance","codepen","discord","netease-news","guancha","tencent-news","zhidao","dribbble","miyoushe","wikipedia","reddit","yelp","ebay","trakt"].contains(site),
                let url, let key = contentID(url) {
                 // Do not attribute a landing page or another work's metadata to
                 // the original URL when a user supplies a saved HTML file.
@@ -795,7 +796,7 @@ struct PageAdapter: SourceAdapter {
         var displayedCount:Int?
         c.modified = date(meta("article:modified_time") ?? schema.data.str("dateModified").blankNil) ?? c.modified
         if let id = c.sourceID, let url, let site = definition?.id,
-           ["dribbble","yelp","ebay"].contains(site), !id.hasPrefix("topic/") {
+           ["dribbble","yelp","ebay","trakt"].contains(site), !id.hasPrefix("topic/") {
             c.sourceDetails = try pageFacts(doc,url:url,id:id,site:site)
             if site == "dribbble", let stamp = try Self.shotUpload(doc,clip:c) {
                 // The timestamp belongs to an attached video, not the Shot.

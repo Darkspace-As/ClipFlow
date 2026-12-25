@@ -169,7 +169,7 @@ public enum PlatformRegistry {
         .init(97, "imdb", "IMDb", "imdb.com", "imdb.to", "影视", "^/title/(tt[0-9]+)(?=/|$)", "[data-testid=plot] [data-testid=plot-l], [data-testid=storyline-plot-summary], [data-testid=plot], .plot_summary .summary_text"),
         .init(98, "myanimelist", "MyAnimeList", "myanimelist.net", "", "影视", "^/((?:anime|manga)/[0-9]+)(?=/|$)", "[itemprop=description], .synopsis"),
         .init(99, "anilist", "AniList", "anilist.co", "", "影视", "^/((?:anime|manga)/[0-9]+)(?=/|$)", ".description, .description-wrap"),
-        .init(100, "trakt", "Trakt", "trakt.tv", "", "影视", "^/(movies/[^/]+)(?=/|$)", "#overview[itemprop=description], .overview, #summary-wrapper"),
+        .init(100, "trakt", "Trakt", "trakt.tv", "", "影视", "^/(movies/[a-zA-Z0-9_-]+|shows/[a-zA-Z0-9_-]+(?:/seasons/[0-9]+(?:/episodes/[0-9]+)?)?)/?$", "#overview[itemprop=description], .overview, #summary-wrapper"),
         .init(101, "github", "GitHub", "github.com", "git.io", "代码", "^/([^/]+/[^/]+(?:/(?:issues|pull|discussions)/[0-9]+|/commit/[a-f0-9]+)?)$", "#readme article, .repository-readme article, .js-issue-body .comment-body, article.markdown-body"),
         .init(102, "gitlab", "GitLab", "gitlab.com", "", "代码", "^/([^/]+/[^/]+/-/(?:issues|merge_requests)/[0-9]+)(?=/|$)", ".file-content.md, .description .md, .project-description"),
         .init(103, "stackoverflow", "Stack Overflow", "stackoverflow.com", "", "问答", "^/(?:questions|q)/([0-9]+)(?=/|$)", "#question .s-prose, #question .post-text"),

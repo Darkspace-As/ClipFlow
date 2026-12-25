@@ -186,6 +186,10 @@ private final class Probe: WebClient {
                 try require(checked.matches("CC BY-SA 4.0") && checked.markdown.contains("Champ de Mars"))
                 try require(checked.markdown.contains("Tokyo Tower") && checked.author != nil)
                 try require(checked.publishedText != nil && checked.bodyResult == .saved)
+            case ("trakt","movies/kung-fury-2015"):
+                try require(checked.sourceDetails == "导演 David Sandberg · 上映 May 28, 2015 · 片长 31 mins · 类型 Action、Comedy、Fantasy、Science Fiction")
+                try require(checked.matches("David Sandberg") && checked.publishedText == nil)
+                try require(checked.markdown.lowercased().contains("kung fu master"))
             case ("trakt","changelog/rocket-trakt-product-update-november-2026"):
                 try require(checked.title.contains("November 2026") && checked.author == "Trakt")
                 try require(checked.published != nil && checked.category == "文章")

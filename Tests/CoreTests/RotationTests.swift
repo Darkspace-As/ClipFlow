@@ -11,6 +11,31 @@ final class RotationTests: XCTestCase {
         return try await PageAdapter.forURL(source).parse(html:html,url:source,original:source.absoluteString,mode:.none,limit:0)
     }
 
+    func testTraktMovieAndEpisodeScope() async throws {
+        let base = "trakt.tv/shows/example"
+        let episode = base + "/seasons/2/episodes/1"
+        let html = """
+        <meta property="og:url" content="https://\(episode)"><title>One</title>
+        <div id="overview" class="info"><ul class="additional-stats">
+        <li><label>Runtime</label>42 mins<meta itemprop="duration" content="P42M"></li>
+        <li><label>Director</label><a href="/people/person">Person</a></li>
+        <li><label>Genres</label><span itemprop="genre">Drama</span></li></ul>
+        <div id="overview" itemprop="description">A visitor discovers the waiting room is empty.</div></div>
+        <aside><ul class="additional-stats"><li><label>Runtime</label>80 mins</li></ul></aside>
+        """
+        let item = try await parse(episode,html)
+        XCTAssertEqual(item.sourceID,"shows/example/seasons/2/episodes/1")
+        XCTAssertEqual(item.sourceDetails,"导演 Person · 片长 42 mins · 类型 Drama")
+        XCTAssertNil(item.author)
+        let show = try await parse(base,html)
+        XCTAssertEqual(show.bodyResult,.failed)
+        XCTAssertNil(show.sourceDetails)
+        let discussion = try await parse(episode + "/comments",html)
+        XCTAssertNil(discussion.sourceID)
+        let hidden = try await parse(episode,html.replacingOccurrences(of:"<li>",with:"<li hidden>"))
+        XCTAssertNil(hidden.sourceDetails)
+    }
+
     func testTraktChangelogIsolatedFromFilmsAndIndex() async throws {
         let path = "roadmap.trakt.tv/changelog/watch-list"
         let html = """

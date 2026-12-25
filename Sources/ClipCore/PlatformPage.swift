@@ -706,6 +706,9 @@ extension PageAdapter {
         func one(_ css:String, _ attribute:String? = nil) throws -> String? {
             let nodes = try doc.select(css)
             guard nodes.size() == 1, let node = nodes.first() else { return nil }
+            return try visible(node,attribute)
+        }
+        func visible(_ node:Element,_ attribute:String? = nil) throws -> String? {
             var cursor:Element? = node
             while let current = cursor {
                 if current.hasAttr("hidden") || current.field("aria-hidden") == "true" ||
@@ -719,6 +722,39 @@ extension PageAdapter {
         }
         var facts:[String] = []
         switch site {
+        case "trakt" where id.hasPrefix("movies/") || id.hasPrefix("shows/"):
+            // Film credits belong to this overview, never to the cast carousel,
+            // a related film or the person who posted a review.
+            let list = "#overview.info ul.additional-stats"
+            guard try doc.select(list).size() == 1,
+                  try doc.select("#overview[itemprop=description]").size() == 1 else { return nil }
+            var fields = [String:String]()
+            var seen = Set<String>()
+            for row in try doc.select(list + " > li") {
+                guard let label = try row.select("label").first()?.text(),
+                      ["Director","Released","Runtime","Genres"].contains(label) else { continue }
+                guard seen.insert(label).inserted else { fields.removeValue(forKey:label); continue }
+                guard try visible(row) != nil else { continue }
+                switch label {
+                case "Director":
+                    let people = try row.select("a[href^=/people/]")
+                    if people.size() == 1, let link = people.first(), let person = try visible(link) {
+                        fields[label] = "导演 " + person
+                    }
+                case "Released":
+                    let date = row.ownText()
+                    if date.wholeMatch(of:#/[A-Za-z]{3,9} [0-9]{1,2}, [0-9]{4}/#) != nil {
+                        fields[label] = "上映 " + date
+                    }
+                case "Runtime":
+                    let length = row.ownText()
+                    if length.wholeMatch(of:#/[1-9][0-9]{0,3} mins?/#) != nil { fields[label] = "片长 " + length }
+                default:
+                    let tags = try row.select("span[itemprop=genre]").compactMap { try visible($0) }
+                    if !tags.isEmpty { fields[label] = "类型 " + tags.joined(separator:"、") }
+                }
+            }
+            facts = ["Director","Released","Runtime","Genres"].compactMap { fields[$0] }
         case "ebay" where url.path.hasPrefix("/itm/"):
             guard try one("#descItemNumber") == id else { return nil }
             if let condition = try one("#mainContent #vi-itm-cond[itemprop=itemCondition]") {
