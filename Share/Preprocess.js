@@ -83,6 +83,11 @@ var ExtensionPreprocessingJS = {
           n.setAttribute("aria-label",n.title)
         }
         for (const a of Array.from(n.attributes)) {
+          // Keep only visible post fields used for disambiguating the native
+          // parser's target. Do not copy the component's arbitrary state.
+          if (n.matches("shreddit-post") && ["author","created-timestamp","post-title"].includes(a.name)) continue
+          if (a.name === "slot" && a.value === "text-body" && n.closest("shreddit-post")) continue
+          if (n.matches(".card-wrap") && ["mid","data-mid"].includes(a.name) && /^\d{1,30}$/.test(a.value)) continue
           if (!keep.has(a.name) || (a.name === "content" && !n.matches("[itemprop=datePublished],[itemprop=url]") &&
               !/^(og:|article:|author|description)/i.test(n.name || n.getAttribute("property") || ""))) {
             n.removeAttribute(a.name)

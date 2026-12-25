@@ -2,7 +2,7 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 88 项，其中 Swift 直接联网 71 项，真实输入回放 17 项。部分可用 1 项，受限阻塞 27 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 88 项，其中 Swift 直接联网 71 项，真实输入回放 17 项。部分可用 2 项，受限阻塞 26 项。实存正文图、封面或缩略图的来源 26 项，共 71 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 ## 批次
 
@@ -135,7 +135,7 @@
 |108|CodePen |codepen|codepen.io|cdpn.io|代码|受限阻塞|`^/[^/]+/(?:pen\|full\|details)/([A-Za-z0-9]+)(?=/\|$)`|
 |109|Steam Community |steam|steamcommunity.com|—|游戏|基础适配已验证|`查询参数或保留网址`|
 |110|itch.io |itch|itch.io|—|游戏|基础适配已验证|`^/([^/]+)$`|
-|111|Google Maps |google-maps|maps.google.com google.com/maps www.google.com/maps|maps.app.goo.gl goo.gl/maps|地点|受限阻塞|`查询参数或保留网址`|
+|111|Google Maps |google-maps|maps.google.com google.com/maps www.google.com/maps|maps.app.goo.gl goo.gl/maps|地点|部分可用|`查询参数或保留网址`|
 |112|TripAdvisor |tripadvisor|tripadvisor.com tripadvisor.co.uk tripadvisor.cn tripadvisor.jp|—|旅行|受限阻塞|`^/((?:Hotel\|Restaurant\|Attraction)_Review-g[0-9]+-d[0-9]+)-`|
 |113|Yelp |yelp|yelp.com|yelp.to|地点|受限阻塞|`^/biz/([^/]+)(?=/\|$)`|
 |114|Amazon |amazon|amazon.com amazon.cn amazon.co.jp amazon.co.uk amazon.ca amazon.de amazon.fr amazon.in amazon.it amazon.es amazon.com.au|amzn.to a.co amzn.asia|商品|基础适配已验证|`/(?:dp\|gp/product)/([A-Z0-9]{10})(?=/\|$)`|

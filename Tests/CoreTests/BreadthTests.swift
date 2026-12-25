@@ -206,6 +206,58 @@ final class BreadthTests:XCTestCase {
         }
     }
 
+    func testLoadedPostSelectionAndGates() async throws {
+        func capture(_ link:String, _ html:String) async throws -> Clip {
+            let url = URL(string:"https://" + link)!
+            return try await PageAdapter.forURL(url).parse(html:html,url:url,original:url.absoluteString,mode:.none,limit:0)
+        }
+        let reddit = """
+        <shreddit-post id="t3_wrong" author="Other"><div slot="text-body">Unrelated</div></shreddit-post>
+        <shreddit-post id="t3_abc" author="Green" post-title="Nature" created-timestamp="2025-01-01T12:12:12Z">
+        <div slot="text-body">Tree</div></shreddit-post>
+        """
+        let post = try await capture("www.reddit.com/r/news/comments/abc/story/",reddit)
+        XCTAssertEqual(post.markdown,"Tree")
+        XCTAssertEqual(post.author,"Green")
+        XCTAssertEqual(post.title,"Nature")
+        XCTAssertNotNil(post.published)
+        let miss = try await capture("www.reddit.com/r/news/comments/abd/story/",reddit)
+        XCTAssertEqual(miss.bodyResult,.failed)
+        let cards = """
+        <div class=card-wrap mid=200><a class=name>其他</a><div class=weibo-text>推荐</div></div>
+        <div class=card-wrap mid=201><a class=name>作者</a><div class=weibo-text>原帖</div></div>
+        """
+        let status = try await capture("m.weibo.cn/detail/201",cards)
+        XCTAssertEqual(status.markdown,"原帖")
+        XCTAssertEqual(status.author,"作者")
+        let denied = try await capture("mp.weixin.qq.com/mp/wappoc_appmsgcaptcha","<div id=js_content>请验证</div>")
+        XCTAssertEqual(denied.bodyResult,.failed)
+        let link = "mp.weixin.qq.com/s?__biz=ABCDEF%3D%3D&mid=10&idx=2&sn=ignored"
+        let article = try await capture(link,"<div id=js_content>内容</div><span id=publish_time>2025-03-01 10:46</span>")
+        XCTAssertEqual(article.sourceID,"article/ABCDEF==/10/2")
+        XCTAssertNotNil(article.published)
+        let bad = try await capture(link+"&idx=3","<div id=js_content>内容</div>")
+        XCTAssertNil(bad.sourceID)
+        let tieba = try await capture("tieba.baidu.com/p/123","<h1 class=core_title_txt>楼主</h1><div class=d_post_content>首帖</div><div class=d_post_content>回复</div>")
+        XCTAssertEqual(tieba.title,"楼主")
+        XCTAssertEqual(tieba.markdown,"首帖")
+        let video = try await capture("www.kuaishou.com/short-video/abc","<div class=video-detail><span class=user-name>甲</span><div class=video-desc>说明</div></div>")
+        XCTAssertEqual(video.markdown,"说明")
+        XCTAssertEqual(video.author,"甲")
+    }
+
+    func testMapShareLabelsAreNotPlaceIdentities() {
+        let path = "https://www.google.com/maps/"
+        func label(_ value:String) -> String? { PageAdapter.mapLabel(URL(string:path + value)!) }
+        XCTAssertEqual(label("place/Eiffel+Tower/@48,2,16z"),"Eiffel Tower")
+        XCTAssertEqual(label("search/?api=1&query=A%2BB+Cafe"),"A+B Cafe")
+        XCTAssertNil(label("search/?api=1&query=A&query=B"))
+        XCTAssertNil(label("place/@48,2,16z"))
+        XCTAssertNil(label("place/invalid%0Alabel"))
+        let link = URL(string:path + "search/?api=1&query=Park")!
+        XCTAssertNil(PageAdapter.forURL(link).contentID(link))
+    }
+
     func testOfficialPostCardsRequireMatchingSourceAndDropEmbedScripts() async throws {
         func parse(_ data:Data, _ source:URL) async throws -> Clip {
             let result = try XCTUnwrap(EmbedCard.decode(data,source:source))

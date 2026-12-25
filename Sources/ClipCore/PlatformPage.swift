@@ -29,10 +29,34 @@ extension PageAdapter {
     func blockedPage(_ doc:Document, title:String, url:URL?) throws -> Bool {
         let heading = title.lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
         let path = url?.path.lowercased() ?? ""
+        if ["/mp/wappoc_appmsgcaptcha","/mp/verifycode"].contains(path) { return true }
         if ["login","signin","sign-in","accounts/login","account/login","passport/login","checkpoint","captcha","404","auth/login","challenge","sorry","wappass"].contains(where:{ path == "/" + $0 || path.hasPrefix("/" + $0 + "/") }) { return true }
-        if ["验证码_","sina visitor system","请登录","用户登录","访问验证","访问异常","访问过于频繁","安全验证","安全中心 - 验证","百度安全验证","系统繁忙","出错啦","页面不存在","内容已删除","风险提示","security check","robot check","attention required","just a moment","access denied","log in to","sign in to","login •","sign up or log in","you've been blocked","page not found","verify you are human","403 forbidden","404 not found","something went wrong"].contains(where:heading.hasPrefix) { return true }
+        if ["验证码_","sina visitor system","微博访客系统","环境异常","请登录","用户登录","访问验证","访问异常","访问过于频繁","安全验证","安全中心 - 验证","百度安全验证","系统繁忙","出错啦","页面不存在","内容已删除","风险提示","security check","robot check","attention required","just a moment","access denied","log in to","sign in to","login •","sign up or log in","you've been blocked","page not found","verify you are human","403 forbidden","404 not found","something went wrong"].contains(where:heading.hasPrefix) { return true }
         if ["登录","login","sign in","log in","验证码","captcha","403","404","error","robot or human?"].contains(heading) { return true }
         return try !doc.select("#challenge-running, #challenge-stage, #captcha-container, #biliMainCaptcha, .geetest_panel, .access-denied, .paywall-overlay, [data-testid=paywall]").isEmpty()
+    }
+
+    /// Safari can include suggested posts in the same snapshot. Bind before
+    /// reading either the first byline or body, even when only one post is present.
+    func scopeSharedPost(_ doc:Document,id:String?) throws -> Bool {
+        guard let id else { return true }
+        switch definition?.id {
+        case "reddit":
+            let posts = try doc.select("shreddit-post").array()
+            guard !posts.isEmpty else { return true }
+            let matches = posts.filter { $0.field("id")?.lowercased() == "t3_" + id.lowercased() }
+            if matches.isEmpty { return posts.count == 1 && posts[0].field("id") == nil }
+            guard matches.count == 1 else { return false }
+            for node in posts where node !== matches[0] { try node.remove() }
+        case "weibo" where id.wholeMatch(of:#/[0-9]+/#) != nil:
+            let cards = try doc.select(".card-wrap").array().filter { (try? !$0.select(".weibo-text,.WB_text,.detail_wbtext").isEmpty()) == true }
+            guard cards.contains(where:{ $0.hasAttr("mid") || $0.hasAttr("data-mid") }) else { return true }
+            let matches = cards.filter { ($0.field("mid") ?? $0.field("data-mid")) == id }
+            guard matches.count == 1 else { return false }
+            for node in cards where node !== matches[0] { try node.remove() }
+        default: break
+        }
+        return true
     }
 
     func byline(_ doc:Document) throws -> String? {
@@ -62,6 +86,30 @@ extension PageAdapter {
 }
 
 extension PageAdapter {
+    /// A Maps URL can name a place even when the web response is only a JS shell.
+    /// A search term or viewport centre is not a verified address or location.
+    static func mapLabel(_ url:URL) -> String? {
+        guard PlatformRegistry.match(url)?.id == "google-maps",
+              ["google.com","www.google.com","maps.google.com"].contains(url.host),
+              let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else { return nil }
+        let segments = parts.percentEncodedPath.split(separator:"/")
+        var value:String?
+        if segments.count >= 3 && segments[0] == "maps" && segments[1] == "place" {
+            value = segments[2].replacingOccurrences(of:"+",with:" ").removingPercentEncoding
+        } else if url.path == "/maps/search" {
+            var query = parts
+            query.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%20")
+            let items = query.queryItems ?? []
+            let terms = items.filter { $0.name == "query" }
+            guard items.filter({ $0.name == "api" }).map(\.value) == ["1"], terms.count == 1 else { return nil }
+            value = terms[0].value
+        }
+        guard let label = value?.blankNil, label.count <= 200, !label.hasPrefix("@"),
+              label.rangeOfCharacter(from:.controlCharacters) == nil, !label.contains("://"),
+              !label.contains("/"), !label.contains("<"), !label.contains(">") else { return nil }
+        return label
+    }
+
     func looksLikeHome(_ title:String) -> Bool {
         let value = title.lowercased()
         if definition?.id == "kuaishou", ["短视频-快手","快手短视频"].contains(value) { return true }

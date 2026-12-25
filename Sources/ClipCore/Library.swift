@@ -409,6 +409,12 @@ public actor Library {
             c.sharedText = text
             if !options.sourceOnly { PageAdapter.forURL(link).applyShareText(text,to:&c) }
         }
+        if let link, c.bodyResult == .failed, c.markdown.isEmpty, c.sharedText == nil || c.title == link.host,
+           let label = PageAdapter.mapLabel(link) {
+            c.title = label
+            c.provenance = "分享链接中的地点或搜索词"
+            c.warnings.append("名称来自网址，未取得地点详情。")
+        }
         if let prior = try entries().first(where:{ $0.identity == c.identity }) {
             c.item = prior.item
             c.personal = prior.personal

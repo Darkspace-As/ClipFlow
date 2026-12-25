@@ -57,13 +57,20 @@ struct PageAdapter: SourceAdapter {
             return value
         }
         switch definition.id {
+        case "wechat" where url.path == "/s":
+            let account = items.filter { $0.name == "__biz" }
+            guard account.count == 1, let key = account[0].value,
+                  key.wholeMatch(of:#/[A-Za-z0-9_+-]{4,100}={0,2}/#) != nil,
+                  let mid = digits("mid"), let index = digits("idx") else { return nil }
+            return "article/\(key)/\(mid)/\(index)"
         case "toutiao" where host == "baike.toutiao.com":
             return url.path.wholeMatch(of:#//detail/[0-9]+/[0-9]+/[0-9]+/#).map { String($0.output.dropFirst()) }
         case "nga" where url.path == "/read.php": return digits("tid")
         case "twitch" where host == "clips.twitch.tv" && url.pathComponents.count == 2 && url.path != "/embed":
             return "clip/" + url.lastPathComponent
         case "google-maps":
-            guard let place = items.first(where:{ ["query_place_id","destination_place_id"].contains($0.name) })?.value,
+            let places = items.filter { $0.name == "query_place_id" }
+            guard places.count == 1, let place = places.first?.value,
                   place.wholeMatch(of:#/[A-Za-z0-9_-]{5,256}/#) != nil,
                   url.path == "/maps/search" else { return nil }
             return "place/" + place
@@ -170,11 +177,19 @@ struct PageAdapter: SourceAdapter {
                 c.assets = md.assets
                 return c
             }
+            if try !scopeSharedPost(doc,id:c.sourceID) {
+                c.title = url?.host ?? name
+                c.bodyResult = .failed
+                c.warnings = ["无法确认页面中的目标帖子，请分享单条原文或选中文字。"]
+                return c
+            }
             let heading = get("title") ?? get("h1")
             if meta("og:title") == nil {
                 c.title = meta("twitter:title") ?? schema.data.str("name").blankNil ?? heading ?? c.title
             }
             switch definition?.id {
+            case "reddit": c.title = get("shreddit-post","post-title") ?? c.title
+            case "tieba": c.title = get(".core_title_txt") ?? c.title
             case "pixiv": c.title = meta("twitter:title") ?? c.title
             case "tumblr": c.title = heading ?? c.title
             case "amazon":
@@ -200,7 +215,12 @@ struct PageAdapter: SourceAdapter {
         c.publishedText = meta("article:published_time") ?? schema.data.str("datePublished").blankNil
         if schema.data.str("@type") == "VideoObject" { c.uploadedText = schema.data.str("uploadDate").blankNil }
         if broad {
-            if definition?.id == "3839" { c.publishedText = c.publishedText ?? get(".artInfo .sp1") }
+            switch definition?.id {
+            case "reddit": c.publishedText = c.publishedText ?? get("shreddit-post","created-timestamp")
+            case "weibo": c.publishedText = c.publishedText ?? get(".card-wrap time[datetime]","datetime") ?? get(".weibo-top .time")
+            case "3839": c.publishedText = c.publishedText ?? get(".artInfo .sp1")
+            default: break
+            }
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
             c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
@@ -380,7 +400,7 @@ struct PageAdapter: SourceAdapter {
             }
         }
         c.published = red?.published ?? date(c.publishedText) ?? c.published
-        if c.published == nil, domestic { c.published = Self.localTime(c.publishedText) }
+        if c.published == nil, domestic || ["wechat","weibo","tieba"].contains(definition?.id) { c.published = Self.localTime(c.publishedText) }
         let unique = Comments.merging([],with:visible)
         if unique.detached { c.warnings.append("部分回复关系异常，已保留内容并解除无效关联。") }
         (c.comments,c.coverage) = await Comments.collect(mode:mode,limit:limit,budget:1) { _ in
