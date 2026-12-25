@@ -4,7 +4,15 @@
 
 **平台广度开发分支 `feat/clipflow-platform-breadth-first`，最低 iOS / iPadOS 17。** 从重构分支的 `74d4e0c` 接续。新界面使用收藏、分类、搜索和独立收录按钮，iPad 增加分栏。当前重构通过 Linux Swift 核心回归，未用 Xcode 编译，也未生成新版 IPA。参见[重构范围](docs/rebuild/PRODUCT_SPEC.md)、[状态表](docs/rebuild/STATUS.md)、[本轮验证](docs/rebuild/VALIDATION.md)与[接手说明](docs/rebuild/HANDOFF.md)。
 
-## 120 个目标来源
+## 产品化进度
+
+[任务看板](docs/PROGRESS.md) · [构建与签名](docs/BUILD.md) · [真实内容等级](docs/PLATFORM_MATRIX.md) · [已知问题](docs/KNOWN_ISSUES.md) · [下一步](docs/ROADMAP.md)
+
+原有 120 个来源与新清单合并后共有 129 个入口，其中 70 个有 L2 样本证据。以能保存并恢复可读内容的单项样本作为 L2 依据。下列旧记录中的直连次数、链接识别和元数据统计不能换算为 L2。
+
+<details>
+<summary>此前 120 项的分批验证记录与限制</summary>
+
 
 粘贴或分享作品链接即可自动识别，首页保持原有导航。2026-12-25 已登记 120 项，116 项接入网页提取，4 项仅接收主动提供的材料。116 项通过样本解析与核心库归档。其中 90 项主样本有 Swift 直连记录，另有 5 项原页 HTML、18 项历史原站 HTML 和 3 项浏览器 DOM 回放。52 项通过样本仅取得简介等部分内容。文本回放、选文与主动输入单列。微信视频号、朋友圈、QQ 空间和 Discord 仍缺本人授权样本。详情见[平台登记表](docs/platforms/PLATFORM_REGISTRY.md)、[字段矩阵](docs/platforms/COVERAGE_MATRIX.csv)、[限制与降级](docs/platforms/LIMITATIONS.md)和[复核步骤](docs/platforms/BREADTH_FIRST_PLAN.md)。
 
@@ -32,6 +40,8 @@ NGA 论坛帖、小黑盒论坛帖、百度知道问答、Dribbble 设计稿、T
 
 [最近 30 项复查](docs/platforms/ROUND_CHECKS.jsonl)新增腾讯视频和 Google Maps 两份真实浏览器页面回放。另有 8 份原站公开文本投影经分区解析，1 份雪球公开 PDF 直连并按字节恢复，均单列部分可用。[前轮的 17 个主动输入](docs/platforms/SHARE_CHECKS.jsonl)保留原证据，选文、转载、手动输入均不计入自动提取。
 
+</details>
+
 ## 改造前的基线与历史验证
 
 已实现原生 App 与分享扩展、公开页面提取、Safari 当前页面预处理、图片 OCR、收件箱与版本快照、搜索、目录和 ZIP 往返。115 有正式接口适配代码和可替换的测试服务，尚未完成真实授权及上传验收。社交平台按可访问输入逐项提取，未验证完整平台覆盖。测试范围见[验收记录](docs/ACCEPTANCE.md)。
@@ -51,9 +61,9 @@ NGA 论坛帖、小黑盒论坛帖、百度知道问答、Dribbble 设计稿、T
 第一次构建需要访问 Swift Package 依赖。以下命令在 macOS 仓库根目录执行。
 
 ```sh
-git switch refactor/clipflow-liquid-glass
+git switch feat/clipflow-platform-breadth-first
 # 本机检查模拟器 build-for-testing 和无签名设备 Release，报告保留在临时目录
-bash Scripts/check-apple.sh
+bash Scripts/check-apple.sh --ui
 xcodebuild -list -project ClipFlow.xcodeproj
 xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -94,6 +104,8 @@ CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow-iCloud.entitlements
 3. 点入预览，核对缺失、标题、收藏夹、标签和用户补充，再保存到本机。断网重启后到「搜索」查找。默认重新采集会另存快照，同一条目可在阅读页切换保存版本。
 4. 阅读页右上角可以导出 Markdown 目录或 ZIP。通过「收录 → 导入 → 恢复单条 ZIP 或归档目录」选择原目录或原 ZIP 恢复。ZIP 更适合跨设备传输。
 5. 配置 115 后在设置中扫码并选定目录。在预览时勾选上传或从阅读页排队。任务页可暂停、重试与取回核验。重新扫码后请确认目标目录并重新排队，旧任务不会沿用新授权。上传会包含笔记、标签、来源参数及实际附件，请先确认范围。
+
+多选可导出或归档到 115。收藏页的「视图与筛选 → 导出 Markdown ZIP」可导出当前列表、文件夹筛选结果或全部可见收藏。解压后打开 index.md。恢复单篇请选择对应文章的目录。需要保留所有版本和隐藏记录时使用整库备份。
 
 ### 新界面与归档
 
