@@ -2,23 +2,25 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 106 项，其中 Swift 直接联网 72 项，真实输入回放 34 项。部分可用 6 项，受限阻塞 4 项。实存正文图、封面或缩略图的来源 28 项，共 74 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 108 项，其中 Swift 直接联网 81 项，真实输入回放 27 项。部分可用 5 项，受限阻塞 3 项。实存正文图、封面或缩略图的来源 29 项，共 98 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
 [主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
-回放主证据分为原页 HTML 16 项、第三方测试库历史原站 HTML 13 项、实页 DOM 4 项和官方 JSON 1 项。基础闭环中的 42 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
+回放主证据分为原页 HTML 8 项、第三方测试库历史原站 HTML 13 项、实页 DOM 5 项和官方 JSON 1 项。基础闭环中的 44 项仅取得介绍、摘要等部分正文。这里的“已验证”指样本提取与归档，不能据此推算当前直连可用率。
 
-[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[本次轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。另有 13 个[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+[前轮记录](ROUND_CHECKS.jsonl)中的 8 项原站公开文本投影与 1 项 PDF 原件单列，不充抵帖子正文。[28 项轮换](ROTATION_CHECKS.jsonl)保留 28 个缺口的限制、历史样本仓库与版本、字节数、校验值及两种订阅的复核结果。另有 13 个[只导入 HTML 文件](DOCUMENT_INPUTS.tsv)的断网测试，未预填原文网址，恢复后核对原件字节。每个来源只计一种主证据。
+
+[本次直连复核](DIRECT_CHECKS.jsonl)覆盖前轮 14 个缺口与 34 个回放来源，新增 9 项 Swift 直连，另有 1 项历史原站 HTML 和 1 项可见文本投影。文本不计入通过。主证据以各自的样本为准，先前图片实存结果不转记到新的直连报告。另测了一份不同的贴吧首楼 HTML，独立文件导入及原件恢复通过。
 
 ## 批次
 
 |批次|平台|通过数|
 |---|---|---|
-|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|10/12|
+|01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|11/12|
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|9/12|
 |03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|11/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|12/12|
-|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|10/12|
+|05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|11/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|12/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|10/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|12/12|
@@ -37,7 +39,7 @@
 |04|哔哩哔哩 |bilibili|bilibili.com|b23.tv bili2233.cn|视频|基础适配已验证|`^/((?:video/(?:BV[A-Za-z0-9]+\|av[0-9]+)\|read/cv[0-9]+\|bangumi/play/ep[0-9]+))(?=/\|$)`|
 |05|微博 |weibo|weibo.com weibo.cn|—|帖子|基础适配已验证|`^/(?:detail\|status\|[0-9]+)/([a-zA-Z0-9]+)(?=/\|$)`|
 |06|知乎 |zhihu|zhihu.com|—|问答|基础适配已验证|`^/(?:en/)?(question/[0-9]+(?:/answer/[0-9]+)?\|p/[0-9]+\|answer/[0-9]+)(?=/\|$)`|
-|07|百度贴吧 |tieba|tieba.baidu.com tieba.com|—|讨论|部分可用|`^/p/([0-9]+)(?=/\|$)`|
+|07|百度贴吧 |tieba|tieba.baidu.com tieba.com|—|讨论|基础适配已验证|`^/p/([0-9]+)(?=/\|$)`|
 |08|豆瓣 |douban|douban.com|—|书影音|基础适配已验证|`^/((?:(?:book\|movie\|music)/)?(?:subject\|review\|note\|group/topic\|doulist)/[0-9]+)(?=/\|$)`|
 |09|酷安 |coolapk|coolapk.com coolapk.cn|—|图文|基础适配已验证|`^/feed/([0-9]+)(?:/\|$)`|
 |10|小黑盒 |heybox|xiaoheihe.cn heybox.cn|—|图文|基础适配已验证|`/(?:link\|bbs\|share/detail)/([a-fA-F0-9]+)(?:/\|$)`|
@@ -60,7 +62,7 @@
 |27|米游社 |miyoushe|miyoushe.com mys.mihoyo.com|—|帖子|基础适配已验证|`^/([a-z]+/article/[0-9]+)(?=/\|$)`|
 |28|机核 |gcores|gcores.com|—|文章|基础适配已验证|`^/((?:articles\|radios\|videos)/[0-9]+)(?=/\|$)`|
 |29|即刻 |jike|okjike.com|—|帖子|基础适配已验证|`^/(?:originalPosts\|originalPost)/([a-f0-9]+)(?=/\|$)`|
-|30|LOFTER |lofter|lofter.com|—|图文|受限阻塞|`^/post/([A-Za-z0-9_]+)(?=/\|$)`|
+|30|LOFTER |lofter|lofter.com|—|图文|基础适配已验证|`^/post/([A-Za-z0-9_]+)(?=/\|$)`|
 |31|简书 |jianshu|jianshu.com|—|文章|基础适配已验证|`^/p/([a-f0-9]+)(?=/\|$)`|
 |32|少数派 |sspai|sspai.com|—|文章|基础适配已验证|`^/post/([0-9]+)(?=/\|$)`|
 |33|V2EX |v2ex|v2ex.com|—|讨论|基础适配已验证|`^/t/([0-9]+)(?=/\|$)`|
