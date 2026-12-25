@@ -1,5 +1,15 @@
 # 验证记录 · 2026-12-25
 
+## 视频作品、游戏资料与五类原作品
+
+基线 `1038183`。Windows 和 WSL Linux Swift 6.1.2。[逐来源证据](../platforms/LINK_CHECKS.jsonl)与[复核步骤](../platforms/BREADTH_FIRST_PLAN.md)对应 `9038d2d`。
+
+- 24 个仅回放平台加 5 个原作品类型。其中 21 个来源共 23 个不同输入地址进入 Swift 联网探针，6 个来源在地址预检查中止，2 个保留已有检索限制。Vimeo 与小黑盒游戏资料分别保存首测及改动后的联网结果，不重复计数。四个本人提供入口未请求。
+- 两份直连结果分别核对预览、持久化、重开、检索、分类、Markdown、ZIP、独立库恢复和附件字节。Vimeo 实存 1/1，另取同一官方响应做断网复核。小黑盒实存 12/12，同次 HTML 额外验证独立文件导入。五种原作品仅复核留存页面，联网未取得目标正文。
+- 断网对照通过本轮 13 项、前两轮 10 和 8 项。另通过 114 项主样本回放、22 份原有独立文件导入。新 CLI 样本选择核对了小黑盒独立导入和 Vimeo JSON 回放。矩阵全量检查通过。
+- Debug 与 Release 各 212 项通过。W3C 文章七进程检查通过，联网预览、保存 17,746 字符和 1/2 图片，隔离网络后搜索、导出、在独立资料区恢复并重开。保留 ZIPFoundation 的 PrivacyInfo.xcprivacy 资源警告。
+- 工程静态检查、Swift 语法解析、Safari JS 和 shell 语法、分享扩展临时附件 80 项模拟通过。Apple 环境检查退出码 2，缺 Xcode 和 iOS SDK。iOS 编译、模拟器、签名、真机、Safari 实际分享和 115 授权未执行。
+
 ## 社区内容及原作品复查
 
 基线 `9aa6315`，功能提交 `ec76762`，验证工具与样本 `32fd6c6`。Windows 与 WSL Linux Swift 6.1.2。详见[逐来源收据](../platforms/PUBLIC_CHECKS.jsonl)和[限制](../platforms/LIMITATIONS.md)。

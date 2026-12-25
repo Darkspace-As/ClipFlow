@@ -219,3 +219,11 @@ CLIPFLOW_REPORT_FILE="$dir/120-pic.json" CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPF
 - 可在 Linux 核心库环境执行 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/113-new.json" bash docs/verification/breadth.sh 113`。复测 eBay 时将文件名和编号都换成 115。报告目录须存在，文件名须为新名称。五个补充类型均复用同一 CLI。
 - 保有本轮外部验证目录时运行 `python3 Scripts/platforms.py --check-public "$archive"`，核对地址检查、失败收据、直连收据、原始响应字节及摘要。用 `python3 docs/verification/direct.py "$archive" "$probe" --public` 在隔离网络下复查 10 项。113、115 使用同次直连的 HTML，50、89、108 使用历史原始 HTML。每份分别按网址回放和独立导入，不增加直连计数。原页保留在本机，仓库只保存公开地址、结果及摘要。
 - 下一轮筛选 24 个仅回放来源。优先尝试新公开内容、明确可用的官方入口或网络条件已有变化的原作品。5 个补充类型的主作品仍单独核验。
+
+## 视频、游戏与原作品 · 2026-12-25
+
+从 `1038183` 轮换 24 个仅回放来源及 5 种原作品，见[链接核对](LINK_CHECKS.jsonl)。记录的 `before` 为原先主样本证据，`primary` 只升级同一个主样本，`direct` 只增加补充内容。矩阵“本轮主类型请求”按本次请求填写，“分类型历史说明”保留以前的观察。初次请求的 `attempted` 表示是否尝试下载图片。网站访问与是否取得正文分别看 transport 和 body。
+
+- 仅在允许联网时，用新文件名运行 `CLIPFLOW_LIVE=1 CLIPFLOW_REQUIRE_BODY=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/vimeo.json" bash docs/verification/breadth.sh 81`。小黑盒公开游戏资料用 `CLIPFLOW_FORMAT=1 CLIPFLOW_LIVE=1 CLIPFLOW_IMAGES=1 CLIPFLOW_REPORT_FILE="$dir/game.json" bash docs/verification/breadth.sh 10`。输出目录须存在。新结果单独保存，失败时保留旧证据。
+- 仓库内运行 `python3 Scripts/platforms.py --check` 校验生成文件。持有外部输入与原始收据时运行 `python3 Scripts/platforms.py --check-links "$archive"`。用 `python3 docs/verification/direct.py "$archive" "$probe" --links` 比较 81.json 和编号 10、50、89、108、113、115 的 HTML。13 项隔离检查包括一次官方 JSON 回放与六次 HTML 回放及六次独立导入。原始文件留在本机。
+- 下一批按“平台直连范围”筛选 22 个仅回放来源和 6 个仅补充类型直连来源。有新公开样本或访问条件变化再核对。
