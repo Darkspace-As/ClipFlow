@@ -189,6 +189,31 @@ final class DriveTests:XCTestCase {
         do { try await second.run(conflict.id); XCTFail() } catch {}
         XCTAssertEqual(storage.uploads.count,2)
     }
+    func testIncrementalQueueRespectsGrantFolderAndPersonalEdits() async throws {
+        let storage = FakeStorage(root.at("remote"))
+        var clip = Clip()
+        func package(_ value:Clip) throws -> URL {
+            let dir = root.at(UUID().uuidString)
+            try BundleIO.write(value,files:root,to:dir)
+            let url = dir.appendingPathExtension("zip")
+            try BundleIO.zip(dir,to:url)
+            return url
+        }
+        let initial = try await Outbox(root:root,storage:storage).enqueue(clip,archive:package(clip),parent:"1",reuse:true)
+        let box = Outbox(root:root,storage:storage)
+        let same = try await box.enqueue(clip,archive:package(clip),parent:"1",reuse:true)
+        XCTAssertEqual(same.id,initial.id)
+        let other = try await box.enqueue(clip,archive:package(clip),parent:"2",reuse:true)
+        XCTAssertNotEqual(other.id,initial.id)
+        clip.personal.notes = "后来补充"
+        let changed = try await box.enqueue(clip,archive:package(clip),parent:"1",reuse:true)
+        XCTAssertNotEqual(changed.id,same.id)
+        storage.grant = UUID()
+        let switched = try await box.enqueue(clip,archive:package(clip),parent:"1",reuse:true)
+        XCTAssertNotEqual(switched.id,changed.id)
+        XCTAssertTrue(storage.uploads.isEmpty)
+    }
+
     func testNewGrantCannotResumePreviousUpload() async throws {
         let storage = FakeStorage(root.at("remote"))
         let outbox = Outbox(root:root,storage:storage)

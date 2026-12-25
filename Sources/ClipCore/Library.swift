@@ -721,15 +721,30 @@ public actor Library {
         return clip
     }
 
+    /// Do not send a stale selection after the user hid or deleted it.
+    public func exportForUpload(_ selected:Clip) throws -> URL {
+        try recoverPendingBackup()
+        let file = personal(selected.item)
+        let current = try fm.fileExists(atPath:file.path) ? file.read(Personal.self) : saved(selected.id).at("metadata.json").read(Clip.self).personal
+        var expected = selected.personal
+        expected.firstCollectedAt = current.firstCollectedAt
+        expected.lastCollectedAt = current.lastCollectedAt
+        guard !selected.isTrashed, expected == current else { throw Problem("收藏已更改，请刷新后重新选择归档内容。") }
+        return try export(selected,zipped:true)
+    }
+
     public func export(_ clip:Clip, zipped:Bool) throws -> URL {
         let temp = fm.temporaryDirectory.at(UUID().uuidString)
         let folder = temp.at("ClipFlow-" + clip.id.uuidString)
+        var handedOff = false
+        defer { if !handedOff { try? fm.removeItem(at:temp) } }
         _ = try BundleIO.check(saved(clip.id))
         try BundleIO.write(clip,files:saved(clip.id),to:folder)
-        if !zipped { return folder }
+        if !zipped { handedOff = true; return folder }
         let zip = folder.appendingPathExtension("zip")
         try BundleIO.zip(folder,to:zip)
         try fm.removeItem(at:folder)
+        handedOff = true
         return zip
     }
 

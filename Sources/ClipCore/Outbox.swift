@@ -15,6 +15,9 @@ public struct Job:Codable, Identifiable {
     public var title:String
     public var parent:String
     var grant:UUID?
+    // The validated manifest includes content, personal edits and every asset hash.
+    // A ZIP container may have different timestamps after an unchanged re-export.
+    var manifestHash:String?
     public var state = CloudState.queued
     public var message:String?
     public var created = Date()
@@ -48,10 +51,11 @@ public actor Outbox {
     }
 
     /// Freeze the exported bytes once. Each job has its own never-reused remote directory.
-    @discardableResult public func enqueue(_ clip:Clip, archive:URL, parent:String, expectedGrant:UUID? = nil) async throws -> Job {
+    @discardableResult public func enqueue(_ clip:Clip, archive:URL, parent:String, expectedGrant:UUID? = nil,
+                                           reuse:Bool = false) async throws -> Job {
         let grant = try await storage.grantID()
         guard expectedGrant == nil || grant == expectedGrant else { throw changedGrant }
-        let job = Job(snapshot:clip.id,title:clip.title,parent:parent,grant:grant)
+        var job = Job(snapshot:clip.id,title:clip.title,parent:parent,grant:grant)
         let temp = root.at("." + job.id.uuidString)
         try temp.mkdir()
         defer { try? fm.removeItem(at:temp) }
@@ -59,6 +63,18 @@ public actor Outbox {
         let unpacked = temp.at("check")
         let saved = try BundleIO.unpack(temp.at(zip),to:unpacked)
         guard saved.id == clip.id else { throw BundleIO.invalid }
+        try Task.checkCancellation()
+        let hash = try unpacked.at("manifest.json").digest(SHA256.self)
+        job.manifestHash = hash
+        if reuse, let previous = try jobs().first(where:{
+            $0.grant == grant && $0.parent == parent && $0.snapshot == clip.id && $0.manifestHash == hash
+        }) {
+            // A broken local queue entry must not suppress a valid new archive.
+            if previous.state == .sent || previous.state == .verified { return previous }
+            let dir = path(previous.id)
+            if let marker = try? dir.at(seal).read(Seal.self), marker.snapshot == clip.id,
+               marker.package == (try? Record(zip,in:dir)) { return previous }
+        }
         try fm.removeItem(at:unpacked)
         try Seal(snapshot:clip.id,package:Record(zip,in:temp)).persist(to:temp.at(seal))
         try job.persist(to:temp.at("job.json"))

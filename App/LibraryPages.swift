@@ -37,6 +37,10 @@ struct ShelfMagic:View {
 
 struct Shelf:View {
     @EnvironmentObject var store:Store
+    @EnvironmentObject private var cloud:Cloud
+    @State private var proposed:[Clip] = []
+    @State private var exportWork:Task<Void,Never>?
+    @State private var exporting = 0
     @Environment(\.paper) var paper
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("layout") var defaultLayout = LayoutStyle.cards
@@ -113,6 +117,7 @@ struct Shelf:View {
             .safeAreaInset(edge:.bottom) {
                 if store.selecting { actions(rows:rows,selected:selection).padding(10).flowGlass().padding(6) }
             }
+            .overlay(alignment:.bottom) { exportProgress }
             .modifier(FindBar(enabled:searching,text:$store.query))
             .task(id:query + String(semantic)) { await runSearch(query) }
             .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield()) }
@@ -121,7 +126,7 @@ struct Shelf:View {
                     Button(store.selecting ? "完成" : "多选",systemImage:store.selecting ? "checkmark.circle.fill" : "checkmark.circle") {
                         if store.selecting { store.endSelection() } else { store.selecting = true }
                     }
-                    filterMenu
+                    filterMenu(rows)
                 }
             }
             .confirmationDialog("将 \(toTrash.count) 条收藏及其历史版本移到回收站？",isPresented:Binding(get:{ !toTrash.isEmpty },set:{ if !$0 { toTrash = [] } }),titleVisibility:.visible) {
@@ -314,15 +319,48 @@ struct Shelf:View {
                         store.change(selected) { $0.archived = archive }
                         store.endSelection()
                     }
-                    Button("批量导出",systemImage:"square.and.arrow.up") {
-                        store.perform { store.exportURL = try await store.library.batchExport(selected) }
-                    }
+                    Menu("批量导出",systemImage:"square.and.arrow.up") {
+                        Button("导出 Markdown ZIP") { export(selected) }
+                        Button("归档至 115…") { proposed = selected }
+                            .disabled(cloud.preparing || cloud.running != nil)
+                    }.disabled(exportWork != nil)
                     Button("回收",systemImage:"trash",role:.destructive) { toTrash = selected }
                 }
             }.labelStyle(.iconOnly).disabled(selected.isEmpty)
         }.buttonStyle(.borderless)
+        .confirmationDialog("将 \(proposed.count) 份收藏连同附件和笔记归档至 115 目录 \(cloud.directory)？",
+                            isPresented:Binding(get:{ !proposed.isEmpty },set:{ if !$0 { proposed = [] } }),
+                            titleVisibility:.visible) {
+            Button("确认归档") { cloud.enqueueBatch(proposed,store:store) }
+            Button("取消",role:.cancel) {}
+        }
     }
-    private var filterMenu:some View {
+    @ViewBuilder private var exportProgress:some View {
+        if exportWork != nil {
+            HStack {
+                ProgressView()
+                Text("正在整理 \(exporting) 份收藏")
+                Button("取消") { exportWork?.cancel() }
+            }.padding().flowGlass().padding()
+        }
+    }
+    private func export(_ clips:[Clip]) {
+        guard exportWork == nil, !clips.isEmpty else { return }
+        exporting = clips.count
+        exportWork = Task { @MainActor in
+            defer { exportWork = nil }
+            do {
+                let url = try await store.library.batchExport(clips,organized:true)
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at:url.deletingLastPathComponent())
+                    throw CancellationError()
+                }
+                store.exportURL = url
+            } catch is CancellationError { store.notice = "已取消导出" }
+            catch { store.alert = error.localizedDescription }
+        }
+    }
+    private func filterMenu(_ rows:[Clip]) -> some View {
         Menu("视图与筛选",systemImage:"slider.horizontal.3") {
             if group != .images {
                 Picker("布局",selection:layout) {
@@ -353,6 +391,15 @@ struct Shelf:View {
                 }.disabled(store.organizationError != nil)
             }
             Button("清除筛选") { filters = [] }
+            if group != .trash {
+                Menu("导出 Markdown ZIP",systemImage:"doc.zipper") {
+                    Button("当前列表 · \(rows.count) 份") { export(rows) }.disabled(rows.isEmpty)
+                    if group == nil && definition == nil && !searching {
+                        Button("全部可见收藏（含归档）") { export(store.items) }.disabled(store.items.isEmpty)
+                    }
+                    Text("含个人笔记与本机附件，每篇可单独恢复")
+                }.disabled(exportWork != nil)
+            }
         }
     }
     private func choice(_ key:Grouping) -> some View {

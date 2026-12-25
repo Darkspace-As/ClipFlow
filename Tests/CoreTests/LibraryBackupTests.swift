@@ -187,6 +187,43 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath:transaction.stage.path))
     }
 
+    func testOrganizedExportDoesNotLeakTrashedItemsAndRestoresFromIndex() async throws {
+        let source = library("source")
+        var (_, clip) = try await saveHistory(in:source)
+        do {
+            _ = try await source.batchExport([clip],organized:true)
+            XCTFail("deleted after selection")
+        } catch is Problem {}
+        clip.personal.trashedAt = nil
+        do {
+            _ = try await source.exportForUpload(clip)
+            XCTFail("should not upload a stale selection")
+        } catch is Problem {}
+        try await source.annotate(clip)
+        let checked = try await source.exportForUpload(clip)
+        try fm.removeItem(at:checked.deletingLastPathComponent())
+        let zip = try await source.batchExport([clip,clip],organized:true)
+        defer { try? fm.removeItem(at:zip.deletingLastPathComponent()) }
+        let archive = try Archive(url:zip,accessMode:.read)
+        let destination = base.at("organized")
+        try destination.mkdir()
+        for entry in archive {
+            let url = destination.at(entry.path)
+            try url.deletingLastPathComponent().mkdir()
+            _ = try archive.extract(entry,to:url)
+        }
+        let article = try XCTUnwrap(archive.first { $0.path.hasSuffix("/article.md") })
+        XCTAssertTrue(article.path.hasPrefix("Archives/web/"))
+        XCTAssertEqual(article.path.split(separator:"/").count,6)
+        let index = try String(contentsOf:destination.at("index.md"),encoding:.utf8)
+        XCTAssertEqual(index.components(separatedBy:"(\(article.path))").count,2)
+        let fresh = library("target")
+        let restored = try await fresh.restore(destination.at(article.path).deletingLastPathComponent())
+        XCTAssertEqual(restored.personal.notes,clip.personal.notes)
+        XCTAssertEqual(restored.comments.last?.parent,"1")
+        XCTAssertEqual(try Data(contentsOf:fresh.saved(restored.id).at("assets/0.png")),photo)
+    }
+
     func testBatchMarkdownUsesFullDocumentsAndIndependentRelativeAssets() async throws {
         let source = library("source")
         let (first, latest) = try await saveHistory(in:source)

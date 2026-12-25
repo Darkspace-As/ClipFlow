@@ -13,6 +13,8 @@ import ClipCore
     @Published var connected = false
     @Published var jobs:[Job] = []
     @Published var running:UUID?
+    @Published private(set) var preparing = false
+    @Published private(set) var batchStatus = ""
     @Published var qr:UIImage?
     @Published var status = ""
     @Published var directory:String {
@@ -73,6 +75,7 @@ import ClipCore
     func enqueue(_ clip:Clip, store:Store) {
         guard configured else { store.alert = "115 待配置，仍可导出到本机。"; return }
         guard connected else { store.alert = "请先在设置中连接 115 并选择归档目录。"; return }
+        guard !preparing else { store.alert = "请等待本批归档准备完成。"; return }
         let target = directory
         store.perform {
             let grant = try await self.auth.grantID()
@@ -84,9 +87,74 @@ import ClipCore
             else { store.alert = "已加入 115 队列，可在任务页继续。" }
         }
     }
+    // User-selected snapshots only. Pin both account grant and destination for
+    // the whole batch. Never retry an old failed job or start a download here.
+    func enqueueBatch(_ clips:[Clip],store:Store) {
+        guard !clips.isEmpty, !preparing, running == nil else { return }
+        guard configured && connected else {
+            store.alert = configured ? "请先连接 115 并选择归档目录。" : "115 待配置，仍可导出到本机。"
+            return
+        }
+        let target = directory
+        preparing = true
+        batchStatus = "准备归档 · \(clips.count) 份"
+        store.notice = "正在准备归档，可在任务页暂停"
+        transfer = Task {
+            var pending = [Job]()
+            var skipped = 0
+            defer { preparing = false; batchStatus = "" }
+            do {
+                let grant = try await auth.grantID()
+                for (index,clip) in clips.enumerated() {
+                    try Task.checkCancellation()
+                    batchStatus = "准备归档 · \(index + 1)/\(clips.count)"
+                    let url = try await store.library.exportForUpload(clip)
+                    defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
+                    try Task.checkCancellation()
+                    let job = try await box.enqueue(clip,archive:url,parent:target,expectedGrant:grant,reuse:true)
+                    if job.state == .queued && job.message == nil { pending.append(job) }
+                    else { skipped += 1 }
+                }
+                await refresh()
+                try Task.checkCancellation()
+                if pending.isEmpty {
+                    store.alert = "已有相同内容的任务 \(skipped) 份，未重复创建。请在任务页查看状态。"
+                } else {
+                    resumeQueue(pending,store:store,skipped:skipped)
+                }
+            } catch {
+                await refresh()
+                let reason = Task.isCancelled ? "已停止准备" : ((error as? Problem)?.message ?? "准备中断，请检查存储空间和授权。")
+                store.alert = "\(reason) · \(pending.count) 份已排队，可在任务页继续。"
+            }
+        }
+    }
+    func resumeQueue(_ queue:[Job],store:Store,skipped:Int = 0) {
+        guard let first = queue.first, running == nil, connected else { return }
+        running = first.id
+        transfer = Task {
+            defer { running = nil; batchStatus = "" }
+            var committed = 0
+            do {
+                for job in queue {
+                    try Task.checkCancellation()
+                    running = job.id
+                    batchStatus = "正在上传 · \(committed + 1)/\(queue.count)"
+                    try await box.run(job.id)
+                    committed += 1
+                    await refresh()
+                }
+                store.alert = "本批提交 \(committed) 份，跳过已有任务 \(skipped) 份。请逐条取回核验。"
+            } catch {
+                await refresh()
+                let reason = Task.isCancelled ? "已暂停" : ((error as? Problem)?.message ?? "传输中断，请检查网络和授权。")
+                store.alert = "\(reason) · 本批已提交 \(committed) 份，剩余任务可手动继续。"
+            }
+        }
+    }
     func pause() { transfer?.cancel() }
     func start(_ job:Job,store:Store) {
-        guard configured, running == nil else { return }
+        guard configured, running == nil, !preparing else { return }
         running = job.id
         transfer = Task {
             let monitor = Task {
@@ -200,6 +268,20 @@ struct CloudTasks:View {
         Section("115 单向归档") {
             if !cloud.configured { Text("115 待配置").foregroundStyle(.secondary) }
             else if cloud.jobs.isEmpty { Text("暂无网盘任务").foregroundStyle(.secondary) }
+            if !cloud.batchStatus.isEmpty {
+                HStack {
+                    Text(cloud.batchStatus)
+                    Spacer()
+                    Button("暂停本批") { cloud.pause() }
+                }
+            } else if cloud.connected && cloud.running == nil && !cloud.preparing {
+                let queued = cloud.jobs.filter { $0.state == .queued && $0.message == nil }
+                if queued.count > 1 {
+                    Button("按原目录继续 \(queued.count) 份待上传归档") {
+                        cloud.resumeQueue(Array(queued.reversed()),store:store)
+                    }
+                }
+            }
             ForEach(cloud.jobs) { job in
                 VStack(alignment:.leading,spacing:7) {
                     Text(job.title).font(.headline)
@@ -208,11 +290,11 @@ struct CloudTasks:View {
                     if let problem = job.message { Text(problem).font(.caption).foregroundStyle(.orange) }
                     if cloud.running == job.id {
                         ProgressView()
-                        Button("暂停传输") { cloud.pause() }
+                        if cloud.batchStatus.isEmpty { Button("暂停传输") { cloud.pause() } }
                     } else {
                         Button(job.state == .sent || job.state == .verified ? "取回校验与导入" : "继续上传") {
                             cloud.start(job,store:store)
-                        }.disabled(cloud.running != nil || !cloud.connected)
+                        }.disabled(cloud.preparing || cloud.running != nil || !cloud.connected)
                     }
                 }
             }

@@ -356,9 +356,22 @@ extension Library {
         return BackupReport(added:added,existing:snapshotIDs.count-added,keptPersonal:preserved,disabledRules:disabled)
     }
 
-    public func batchExport(_ clips: [Clip]) throws -> URL {
+    /// One independently restorable v2 directory per snapshot. Never use
+    /// user-supplied titles or imported host names as path components.
+    private func markdownFolder(_ clip:Clip) -> String {
+        let source = PlatformRegistry.all.first { $0.id == clip.platformID || ($0.name == clip.platform && clip.platformID == nil) }
+        let slug = source?.id ?? (clip.original == nil ? "local" : "web")
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT:0)!
+        let parts = calendar.dateComponents([.year,.month],from:clip.captured)
+        let date = String(format:"%04d/%02d",parts.year ?? 0,parts.month ?? 0)
+        return "Archives/\(slug)/\(date)/\(clip.id.uuidString)"
+    }
+
+    public func batchExport(_ clips: [Clip], organized:Bool = false) throws -> URL {
         guard !clips.isEmpty else { throw Problem("请先选择要导出的收藏。") }
-        let current = try entries()
+        let current = Dictionary(grouping:try entries(),by:\.id)
+        var index = ["# 摘存 · ClipFlow", ""]
         let temporary = fm.temporaryDirectory.at(UUID().uuidString)
         try temporary.mkdir()
         let output = temporary.at("ClipFlow-Markdown-\(UUID().uuidString).zip")
@@ -368,15 +381,30 @@ extension Library {
         var seen = Set<UUID>()
         for requested in clips where seen.insert(requested.id).inserted {
             try Task.checkCancellation()
-            guard let clip = current.first(where:{ $0.id == requested.id && $0.item == requested.item }) else {
+            guard let clip = current[requested.id]?.first(where:{ $0.item == requested.item }),
+                  !organized || (!clip.isTrashed && clip.personal.hidden == requested.personal.hidden) else {
                 throw Problem("有收藏已变更，请刷新列表后重选。")
             }
             let folder = try export(clip,zipped:false)
             defer { try? fm.removeItem(at:folder.deletingLastPathComponent()) }
+            let prefix = organized ? markdownFolder(clip) : "\(seen.count)-\(clip.id.uuidString)"
+            if organized {
+                let title = clip.displayTitle.components(separatedBy:.newlines).joined(separator:" ")
+                    .replacingOccurrences(of:"\\",with:"\\\\")
+                    .replacingOccurrences(of:"[",with:"\\[").replacingOccurrences(of:"]",with:"\\]")
+                    .replacingOccurrences(of:"<",with:"&lt;")
+                index.append("- [\(title)](\(prefix)/article.md) · \(clip.localContentLabel)")
+            }
             for path in try BundleIO.inventory(folder).sorted() {
                 try Task.checkCancellation()
-                try archive.addEntry(with:"\(seen.count)-\(clip.id.uuidString)/\(path)",fileURL:folder.at(path))
+                try archive.addEntry(with:"\(prefix)/\(path)",fileURL:folder.at(path))
             }
+        }
+        if organized {
+            let file = temporary.at("index.md")
+            try Data(index.joined(separator:"\n").utf8).write(to:file)
+            defer { try? fm.removeItem(at:file) }
+            try archive.addEntry(with:"index.md",fileURL:file)
         }
         try Task.checkCancellation()
         complete = true

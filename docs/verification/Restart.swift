@@ -18,7 +18,7 @@ import ClipCore
             precondition(links.count == 1)
             try inbox.enqueue(pasted,link:links[0])
         case "preview":
-            let c = try await source.prepare(inbox.list()[0])
+            let c = try await source.processReceipt(inbox.list()[0],options:Options())
             print(c.title,c.summary,c.markdown.count)
             precondition(c.markdown.count > 5000 && c.assets.contains { $0.path != nil })
         case "save":
