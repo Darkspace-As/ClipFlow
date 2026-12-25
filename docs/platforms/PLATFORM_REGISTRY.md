@@ -2,9 +2,9 @@
 
 数据来自 [平台注册表](../../Sources/ClipCore/PlatformRegistry.swift)、[样本清单](samples/)和[逐批记录](checks/)。执行 python Scripts/platforms.py 重新生成。独立平台按固定编号计一次。详见[验证口径](BREADTH_FIRST_PLAN.md)和[字段矩阵](COVERAGE_MATRIX.csv)。
 
-登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 90 项，其中 Swift 直接联网 71 项，真实输入回放 19 项。部分可用 17 项，受限阻塞 9 项。实存正文图、封面或缩略图的来源 27 项，共 73 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
+登记 120 项，网页提取实现 116 项，另有 4 项仅主动提供。基础样本闭环 92 项，其中 Swift 直接联网 71 项，真实输入回放 21 项。部分可用 15 项，受限阻塞 9 项。实存正文图、封面或缩略图的来源 28 项，共 74 个已恢复的图片附件。状态只代表列出的样本，实机分享另验。
 
-[主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。以上只计为部分可用，未提高网页提取通过数。批次通过数只计算原网页、已加载页面或官方接口。
+[主动输入复核](SHARE_CHECKS.jsonl)覆盖 30 个缺口，16 个真实选文或附件来源、1 个地点分享链接通过本机断网往返。这些历史输入不计入网页提取通过数，同一平台后续如有独立原页验证，按主样本单计。批次通过数只计算原网页、已加载页面或官方接口。
 
 ## 批次
 
@@ -12,13 +12,13 @@
 |---|---|---|
 |01|快手、哔哩哔哩、微博、知乎、百度贴吧、豆瓣、YouTube、TikTok、X、Threads、Instagram、Reddit|8/12|
 |02|小红书、抖音、酷安、小黑盒、微信公众号、微信视频号、微信朋友圈、QQ空间、Facebook、Pinterest、Snapchat、Vimeo|8/12|
-|03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|10/12|
+|03|今日头条、西瓜视频、腾讯视频、爱奇艺、优酷、芒果TV、Tumblr、LinkedIn、Bluesky、Mastodon、Telegram、Discord|11/12|
 |04|搜狐视频、AcFun、虎扑、NGA玩家社区、TapTap、好游快爆、Quora、Medium、Substack、WordPress、Blogger、Dailymotion|9/12|
 |05|米游社、机核、即刻、LOFTER、简书、少数派、Twitch、Kick、NicoNico、Pixiv、DeviantArt、Behance|10/12|
 |06|V2EX、CSDN、掘金、开源中国、博客园、吾爱破解、Dribbble、Flickr、Imgur、Spotify、SoundCloud、Apple Podcasts|11/12|
 |07|Chiphell、什么值得买、雪球、东方财富、36氪、澎湃新闻、Goodreads、Letterboxd、IMDb、MyAnimeList、AniList、Trakt|8/12|
 |08|网易新闻、腾讯新闻、搜狐新闻、凤凰新闻、观察者网、百度知道、GitHub、GitLab、Stack Overflow、Hacker News、Product Hunt、DEV Community|11/12|
-|09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|9/12|
+|09|大众点评、美团、携程旅行、马蜂窝、飞猪、小宇宙、Hashnode、CodePen、Steam Community、itch.io、Google Maps、TripAdvisor|10/12|
 |10|喜马拉雅、网易云音乐、QQ音乐、荔枝FM、Yelp、Amazon、eBay、Etsy、Wikipedia、Fandom、Strava、AllTrails|6/12|
 
 ## 网址分派
@@ -43,7 +43,7 @@
 |14|QQ空间 |qzone|qzone.qq.com|—|帖子|需授权|`^/([0-9]+/(?:mood\|blog)/[A-Za-z0-9_-]+)(?=/\|$)`|
 |15|今日头条 |toutiao|toutiao.com toutiao.cn|—|新闻|基础适配已验证|`^/(?:article\|i\|group)/?([0-9]+)(?=/\|$)`|
 |16|西瓜视频 |ixigua|ixigua.com|v.ixigua.com|视频|基础适配已验证|`^/(?:video/)?([0-9]+)(?=/\|$)`|
-|17|腾讯视频 |tencent-video|v.qq.com film.qq.com|—|视频|部分可用|`/([A-Za-z0-9]+)\.html$`|
+|17|腾讯视频 |tencent-video|v.qq.com film.qq.com|—|视频|基础适配已验证|`/([A-Za-z0-9]+)\.html$`|
 |18|爱奇艺 |iqiyi|iqiyi.com|iqiyi.cn|视频|基础适配已验证|`^/([va]_[a-zA-Z0-9]+)\.html$`|
 |19|优酷 |youku|youku.com|—|视频|基础适配已验证|`/id_([A-Za-z0-9=]+)\.html$`|
 |20|芒果TV |mgtv|mgtv.com hunantv.com|—|视频|基础适配已验证|`^/b/([0-9]+/[0-9]+)\.html$`|
@@ -137,7 +137,7 @@
 |108|CodePen |codepen|codepen.io|cdpn.io|代码|部分可用|`^/[^/]+/(?:pen\|full\|details)/([A-Za-z0-9]+)(?=/\|$)`|
 |109|Steam Community |steam|steamcommunity.com|—|游戏|基础适配已验证|`查询参数或保留网址`|
 |110|itch.io |itch|itch.io|—|游戏|基础适配已验证|`^/([^/]+)$`|
-|111|Google Maps |google-maps|maps.google.com google.com/maps www.google.com/maps|maps.app.goo.gl goo.gl/maps|地点|部分可用|`查询参数或保留网址`|
+|111|Google Maps |google-maps|maps.google.com google.com/maps www.google.com/maps|maps.app.goo.gl goo.gl/maps|地点|基础适配已验证|`查询参数或保留网址`|
 |112|TripAdvisor |tripadvisor|tripadvisor.com tripadvisor.co.uk tripadvisor.cn tripadvisor.jp|—|旅行|受限阻塞|`^/((?:Hotel\|Restaurant\|Attraction)_Review-g[0-9]+-d[0-9]+)-`|
 |113|Yelp |yelp|yelp.com|yelp.to|地点|部分可用|`^/biz/([^/]+)(?=/\|$)`|
 |114|Amazon |amazon|amazon.com amazon.cn amazon.co.jp amazon.co.uk amazon.ca amazon.de amazon.fr amazon.in amazon.it amazon.es amazon.com.au|amzn.to a.co amzn.asia|商品|基础适配已验证|`/(?:dp\|gp/product)/([A-Z0-9]{10})(?=/\|$)`|

@@ -87,6 +87,68 @@ extension PageAdapter {
 }
 
 extension PageAdapter {
+    /// Only visible place details, not the viewport, suggestions or nearby businesses.
+    func placeDetails(_ doc: Document, url: URL?, clip: inout Clip) throws {
+        guard definition?.id == "google-maps", let url,
+              Self.mapLabel(url) != nil else { return }
+        let panels = try doc.select("[role=main][aria-label]")
+        guard panels.size() == 1, let panel = panels.first(),
+              let name = panel.field("aria-label"), name.count <= 160,
+              try panel.select("h1").size() == 1, try panel.select("h1").text() == name else { return }
+        let addresses = try panel.select("button[aria-label]").array().compactMap { button -> String? in
+            guard let label = button.field("aria-label"),
+                  let match = label.wholeMatch(of:#/(?i:address|地址)[:：]\s*(.+)/#),
+                  let address = String(match.1).blankNil, address.count <= 350,
+                  try button.text().contains(address) else { return nil }
+            return address
+        }
+        guard addresses.count == 1 else { return }
+        var lines = ["地址 · " + addresses[0]]
+        let summaries = try panel.select("[role=region][aria-label]").array().filter {
+            let label = $0.field("aria-label") ?? ""
+            return [name + "简介",name + "簡介","About " + name].contains(label)
+        }
+        if summaries.count == 1, let text = try summaries[0].text().blankNil, text.count < 700 {
+            lines.insert(text,at:0)
+        }
+        if let pin = Self.sharedPin(url) { lines.append(pin.body) }
+        clip.title = name
+        clip.markdown = lines.joined(separator:"\n\n").replacingOccurrences(of:"<",with:"&lt;")
+            .replacingOccurrences(of:"![",with:"!&#91;")
+        clip.bodyResult = .partial
+        clip.warnings.append("保存页面可见的地点资料，未采集商家列表和评价。")
+    }
+
+    /// Bind the highlighted playlist row to the work heading. Player error
+    /// messages and recommendations are not a description of the work.
+    func tencentDetails(_ doc: Document, url: URL?, clip: inout Clip) throws {
+        guard definition?.id == "tencent-video", let url, let id = contentID(url),
+              let canonical = try doc.select("link[rel=canonical]").first()?.field("href"),
+              let declared = URL(string:canonical), declared.host == url.host,
+              declared.path == url.path, contentID(declared) == id else { return }
+        let headings = try doc.select("#mvp_pc_introduction .title")
+        guard headings.size() == 1, let title = try headings.first()?.text().blankNil,
+              let intro = headings.first()?.parent()?.parent(),
+              intro.hasClass("video-detail-intro-old") else { return }
+        clip.title = title
+        var fields = [String]()
+        if let stats = try intro.select(".detail-info-txt").first()?.text(),
+           let date = stats.firstMatch(of:#/([0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日)上传$/#) {
+            clip.uploadedText = String(date.1)
+            fields.append("上传日期 · " + date.1)
+        }
+        let items = try doc.select("#mvp_pc_sv_mixed_feeds_sv_detail_play_list .video-item")
+        let matches = try items.array().filter { try $0.select(".video-item-right-main.selected").text() == title }
+        if matches.count == 1, let value = try matches[0].select(".corner-wrap .text").first()?.text(),
+           value.wholeMatch(of:#/(?:[0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]/#) != nil {
+            fields.append("时长 · " + value)
+        }
+        guard !fields.isEmpty, try doc.select(".video_desc, .video_summary").isEmpty() else { return }
+        clip.markdown = fields.joined(separator:"\n\n")
+        clip.bodyResult = .partial
+        clip.warnings.append("仅取得作品资料，未取得视频简介或媒体文件。")
+    }
+
     /// A Maps URL can name a place even when the web response is only a JS shell.
     /// A search term or viewport centre is not a verified address or location.
     static func mapLabel(_ url:URL) -> String? {

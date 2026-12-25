@@ -51,6 +51,11 @@ var ExtensionPreprocessingJS = {
           cloned[i].setAttribute("data-src", element.currentSrc)
         }
       }
+      // A Maps static viewport can have an API key and a signature. It is
+      // neither an image of the place nor part of the shared address.
+      if (/^(?:www\.|maps\.)?google\.com$/.test(location.hostname) && location.pathname.startsWith("/maps/")) {
+        root.querySelectorAll("meta[property='og:image'],meta[name='twitter:image']").forEach(n => n.remove())
+      }
       // Some image posts use pre-wrapped text nodes instead of paragraph tags.
       // Split lines after walking the paired lists. Never parse text as markup.
       root.querySelectorAll(".image-text__content, .hb-article, .bbs-link-article-content, .post__content").forEach(body => {

@@ -98,6 +98,8 @@ private final class Probe: WebClient {
         let checked = try BundleIO.check(folder)
         let md = try String(contentsOf:folder.appendingPathComponent("article.md"),encoding:.utf8)
         try require(checked.title == c.title && checked.original == c.original && checked.canonical == c.canonical)
+        try require(checked.uploadedText == c.uploadedText)
+        if let uploaded = c.uploadedText { try require(md.contains(uploaded)) }
         try require(checked.sourceID == c.sourceID && checked.platformID == c.platformID && checked.category == c.category)
         try require(checked.markdown == c.markdown && checked.author == c.author && checked.publishedText == c.publishedText)
         let heading = c.excerptOnly == true

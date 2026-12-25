@@ -240,6 +240,7 @@ struct PageAdapter: SourceAdapter {
             }
             let byline = try byline(doc)
             c.author = meta("author") ?? schema.author.str("name").blankNil ?? byline ?? meta("twitter:creator") ?? c.author
+            if definition?.id == "tencent-video", c.author == "Tencent VFE Team" { c.author = nil }
             c.publishedText = c.publishedText ?? get("[itemprop=datePublished]","content") ?? get("#publish_time, .article-time, #post-date")
         }
         if let details = try publicDetails(doc,clip:&c) {
@@ -281,6 +282,8 @@ struct PageAdapter: SourceAdapter {
                 lockedThread = true
             }
         }
+        try placeDetails(doc,url:url,clip:&c)
+        try tencentDetails(doc,url:url,clip:&c)
         let pageText = try doc.body()?.text() ?? ""
         let blocked = ["页面不见了","该功能正在维护中","你访问的内容不存在","访问受限","请完成安全验证","出错了","Access Denied","Just a moment..."].contains { c.title.contains($0) || pageText == $0 }
         let gate = domestic && (url?.path.hasPrefix("/404") == true || url?.path.hasPrefix("/login") == true ||
@@ -536,6 +539,7 @@ struct PageAdapter: SourceAdapter {
         var poster = artwork ?? meta("og:image") ?? meta("twitter:image") ?? meta("twitter:image:src")
         if definition?.id == "mgtv", poster?.hasPrefix("https://static.hitv.com/pc/icons/") == true { poster = nil }
         if definition?.id == "imgur", fragment != nil { poster = nil }
+        if definition?.id == "google-maps" { poster = nil }
         if poster != thumbnail { _ = md.add(poster, name == "YouTube" ? .thumbnail : .cover, nil) }
         if broad, c.sourceKind == "视频", !c.markdown.isEmpty || poster != nil || (c.sourceID != nil && c.title != url?.host && c.title != name) {
             _ = md.add(c.canonical,.video,nil)
