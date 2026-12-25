@@ -13,7 +13,7 @@ struct KuaishouWork {
 
     static let selector = ".work-info-bar .work-info"
 
-    init?(_ doc: Document) throws {
+    init?(_ doc: Document, sourceID:String? = nil) throws {
         let cards = try doc.select(Self.selector)
         guard cards.size() == 1, let card = cards.first(),
               try doc.select(".error-content, [hidden] .work-info, [aria-hidden=true] .work-info").isEmpty(),
@@ -34,7 +34,19 @@ struct KuaishouWork {
             guard let state = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? JSON else { return nil }
             states.append(state)
         }
-        guard let root = states.first else { return nil }
+        // Safari drops scripts. A cross-checked visible card still requires
+        // the actual URL. It cannot create a standalone file identity.
+        guard let root = states.first else {
+            guard let sourceID, card.field("data-clipflow-work") == sourceID,
+                  sourceID.wholeMatch(of:#/[a-zA-Z0-9_-]{8,48}/#) != nil,
+                  let text = visible.blankNil, text.count <= 16_000 else { return nil }
+            id = sourceID
+            caption = text
+            author = label
+            date = nil
+            cover = nil
+            return
+        }
         let records = root.values.compactMap { $0 as? JSON }.filter { $0["photo"] != nil }
         guard records.count == 1, let record = records.first, record.int("result") == 1,
               let photo = record["photo"] as? JSON,

@@ -590,6 +590,16 @@ final class RotationTests: XCTestCase {
             XCTAssertEqual(rejected.bodyResult,.failed)
             XCTAssertTrue(rejected.markdown.isEmpty && rejected.assets.isEmpty)
         }
+        let projected = page.components(separatedBy:"<script>")[0]
+            .replacingOccurrences(of:"class=work-info>",with:"class=work-info data-clipflow-work=3xqwerty1234567>")
+        let visible = try await parse(link,projected)
+        XCTAssertEqual(visible.author,"Camera Club")
+        XCTAssertTrue(visible.markdown.contains("Night sky"))
+        XCTAssertNil(visible.published)
+        XCTAssertEqual(visible.assets.map(\.role),[.video])
+        let mismatched = try await parse(link + "a",projected)
+        XCTAssertEqual(mismatched.bodyResult,.failed)
+        XCTAssertThrowsError(try PageAdapter.importedPostURL(projected))
         let other = try await parse(link + "a",page)
         XCTAssertEqual(other.bodyResult,.failed)
     }

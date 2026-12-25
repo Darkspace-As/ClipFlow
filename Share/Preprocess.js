@@ -126,6 +126,42 @@ var ExtensionPreprocessingJS = {
           root.querySelector("body").setAttribute("data-clipflow-restricted","comments")
         }
       }
+      // The mobile work number lives in inert JSON. Forward only the
+      // number after matching the visible card. Never send the state, player,
+      // share parameters or soundtrack to the extension.
+      const work = /^(?:www\.)?kuaishou\.com$/.test(location.hostname)
+        ? /^\/(?:short-video|photo)\/([\w-]{8,48})\/?$/.exec(location.pathname)
+        : /^(?:v|kphm5nf3)\.m\.chenzhongtech\.com$/.test(location.hostname)
+          && /^\/fw\/(?:photo|long-video)\/([\w-]{8,48})\/?$/.exec(location.pathname)
+      if (work && root.querySelector(".work-info-bar .work-info")) {
+        root.querySelectorAll("video,audio,source,track").forEach(n => n.remove())
+        const cards = root.querySelectorAll(".work-info-bar .work-info")
+        const state = Array.from(live.querySelectorAll("script:not([src])"))
+          .filter(node => /^\s*window\.INIT_STATE\b/.test(node.textContent))
+        if (cards.length === 1 && state.length === 1 && state[0].textContent.length <= 2097152 &&
+            !live.querySelector(".error-content,.login-required,.tcaptcha-transform,.post-unavailable")) {
+          const raw = state[0].textContent.trim()
+          let entries = []
+          if (/^window\.INIT_STATE\s*=/.test(raw)) {
+            try {
+              const data = JSON.parse(raw.replace(/^window\.INIT_STATE\s*=\s*/, "").replace(/;$/, ""))
+              entries = Object.values(data).filter(v => v && v.photo)
+            } catch { /* no verified identity */ }
+          }
+          const photo = entries.length === 1 && entries[0].result === 1 && entries[0].photo
+          if (photo && photo.photoStatus === 0 && photo.photoType === "VIDEO" &&
+              typeof photo.share_info === "string" && photo.share_info.length <= 4096 &&
+              typeof photo.caption === "string" && photo.caption.length <= 16000) {
+            const keys = new URLSearchParams(photo.share_info).getAll("photoId")
+            const card = cards[0]
+            if (keys.length === 1 && keys[0] === work[1] &&
+                card.querySelector(".author .txt")?.textContent.trim() === photo.userName &&
+                card.querySelector(".desc")?.textContent.replace(/\s/g, "") === photo.caption.replace(/\s/g, "")) {
+              card.setAttribute("data-clipflow-work", keys[0])
+            }
+          }
+        }
+      }
       const limit = 5000000
       let html = root.innerHTML
       if (new Blob([html]).size <= limit) {

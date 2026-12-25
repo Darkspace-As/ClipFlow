@@ -118,7 +118,7 @@ public struct Inbox {
             throw Problem("请填写 300 字以内的单行标题。")
         }
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !attachments.isEmpty else {
-            throw Problem("请提供自己的文字、图片、视频或 PDF。")
+            throw Problem("请提供自己的文字、文本文件、图片、视频或 PDF。")
         }
         let receipt = try start()
         receipt.input.providedSource = source
@@ -127,8 +127,8 @@ public struct Inbox {
         receipt.input.destination = destination
         receipt.input.screenshots = screenshots
         for file in attachments {
-            guard ["pdf","png","jpg","jpeg","heic","heif","webp","gif","avif","bmp","tiff","tif","mp4","mov","m4v"]
-                .contains(file.pathExtension.lowercased()) else { throw Problem("仅可附带 PDF、图片或本地视频。") }
+            guard ["txt","md","pdf","png","jpg","jpeg","heic","heif","webp","gif","avif","bmp","tiff","tif","mp4","mov","m4v"]
+                .contains(file.pathExtension.lowercased()) else { throw Problem("可附带 TXT、MD、PDF、图片或本地视频。") }
             try receipt.copy(file)
         }
         return try receipt.commit()

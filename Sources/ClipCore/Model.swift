@@ -124,6 +124,13 @@ public struct Personal: Codable, Equatable {
 }
 
 public struct Clip: Codable, Identifiable {
+    // These sources provide plain text, not active Markdown. Escaping both
+    // brackets also prevents ](assets/...) from claiming a local attachment.
+    static func sharedLiteral(_ text:String) -> String {
+        text.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
+            .replacingOccurrences(of:"[",with:"&#91;").replacingOccurrences(of:"]",with:"&#93;")
+    }
+
     public var id = UUID()
     public var item = UUID()
     public var original: String?

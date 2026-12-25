@@ -475,8 +475,7 @@ public actor Library {
             c.provenance = "本人提供的文字或附件"
             c.title = input.providedTitle?.blankNil ?? input.text.blankNil.map { String($0.prefix(60)) }
                 ?? (provided.rawValue + " · 附件")
-            c.markdown = input.text.replacingOccurrences(of:"&",with:"&amp;")
-                .replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
+            c.markdown = Clip.sharedLiteral(input.text)
             c.bodyResult = c.markdown.blankNil == nil ? .skipped : .partial
             c.warnings.append("来源由你指定，未访问平台或核实完整性。")
         } else if link == nil, c.platform == "本机", let provided = PlatformRegistry.provided(input.text) {
@@ -536,6 +535,7 @@ public actor Library {
         if c.personal.firstCollectedAt == nil, let target = input.destination?.blankNil { c.personal.collection = target }
         c.bindReplyPictures()
         var total = c.assets.reduce(0) { $0 + ($1.size ?? 0) }
+        var remainingText = (2 << 20) - input.text.utf8.count
         for file in input.files {
             try Task.checkCancellation()
             let source = inbox.folder(input.id).at(file)
@@ -562,7 +562,23 @@ public actor Library {
                 } catch let problem as Problem { if !c.warnings.contains(problem.message) { c.warnings.append(problem.message) } }
                 catch { c.warnings.append("无法识别 \(file)，原图已保留。") }
             }
-            if ["md","txt"].contains(ext), size < 2 << 20, let text = try? String(contentsOf:source,encoding:.utf8) {
+            if ["md","txt"].contains(ext), input.providedSource != nil {
+                // Treat an owner's file exactly like pasted text, even if it
+                // contains links, Markdown images, or a different source label.
+                guard size <= remainingText, let plain = try? String(contentsOf:source,encoding:.utf8),
+                      !plain.contains("\u{0}"), plain.blankNil != nil else {
+                    c.warnings.append("已保留 \(file) 原件。正文仅收录合计不超过 2 MiB 的非空 UTF-8 文本。")
+                    continue
+                }
+                remainingText -= size
+                if c.markdown.blankNil == nil, input.providedTitle?.blankNil == nil,
+                   let heading = plain.blankNil?.prefix(60).split(whereSeparator:\.isNewline).first {
+                    c.title = String(heading)
+                }
+                if !c.markdown.isEmpty { c.markdown += "\n\n" }
+                c.markdown += Clip.sharedLiteral(plain)
+                c.bodyResult = .partial
+            } else if ["md","txt"].contains(ext), size < 2 << 20, let text = try? String(contentsOf:source,encoding:.utf8) {
                 c.markdown += "\n\n" + text
                 c.bodyResult = .saved
             }

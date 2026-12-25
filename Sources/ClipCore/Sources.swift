@@ -250,7 +250,7 @@ struct PageAdapter: SourceAdapter {
                 return c
             }
             if definition?.id == "kuaishou", try !doc.select(KuaishouWork.selector).isEmpty() {
-                guard !restricted, let work = try KuaishouWork(doc), work.id == c.sourceID else {
+                guard !restricted, let work = try KuaishouWork(doc,sourceID:c.sourceID), work.id == c.sourceID else {
                     c.title = url?.host ?? name
                     c.bodyResult = .failed
                     c.warnings = ["作品编号与可见说明无法核对，请重新分享单条作品。"]
@@ -260,8 +260,7 @@ struct PageAdapter: SourceAdapter {
                 c.author = work.author
                 c.published = work.date
                 c.publishedText = work.date.map { ISO8601DateFormatter().string(from:$0) }
-                c.markdown = work.caption.replacingOccurrences(of:"<",with:"&lt;")
-                    .replacingOccurrences(of:"[",with:"&#91;")
+                c.markdown = Clip.sharedLiteral(work.caption)
                 c.bodyResult = .partial
                 _ = md.add(work.cover,.cover,nil)
                 _ = md.add(c.canonical,.video,nil)
@@ -269,7 +268,7 @@ struct PageAdapter: SourceAdapter {
                 c.coverage.mode = mode
                 c.coverage.limit = limit
                 if mode != .none { c.coverage.stop = "分享页未提供可核实的评论" }
-                c.warnings = ["仅保存作品说明与来源，未下载视频。标题取自说明，时间取自作品时间戳。"]
+                c.warnings = ["仅保存作品说明与来源，未下载视频。标题取自说明。" + (work.date == nil ? "" : "时间取自作品时间戳。")]
                 return c
             }
             if definition?.id == "tencent-video", let url, url.host == "m.v.qq.com", url.path == "/x/m/play" {

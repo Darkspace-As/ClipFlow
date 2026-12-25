@@ -79,9 +79,9 @@ struct CaptureList:View {
                 }
                 if excerpt || provided != nil {
                     Toggle("附带的图片是截图",isOn:$excerptScreenshots)
-                    Button(provided == nil ? "附上 PDF 或图片并收录" : "选择图片、视频或 PDF 并收录",systemImage:"paperclip") { addingEvidence = true }
+                    Button(provided == nil ? "附上 PDF 或图片并收录" : "选择文本、图片、视频或 PDF 并收录",systemImage:"paperclip") { addingEvidence = true }
                         .disabled(provided == nil && (text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || address.isEmpty))
-                        .fileImporter(isPresented:$addingEvidence,allowedContentTypes:provided == nil ? [.pdf,.image] : [.pdf,.image,.movie],allowsMultipleSelection:true) { result in
+                        .fileImporter(isPresented:$addingEvidence,allowedContentTypes:provided == nil ? [.pdf,.image] : [.pdf,.image,.movie,.plainText,UTType(filenameExtension:"md") ?? .plainText],allowsMultipleSelection:true) { result in
                             do { try submitFiles(result.get()) }
                             catch { if (error as NSError).code != NSUserCancelledError { store.alert = error.localizedDescription } }
                         }
@@ -94,7 +94,7 @@ struct CaptureList:View {
                     TextField("默认文件夹",text:$folder)
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
-            } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。可直接选择附件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
+            } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
             if store.busy { ProgressView("正在复制或校验…") }
             Section {
                 if store.queue.isEmpty {

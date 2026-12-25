@@ -180,9 +180,14 @@ private final class Probe: WebClient {
         }
         if c.platformID == "kuaishou", c.sourceID == "3xqensd76nig6nw", probe.documentOnly || env["CLIPFLOW_REQUIRE_BODY"] == "1" {
             try require(checked.author == "丨狐说" && checked.title == checked.markdown)
-            try require(checked.markdown.count == 56 && checked.markdown.contains("老铁说热点"))
-            try require(abs((checked.published?.timeIntervalSince1970 ?? 0) - 1_787_725_917.167) < 1)
-            try require(checked.assets.filter { $0.role == .cover && $0.path == nil }.count == 1)
+            try require(checked.markdown.contains("老铁说热点") && checked.markdown.contains("黑色导弹"))
+            if probe.transport == "rendered" {
+                try require(checked.published == nil && checked.assets.count == 1)
+            } else {
+                try require(checked.markdown.count == 56)
+                try require(abs((checked.published?.timeIntervalSince1970 ?? 0) - 1_787_725_917.167) < 1)
+                try require(checked.assets.filter { $0.role == .cover && $0.path == nil }.count == 1)
+            }
             try require(checked.assets.filter { $0.role == .video && $0.source == args[2] && $0.path == nil }.count == 1)
             try require(checked.comments.isEmpty && !md.contains("share_info") && !md.contains(".mp4"))
         }

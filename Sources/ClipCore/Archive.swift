@@ -118,9 +118,8 @@ public enum BundleIO {
         if let source = c.original { head.append("source: " + (try scalar(source))) }
         if let published = c.published { head.append("published: " + (try scalar(iso.string(from:published)))) }
         head.append("---")
-        let heading = c.excerptOnly == true
-            ? c.displayTitle.replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:"![",with:"!&#91;")
-            : c.displayTitle
+        let literal = c.excerptOnly == true || c.adapter.hasSuffix("/user") || c.platformID == "kuaishou"
+        let heading = literal ? Clip.sharedLiteral(c.displayTitle) : c.displayTitle
         var lines = [head.joined(separator:"\n"), "# " + heading]
         if let author = c.displayAuthor { lines.append("作者 · " + author) }
         if let date = c.publishedText { lines.append("发布 · " + date) }

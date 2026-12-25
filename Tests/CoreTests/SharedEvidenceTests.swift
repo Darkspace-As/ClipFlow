@@ -199,6 +199,48 @@ final class SharedEvidenceTests:XCTestCase {
         }
     }
 
+    func testOwnerTextFilesStayOfflineAndPreserveOriginals() async throws {
+        let root = fm.temporaryDirectory.at(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let text = Data("整理记录\n![图](assets/absent.jpg) <img src=https://example.org/x>".utf8)
+        let post = Data("【Telegram】https://example.org/msg\n第二段".utf8)
+        let inputs = [text,post,Data([0xff,0xfe,0x00])]
+        for site in ProvidedSource.allCases {
+            let base = root.at(site.rawValue)
+            try base.mkdir()
+            let inbox = Inbox(root:base)
+            let files = ["一.TXT","二.md","bad.txt"].map { base.at($0) }
+            for (file,bytes) in zip(files,inputs) { try bytes.write(to:file) }
+            _ = try inbox.enqueueProvided(site,text:"",attachments:files)
+            for file in files { try fm.removeItem(at:file) }
+            let library = Library(inbox:inbox,web:Offline())
+            let input = try XCTUnwrap(Inbox(root:base).list().first)
+            let clip = try await library.prepare(input)
+            XCTAssertEqual(clip.platform,site.rawValue)
+            XCTAssertEqual(clip.title,"整理记录")
+            XCTAssertNil(clip.original)
+            XCTAssertNil(clip.parsedAt)
+            XCTAssertEqual(clip.bodyResult,.partial)
+            XCTAssertTrue(clip.warnings.contains { $0.contains("UTF-8") })
+            XCTAssertTrue(clip.markdown.contains("第二段"))
+            XCTAssertFalse(clip.markdown.contains("]("))
+            XCTAssertFalse(clip.markdown.contains("<img"))
+            let saved = try await library.save(clip)
+            let archive = try await library.export(saved,zipped:true)
+            defer { try? fm.removeItem(at:archive.deletingLastPathComponent()) }
+            let dest = Library(inbox:Inbox(root:base.at("check")),web:Offline())
+            let restored = try await dest.restore(archive)
+            XCTAssertEqual(restored.provenance,clip.provenance)
+            XCTAssertEqual(restored.assets.map(\.role),[.document,.document,.document])
+            let documents = dest.saved(restored.id)
+            for (asset,bytes) in zip(restored.assets,inputs) {
+                XCTAssertEqual(try Data(contentsOf:documents.at(XCTUnwrap(asset.path))),bytes)
+            }
+            let rows = try await dest.entries()
+            XCTAssertEqual(Clip.catalog(rows,folder:.platform(site.rawValue),search:"第二段").count,1)
+        }
+    }
+
     func testAttributedFilesAreOneReceiptWithoutAnyURLRequest() async throws {
         let root = fm.temporaryDirectory.at(UUID().uuidString)
         defer { try? fm.removeItem(at:root) }
