@@ -65,6 +65,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Capture simulator layouts with temporary offline sample content
+        env:
+          CF_SEARCH_ONLY: ${{ contains(github.event.head_commit.message, '[search-only]') }}
         run: bash Scripts/snapshot.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

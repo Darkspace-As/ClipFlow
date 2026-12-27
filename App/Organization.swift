@@ -73,7 +73,11 @@ struct Categories:View {
                 }
             }.padding()
         }.background(paper.ignoresSafeArea())
-            .searchable(text:$query,prompt:"搜索" + category)
+            .safeAreaInset(edge:.top,spacing:0) {
+                if category != "文件夹" || rows.count > 12 || definitions.count > 6 || !query.isEmpty {
+                    ShelfSearchField(text:$query,prompt:"搜索" + category).padding(.horizontal,16).padding(.vertical,6).background(paper)
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement:.topBarTrailing) {
                     NavigationLink { OrganizationManager() } label: {

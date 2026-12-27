@@ -124,7 +124,11 @@ struct Shelf:View {
                 if store.selecting { actions(rows:rows,selected:selection).padding(10).flowGlass().padding(6) }
             }
             .overlay(alignment:.bottom) { exportProgress }
-            .modifier(FindBar(enabled:searching,text:$store.query))
+            .safeAreaInset(edge:.top,spacing:0) {
+                if searching {
+                    ShelfSearchField(text:$store.query,prompt:"搜索收藏").padding(.horizontal,16).padding(.vertical,6).background(paper)
+                }
+            }
             .task(id:query + String(semantic)) { await runSearch(query) }
             .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield()) }
             .toolbar { shelfToolbar(rows) }
@@ -666,12 +670,34 @@ struct Shelf:View {
         Toggle(key.title,isOn:Binding(get:{ filters.contains(key) },set:{ if $0 { filters.insert(key) } else { filters.remove(key) } }))
     }
 }
-private struct FindBar:ViewModifier {
-    let enabled:Bool
+/// Keep search outside the system toolbar so that the floating tab bar can never cover it.
+struct ShelfSearchField:View {
     @Binding var text:String
-    func body(content:Content) -> some View {
-        if enabled { content.searchable(text:$text,placement:.navigationBarDrawer(displayMode:.always),prompt:"搜索收藏") }
-        else { content }
+    let prompt:String
+    @FocusState private var focused:Bool
+    var body:some View {
+        HStack(spacing:9) {
+            Image(systemName:"magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(prompt,text:$text)
+                .textFieldStyle(.plain).focused($focused).submitLabel(.search)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("library.query")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:36,height:44)
+                }.accessibilityLabel("清空搜索").accessibilityIdentifier("library.clear")
+            }
+        }.padding(.leading,16).padding(.trailing,7).frame(minHeight:46)
+            .background(Color.secondary.opacity(0.12),in:Capsule())
+            .contentShape(Capsule()).onTapGesture { focused = true }
+            .toolbar {
+                ToolbarItemGroup(placement:.keyboard) {
+                    Spacer()
+                    Button("完成") { focused = false }.accessibilityIdentifier("library.done")
+                }
+            }
     }
 }
 struct LocalThumb:View {

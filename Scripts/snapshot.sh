@@ -28,7 +28,11 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$b/Build/Products/Debug-iphonesimulator/ClipFlow.app"
 data=$(xcrun simctl get_app_container "$device" org.example.clipflow data)
 marker="$data/Documents/cf-snapshot-ready"
-for pair in paper:素纸 glass:浮光 focus:留白 stream:脉动 folders:浮光 search:浮光 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动; do
+pages=(search:浮光 folders:浮光)
+if [[ "${CF_SEARCH_ONLY:-false}" != true ]]; then
+  pages+=(paper:素纸 glass:浮光 focus:留白 stream:脉动 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动)
+fi
+for pair in "${pages[@]}"; do
   page=$(echo "$pair"|cut -d: -f1)
   theme=$(echo "$pair"|cut -d: -f2)
   SIMCTL_CHILD_CF_PREVIEW="$page" xcrun simctl launch --terminate-running-process "$device" org.example.clipflow -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN -flow.family "$theme"
