@@ -1,13 +1,13 @@
 name: ClipFlow device candidate
 on:
   push:
-    branches: [codex/clipflow-ios-foundation]
+    branches: [feat/clipflow-ui-themes]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   device:
-    if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/codex/clipflow-ios-foundation' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
+    if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/feat/clipflow-ui-themes' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
     runs-on: macos-26
     timeout-minutes: 35
     steps:
