@@ -56,7 +56,8 @@ struct ReaderTypography: DynamicProperty {
 }
 
 struct ReadingPreferences: View {
-    var sample:Clip? = nil
+    let sample:Clip?
+    init(sample:Clip? = nil) { self.sample = sample }
     @AppStorage("reading.magic") private var showMagic = true
     private var style = ReaderTypography()
     var body: some View {

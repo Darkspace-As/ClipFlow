@@ -255,7 +255,7 @@ struct AppearancePreferences:View {
             Button("还原布局与卡片偏好") { reset = true }
                 .confirmationDialog("恢复布局和预览的默认值？",isPresented:$reset,titleVisibility:.visible) {
                     Button("恢复",role:.destructive) {
-                        layout = ""; folder = 2; gallery = 3; length = 200; pictures = 3; author = true
+                        layout = ""; folder = 2; gallery = 3; length = 200; pictures = 3; author = true; colorPlatforms = true
                     }
                 }
         }.navigationTitle("布局与卡片").flowPage()

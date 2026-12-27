@@ -206,10 +206,10 @@ struct Shelf:View {
         }
     }
     @ViewBuilder private var shelfHeader:some View {
-        if searching {
+        if searching && !store.items.isEmpty {
             quickFilters(Set(store.items.map(\.platform)).sorted().map(Grouping.platform))
             Text(store.query.isEmpty ? "最近收藏" : "搜索结果").font(.footnote.weight(.medium)).foregroundStyle(.secondary).padding(.vertical,6)
-        } else if home && family == .stream {
+        } else if home && family == .stream && !store.items.isEmpty {
             quickFilters([.untagged,.starred,.unread] + Set(store.items.flatMap(\.tagNames)).sorted().map(Grouping.tag))
         } else if home && family == .paper {
             HStack(alignment:.firstTextBaseline) {
@@ -252,14 +252,16 @@ struct Shelf:View {
                 }.scrollTargetLayout().padding(.horizontal,mode == .waterfall ? 10 : (family == .paper ? 21 : 16)).padding(.vertical,10)
             }
         }
+        .accessibilityIdentifier((home ? "home." : "shelf.") + family.rawValue + "." + mode.rawValue)
         .scrollPosition(id:$position,anchor:mode == .covers ? .center : .top)
         .background { if family == .focus && home { MintBackdrop() } else { paper.ignoresSafeArea() } }
         .overlay {
             if !store.loadingLibrary && store.recoveryNotice == nil && rows.isEmpty && filters.isEmpty && query.isEmpty {
-                ContentUnavailableView {
-                    Label(definition?.name ?? group?.title ?? (searching ? "暂无可搜索的内容" : "还没有收藏"),systemImage:searching ? "magnifyingglass" : "bookmark")
-                } description: {
-                    Text(group == nil && definition == nil ? "" : "暂无符合条件的内容")
+                if home {
+                    EmptyShelf(theme:family) { store.showInbox() }
+                } else {
+                    ContentUnavailableView(definition?.name ?? group?.title ?? (searching ? "暂无可搜索的内容" : "还没有收藏"),
+                                           systemImage:searching ? "magnifyingglass" : "bookmark")
                 }
             }
         }
@@ -379,6 +381,7 @@ struct Shelf:View {
                         Text(labelFor(c)).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                         Spacer(minLength:0)
                         if c.isStarred { Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange) }
+                        if !store.selecting { Color.clear.frame(width:19,height:18) }
                     }
                 }.padding(10)
             }.frame(maxWidth:.infinity,alignment:.leading)
@@ -455,8 +458,8 @@ struct Shelf:View {
                 }
                 if group == .excerpts {
                     Text(c.personal.highlights + "\n" + c.personal.notes).font(.callout).lineLimit(5)
-                } else if mode != .grid && length > 0 && !c.cardText(length).isEmpty {
-                    Text(c.cardText(length)).font(.subheadline)
+                } else if mode != .grid && length > 0 && !summary(c).isEmpty {
+                    Text(summary(c)).font(.subheadline)
                         .lineLimit(compact ? 2 : (mode == .waterfall ? 8 : 4)).foregroundStyle(.secondary)
                 }
                 if social && !compact && pictures > 0 { picturesFor(c) }
@@ -515,6 +518,16 @@ struct Shelf:View {
         }
         .buttonStyle(.plain).accessibilityIdentifier("shelf.open")
         .contextMenu { commands(c) }
+        .overlay(alignment:.bottomTrailing) {
+            if mode == .waterfall && !store.selecting {
+                Menu {
+                    commands(c)
+                } label: {
+                    Image(systemName:"ellipsis").font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(.secondary).frame(width:40,height:38).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("更多操作")
+            }
+        }
         if family == .stream && !store.selecting && mode == .cards && !c.isTrashed {
             HStack {
                 Button("整理",systemImage:"tag") { store.organizing = [c] }
@@ -778,5 +791,72 @@ private struct SourceChooser:View {
                 }
                 .toolbar { Button("完成") { dismiss() } }
         }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+    }
+}
+
+private struct EmptyShelf:View {
+    let theme:FlowTheme
+    let add:()->Void
+    @Environment(\.flowAccent) private var accent
+    @Environment(\.verticalSizeClass) private var height
+    @ScaledMetric(relativeTo:.body) private var scale:CGFloat = 1
+    private var title:String {
+        switch theme {
+        case .glass: return "还没有收藏"
+        case .focus: return "今天的第一条收藏"
+        case .paper: return "书架尚空"
+        case .stream: return "还没有动态"
+        }
+    }
+    private func tile(_ symbol:String,_ tone:Color,_ h:CGFloat) -> some View {
+        Image(systemName:symbol).font(.system(size:21,weight:.medium))
+            .foregroundStyle(tone).frame(width:59,height:h)
+            .background(tone.opacity(0.12),in:RoundedRectangle(cornerRadius:13))
+    }
+    @ViewBuilder private var artwork:some View {
+        switch theme {
+        case .glass:
+            HStack(spacing:6) {
+                VStack(spacing:6) { tile("photo",accent,72); tile("link",.indigo,42) }
+                VStack(spacing:6) { tile("text.alignleft",.orange,42); tile("play.fill",.teal,72) }
+            }.rotationEffect(.degrees(-7))
+        case .focus:
+            HStack(spacing:18) {
+                VStack(spacing:5) {
+                    Circle().stroke(accent,lineWidth:2).frame(width:9,height:9)
+                    Rectangle().fill(accent.opacity(0.4)).frame(width:1,height:62)
+                }
+                VStack(alignment:.leading,spacing:3) {
+                    Text(Date.now,format:.dateTime.year().month(.wide)).font(.caption).foregroundStyle(.secondary)
+                    Text(Date.now,format:.dateTime.day()).font(.system(size:40,weight:.bold,design:.rounded))
+                    Text(Date.now,format:.dateTime.weekday(.wide)).font(.caption).foregroundStyle(.secondary)
+                }
+                Image(systemName:"leaf.fill").font(.largeTitle).foregroundStyle(accent.gradient)
+            }.padding(22).background(theme.panel,in:RoundedRectangle(cornerRadius:28))
+        case .paper:
+            Image(systemName:"book.pages").font(.system(size:68,weight:.thin)).foregroundStyle(accent)
+        case .stream:
+            VStack(spacing:14) {
+                ForEach(0..<3,id:\.self) { i in
+                    HStack(spacing:10) {
+                        Image(systemName:["camera","quote.bubble","link"][i])
+                            .frame(width:32,height:32).background(accent.opacity(0.12),in:Circle())
+                        VStack(alignment:.leading,spacing:6) {
+                            Capsule().frame(width:i == 1 ? 72 : 100,height:5)
+                            Capsule().frame(width:45,height:4).opacity(0.4)
+                        }.frame(width:100,alignment:.leading)
+                    }.opacity(1-Double(i)*0.27)
+                }
+            }.foregroundStyle(accent)
+        }
+    }
+    var body:some View {
+        VStack(spacing:22) {
+            if height != .compact && scale < 1.6 { artwork.accessibilityHidden(true) }
+            Text(title).font(.system(.title3,design:theme.design,weight:.semibold))
+            Button(action:add) {
+                Label("添加收藏",systemImage:"plus").font(.headline).padding(.horizontal,22).frame(minHeight:48)
+            }.buttonStyle(.plain).foregroundStyle(accent).flowGlass()
+        }.padding()
     }
 }

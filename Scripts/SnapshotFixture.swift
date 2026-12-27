@@ -2,6 +2,7 @@
 #if targetEnvironment(simulator)
 extension Store {
     func snapshot(_ page:String) throws {
+        if page.hasPrefix("empty") { return }
         let titles = ["在山海之间，等一场日落","把灵感留给明天","手边的设计书单 · 冬日特辑","一条安静的海岸线","最喜欢的城市散步路线","咖啡与周末的 24 小时","窗前的光","阅读笔记｜看不见的城市","回到森林里"]
         let names = ["光影志","林野","小宇宙","Echo","远行者","月白","周末画室","阿川","岛屿"]
         let sources = ["小红书","本机","GitHub","哔哩哔哩","微博","Instagram","小红书","本机","微博"]
@@ -44,6 +45,8 @@ extension Store {
         if page == "folders" { area = .categories }
         if page == "search" { area = .search }
         if page == "stats" { area = .statistics }
+        if page == "sidebar" { sidebar = true }
+        if page == "capture" { area = .inbox }
         if page == "settings" { area = .settings }
         if page == "reader" { selected = clips.first?.id }
     }

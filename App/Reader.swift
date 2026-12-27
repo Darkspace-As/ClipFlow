@@ -423,9 +423,6 @@ private struct ReadingPage: View {
             LazyVStack(alignment: .leading, spacing: 19) {
                 header.id(-1)
                 if showOriginal {
-                    if let raw = clip.original, let link = URL(string:raw), link.web {
-                        Link("在浏览器中查看原文",destination:link)
-                    }
                     Text(verbatim:clip.markdown.isEmpty ? (clip.sharedText ?? "此收藏没有原始文本") : clip.markdown)
                         .font(style.font).lineSpacing(style.spacing).textSelection(.enabled)
                     footer
@@ -516,7 +513,7 @@ private struct ReadingPage: View {
             if clip.excerptOnly == true { Label(clip.provenance + " · 非全文",systemImage:"text.quote").font(.caption) }
             if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
             if let selection = clip.separateSelection, !selection.isEmpty { insetText("选中文字", selection) }
-            if let shared = clip.sharedText, !shared.isEmpty { insetText("分享附文", shared) }
+            if let shared = clip.sharedText, !shared.isEmpty, shared != clip.original, !showOriginal { insetText("分享附文", shared) }
             if !clip.failedPictures.isEmpty || !clip.warnings.isEmpty ||
                 (clip.original != nil && clip.bodyResult != .saved) {
                 Button { panel = .source } label: {

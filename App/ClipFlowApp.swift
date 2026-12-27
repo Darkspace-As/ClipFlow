@@ -53,7 +53,7 @@ struct SaveToInboxIntent: AppIntent {
         }
         do {
             let receipt = try library.inbox.start()
-            receipt.input.text = text
+            receipt.input.text = links[0]
             receipt.input.link = links[0]
             receipt.input.destination = Self.defaults.string(forKey:"futureDestination") ?? "默认收藏"
             try receipt.commit(additionalLinks:[])
@@ -212,6 +212,7 @@ struct SaveToInboxIntent: AppIntent {
             let path = self.pathID
             do { try await self.refresh() }
             catch {
+                self.quickID = nil
                 self.recoveryNotice = "资料区暂时无法读取，请确认设备已解锁并重试。"
                 throw error
             }
@@ -237,7 +238,9 @@ struct SaveToInboxIntent: AppIntent {
                     if quickID == input.id {
                         quickID = nil
                         if let ready = previews[input.id], ready.bodyResult == .saved, ready.warnings.isEmpty,
-                           ready.failedPictures.isEmpty, !clips.contains(where:{ $0.identity == ready.identity }),
+                           ready.failedPictures.isEmpty, (ready.unloadedImages ?? 0) == 0,
+                           !ready.assets.contains(where:{ $0.result == .failed || $0.result == .partial }),
+                           !clips.contains(where:{ $0.identity == ready.identity }),
                            area == .favorites, selected == nil, !selecting, !paused, savingID == nil {
                             do { _ = try await savePreview(ready) }
                             catch { alert = error.localizedDescription }

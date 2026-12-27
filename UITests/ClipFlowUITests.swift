@@ -1,6 +1,24 @@
 import XCTest
 
 final class ClipFlowUITests:XCTestCase {
+    @MainActor func testDistinctHomeLayouts() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for (theme,layout) in [("浮光","瀑布流"),("留白","时间线"),("素纸","列表"),("脉动","卡片")] {
+            app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN",
+                                   "-flow.family",theme,"-flow.layout.浮光","瀑布流",
+                                   "-flow.layout","宫格"]
+            app.launch()
+            let shelf = app.scrollViews["home." + theme + "." + layout].firstMatch
+            XCTAssertTrue(shelf.waitForExistence(timeout:25),app.debugDescription)
+            let tabs = ["收藏","分类","搜索","magic.action"]
+            for id in tabs {
+                XCTAssertTrue(app.descendants(matching:.any).matching(identifier:id).firstMatch.exists,app.debugDescription)
+            }
+            app.terminate()
+        }
+    }
+
     @MainActor func testSaveAndReopen() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -239,33 +239,35 @@ struct Home:View {
             .magicOverlay(mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
             .safeAreaInset(edge:.bottom,spacing:0) {
                 if mainArea && !store.selecting {
-                    if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
-                        Button { store.showInbox() } label: {
-                            HStack(spacing:12) {
-                                ProgressView()
-                                VStack(alignment:.leading,spacing:4) {
-                                    Text(store.current == nil ? "正在保存…" : "正在读取内容…").font(.subheadline.weight(.semibold))
-                                    Text(input.link.flatMap { URL(string:$0)?.host } ?? "本机内容").font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                            }.padding(.horizontal,18).padding(.vertical,11).flowGlass()
-                        }.buttonStyle(.plain).padding(.horizontal,18)
-                    }
-                    HStack(spacing:10) {
-                        if magicPlacement == .bar && leading { magic }
-                        if family == .focus && !type.isAccessibilitySize {
-                            ForEach(Area.primary) { choice in
-                                tab(choice).frame(width:48,height:48).flowGlass()
-                                if choice != .search || (magicPlacement == .bar && !leading) { Spacer(minLength:0) }
-                            }
-                        } else {
-                            HStack(spacing:0) {
-                                ForEach(Area.primary) { choice in tab(choice) }
-                            }.padding(4).flowGlass()
+                    VStack(spacing:4) {
+                        if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
+                            Button { store.showInbox() } label: {
+                                HStack(spacing:12) {
+                                    ProgressView()
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(store.current == nil ? "正在保存…" : "正在读取内容…").font(.subheadline.weight(.semibold))
+                                        Text(input.link.flatMap { URL(string:$0)?.host } ?? "本机内容").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                                }.padding(.horizontal,18).padding(.vertical,11).flowGlass()
+                            }.buttonStyle(.plain).padding(.horizontal,18)
                         }
-                        if magicPlacement == .bar && !leading { magic }
-                    }.padding(.horizontal,family == .stream ? 34 : 18).padding(.vertical,6)
+                        HStack(spacing:10) {
+                            if magicPlacement == .bar && leading { magic }
+                            if family == .focus && !type.isAccessibilitySize {
+                                ForEach(Area.primary) { choice in
+                                    tab(choice).frame(width:48,height:48).flowGlass()
+                                    if choice != .search || (magicPlacement == .bar && !leading) { Spacer(minLength:0) }
+                                }
+                            } else {
+                                HStack(spacing:0) {
+                                    ForEach(Area.primary) { choice in tab(choice) }
+                                }.padding(4).flowGlass()
+                            }
+                            if magicPlacement == .bar && !leading { magic }
+                        }.padding(.horizontal,family == .stream ? 34 : 18).padding(.vertical,6)
+                    }
                 }
             }
     }

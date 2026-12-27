@@ -72,3 +72,12 @@ jobs:
           path: Snapshots
           if-no-files-found: error
           retention-days: 10
+      - name: Verify real navigation, folder persistence and offline capture without sample content
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          device="$CF_TEST_DEVICE"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl uninstall "$device" org.example.clipflow
+          xcodebuild -quiet -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
