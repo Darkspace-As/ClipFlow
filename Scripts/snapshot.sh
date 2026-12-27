@@ -4,8 +4,9 @@ device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; p
 b="$RUNNER_TEMP/ClipBuild"
 echo "CF_TEST_DEVICE=$device" >> "$GITHUB_ENV"
 mkdir -p Snapshots
+xcrun simctl boot "$device"
 cp App/ClipFlowApp.swift "$RUNNER_TEMP/original.swift"
-trap 'cp "$RUNNER_TEMP/original.swift" App/ClipFlowApp.swift; xcrun simctl shutdown "$device" || true' EXIT
+trap 'cp "$RUNNER_TEMP/original.swift" App/ClipFlowApp.swift' EXIT
 python3 - <<'PY'
 from pathlib import Path
 p=Path("App/ClipFlowApp.swift")
@@ -27,7 +28,7 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$b/Build/Products/Debug-iphonesimulator/ClipFlow.app"
 data=$(xcrun simctl get_app_container "$device" org.example.clipflow data)
 marker="$data/Documents/cf-snapshot-ready"
-for pair in glass:浮光 focus:留白 paper:素纸 stream:脉动 folders:浮光 search:浮光 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动; do
+for pair in paper:素纸 glass:浮光 focus:留白 stream:脉动 folders:浮光 search:浮光 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动; do
   page=$(echo "$pair"|cut -d: -f1)
   theme=$(echo "$pair"|cut -d: -f2)
   SIMCTL_CHILD_CF_PREVIEW="$page" xcrun simctl launch --terminate-running-process "$device" org.example.clipflow -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN -flow.family "$theme"
