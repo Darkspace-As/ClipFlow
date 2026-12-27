@@ -9,7 +9,9 @@ enum LayoutStyle:String,CaseIterable {
 }
 struct ShelfMagic:View {
     @Environment(\.dynamicTypeSize) private var type
-    @AppStorage("layout") private var defaultLayout = LayoutStyle.cards
+    @Environment(\.flowTheme) private var family
+    @AppStorage("layout") private var preferredLayout = ""
+    private var defaultLayout:LayoutStyle { LayoutStyle(rawValue:preferredLayout) ?? family.layout }
     @AppStorage private var contextLayout:String
     let area:Area
     let group:Grouping?
@@ -43,7 +45,10 @@ struct Shelf:View {
     @State private var exporting = 0
     @Environment(\.paper) var paper
     @Environment(\.dynamicTypeSize) var type
-    @AppStorage("layout") var defaultLayout = LayoutStyle.cards
+    @Environment(\.flowTheme) private var family
+    @Environment(\.flowAccent) private var accent
+    @AppStorage("layout") private var preferredLayout = ""
+    private var defaultLayout:LayoutStyle { LayoutStyle(rawValue:preferredLayout) ?? family.layout }
     @AppStorage private var contextLayout:String
     @State private var savedView:OrganizationEntry?
     @AppStorage private var contextOrder:String
@@ -79,7 +84,7 @@ struct Shelf:View {
     }
     private var layout:Binding<LayoutStyle> {
         Binding(get:{ scoped ? LayoutStyle(rawValue:contextLayout) ?? defaultLayout : defaultLayout },
-                set:{ choice in if scoped { contextLayout = choice.rawValue } else { defaultLayout = choice } })
+                set:{ choice in if scoped { contextLayout = choice.rawValue } else { preferredLayout = choice.rawValue } })
     }
     private var order:Binding<ShelfSort> {
         Binding(get:{ scoped ? ShelfSort(rawValue:contextOrder) ?? definition?.order ?? defaultOrder : defaultOrder },
@@ -169,12 +174,11 @@ struct Shelf:View {
                     }
                 }.scrollTargetLayout().padding(16)
             } else {
-                LazyVStack(alignment:.leading,spacing:14) {
+                LazyVStack(alignment:.leading,spacing:family == .glass ? 14 : 0) {
                     if !filters.isEmpty {
                         Button("清除筛选 · " + filters.map(\.title).sorted().joined(separator:"、"),systemImage:"xmark.circle") { filters = [] }
                     }
                     if searching && !searchStatus.isEmpty { Text(searchStatus).font(.footnote).foregroundStyle(.secondary) }
-                    if searching && !query.isEmpty { FeatureLinks(query:query) }
                     contents(rows)
                 }.scrollTargetLayout().padding(.horizontal,14).padding(.vertical,12)
             }
@@ -186,9 +190,7 @@ struct Shelf:View {
                 ContentUnavailableView {
                     Label(definition?.name ?? group?.title ?? "还没有收藏",systemImage:store.area.icon)
                 } description: {
-                    Text(group == nil && definition == nil ? "从一个链接、一张照片或一句话开始。" : "这里暂时没有符合条件的收藏。")
-                } actions: {
-                    if group == nil && definition == nil { Button("开始收录") { store.showInbox() }.buttonStyle(.borderedProminent) }
+                    Text(group == nil && definition == nil ? "链接 · 图片 · 文字" : "暂无符合条件的内容")
                 }
             }
         }
@@ -232,17 +234,7 @@ struct Shelf:View {
         }
         return lanes
     }
-    private func card(_ c:Clip,_ rows:[Clip]) -> some View {
-        Button {
-            if store.selecting {
-                if !store.selectedItems.insert(c.item).inserted { store.selectedItems.remove(c.item) }
-            } else {
-                position = c.id.uuidString
-                store.open(c,list:group == .trash ? nil : rows)
-            }
-        } label: {
-            VStack(alignment:.leading,spacing:9) {
-                if mode != .list && pictures > 0 {
+    @ViewBuilder private func picturesFor(_ c:Clip) -> some View {
                     let photos = Array(c.cardImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
                     if !photos.isEmpty {
                         let cells = Array(repeating:GridItem(.flexible(),spacing:4),count:min(3,photos.count))
@@ -256,36 +248,76 @@ struct Shelf:View {
                         }
                     } else if mode == .covers || mode == .grid {
                         ZStack {
-                            RoundedRectangle(cornerRadius:12).fill(Color.accentColor.opacity(0.12))
+                            RoundedRectangle(cornerRadius:12).fill(accent.opacity(0.12))
                             Text(String(c.displayTitle.prefix(2))).font(.largeTitle.bold()).foregroundStyle(.tint)
                         }.aspectRatio(1,contentMode:.fit)
                     }
-                }
-                HStack(spacing:6) {
+    }
+    private func cardBody(_ c:Clip) -> some View {
+        let tiled = mode == .grid || mode == .waterfall || mode == .covers
+        let compact = !tiled && (mode == .list || family == .focus || family == .paper)
+        let social = family == .stream && !tiled
+        let headline = mode == .grid ? Font.subheadline.weight(.semibold) : Font.system(compact ? .headline : .title3,design:family.design,weight:.bold)
+        return HStack(alignment:.top,spacing:12) {
+            if social && !type.isAccessibilitySize {
+                Text(String((author ? c.displayAuthor ?? c.platform : c.platform).prefix(1)))
+                    .font(.headline).foregroundStyle(accent)
+                    .frame(width:36,height:36).background(accent.opacity(0.13),in:Circle())
+            }
+            VStack(alignment:.leading,spacing:family == .focus ? 6 : 9) {
+                if social { byline(c) }
+                if !compact && !social && pictures > 0 { picturesFor(c) }
+                HStack(alignment:.firstTextBaseline,spacing:6) {
                     if store.selecting { Image(systemName:store.selectedItems.contains(c.item) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
-                    if c.isStarred { Image(systemName:"star.fill").foregroundStyle(.orange).accessibilityLabel("星标") }
-                    if c.personal.readAt == nil { Circle().fill(Color.accentColor).frame(width:6,height:6).accessibilityLabel("未读") }
-                    Text(c.displayTitle).font(mode == .grid ? .subheadline.weight(.medium) : .headline).lineLimit(3)
+                    if c.personal.readAt == nil { Circle().fill(accent).frame(width:6,height:6).accessibilityLabel("未读") }
+                    Text(c.displayTitle).font(headline).lineLimit(type.isAccessibilitySize ? nil : 3)
+                    if c.isStarred { Image(systemName:"star.fill").font(.caption).foregroundStyle(.tint).accessibilityLabel("星标") }
                 }
                 if group == .excerpts {
                     Text(c.personal.highlights + "\n" + c.personal.notes).font(.callout).lineLimit(5)
-                } else if mode != .list && mode != .grid && length > 0 && !c.cardText(length).isEmpty {
-                    Text(c.cardText(length)).font(.subheadline).lineLimit(mode == .waterfall ? 8 : 5).foregroundStyle(.secondary)
+                } else if mode != .grid && length > 0 && !c.cardText(length).isEmpty {
+                    Text(c.cardText(length)).font(.subheadline)
+                        .lineLimit(compact ? 2 : (mode == .waterfall ? 8 : 4)).foregroundStyle(.secondary)
                 }
-                if mode != .grid {
-                    HStack {
-                        Text(author ? c.displayAuthor ?? c.platform : c.platform).lineLimit(1)
-                        if c.isArchived { Image(systemName:"archivebox").accessibilityLabel("已归档") }
-                        Spacer()
-                        Text(c.lastSaved,style:.date)
-                    }.font(.caption).foregroundStyle(.secondary)
-                }
+                if social && !compact && pictures > 0 { picturesFor(c) }
+                if !social && mode != .grid { byline(c) }
                 if Grouping.failures.includes(c) {
-                    Label(c.warnings.first ?? "部分资源未保存，打开后可补采",systemImage:"exclamationmark.circle")
+                    Label(c.warnings.first ?? "部分资源未保存",systemImage:"exclamationmark.circle")
                         .font(.caption).foregroundStyle(.orange).lineLimit(2)
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(mode == .grid ? 6 : 14)
-                .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if compact && !type.isAccessibilitySize && pictures > 0, let path = c.cardImages.first?.path {
+                LocalThumb(file:store.library.saved(c.id).appending(path:path))
+                    .frame(width:76,height:82)
+            }
+        }
+        .padding(.vertical,mode == .grid ? 6 : 14)
+        .padding(.horizontal,mode == .grid ? 6 : (family == .glass || tiled ? 14 : 3))
+        .background(family == .glass || tiled ? family.panel : Color.clear,in:RoundedRectangle(cornerRadius:family.radius))
+        .overlay(alignment:.bottom) { if family != .glass && !tiled { Divider() } }
+        .contentShape(Rectangle())
+    }
+    private func byline(_ c:Clip) -> some View {
+        HStack(spacing:6) {
+            if author, let name = c.displayAuthor, !name.isEmpty && name != c.platform {
+                Text(name).fontWeight(family == .stream ? .bold : .regular).lineLimit(1)
+            }
+            Text(c.platform).lineLimit(1)
+            if c.isArchived { Image(systemName:"archivebox").accessibilityLabel("已归档") }
+            Spacer(minLength:0)
+            Text(c.lastSaved,style:.date).lineLimit(1)
+        }.font(family == .stream ? .subheadline : .caption).foregroundStyle(.secondary)
+    }
+    private func card(_ c:Clip,_ rows:[Clip]) -> some View {
+        Button {
+            if store.selecting {
+                if !store.selectedItems.insert(c.item).inserted { store.selectedItems.remove(c.item) }
+            } else {
+                position = c.id.uuidString
+                store.open(c,list:group == .trash ? nil : rows)
+            }
+        } label: {
+            cardBody(c)
         }
         .buttonStyle(.plain).accessibilityIdentifier("shelf.open")
         .contextMenu {
@@ -361,8 +393,8 @@ struct Shelf:View {
     }
     private func filterMenu(_ rows:[Clip]) -> some View {
         Menu("视图与筛选",systemImage:"slider.horizontal.3") {
-            if group != .images {
-                Picker("布局",selection:layout) {
+            if scoped && group != .images {
+                Picker("此分类布局",selection:layout) {
                     ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
             }
@@ -389,14 +421,13 @@ struct Shelf:View {
                                                   includeArchived:searching && archiveSearch,order:order.wrappedValue)
                 }.disabled(store.organizationError != nil)
             }
-            Button("清除筛选") { filters = [] }
+            if mode == .covers && !filters.isEmpty { Button("清除筛选") { filters = [] } }
             if group != .trash {
                 Menu("导出 Markdown ZIP",systemImage:"doc.zipper") {
                     Button("当前列表 · \(rows.count) 份") { export(rows) }.disabled(rows.isEmpty)
                     if group == nil && definition == nil && !searching {
                         Button("全部可见收藏（含归档）") { export(store.items) }.disabled(store.items.isEmpty)
                     }
-                    Text("含个人笔记与本机附件，每篇可单独恢复")
                 }.disabled(exportWork != nil)
             }
         }
@@ -409,18 +440,19 @@ private struct FindBar:ViewModifier {
     let enabled:Bool
     @Binding var text:String
     func body(content:Content) -> some View {
-        if enabled { content.searchable(text:$text,placement:.navigationBarDrawer(displayMode:.always),prompt:"正文、评论、笔记、OCR 或设置") }
+        if enabled { content.searchable(text:$text,placement:.navigationBarDrawer(displayMode:.always),prompt:"标题、正文、评论、笔记与 OCR") }
         else { content }
     }
 }
 struct LocalThumb:View {
+    @Environment(\.flowTheme) private var family
     let file:URL
     @State private var image:UIImage?
     var body:some View {
         Color.secondary.opacity(0.07).overlay {
             if let image { Image(uiImage:image).resizable().scaledToFill().accessibilityHidden(true) }
             else { Image(systemName:"photo").foregroundStyle(.secondary) }
-        }.clipShape(RoundedRectangle(cornerRadius:11))
+        }.clipShape(RoundedRectangle(cornerRadius:min(16,family.radius)))
             .task(id:file) {
                 let source = file
                 let result = await Task.detached(priority:.utility) { () -> UIImage? in

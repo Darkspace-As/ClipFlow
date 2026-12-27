@@ -32,6 +32,7 @@ struct ShelfGroup:Identifiable {
 struct Categories:View {
     @EnvironmentObject var store:Store
     @Environment(\.paper) var paper
+    @Environment(\.flowTheme) private var family
     @AppStorage("folderColumns") var count = 2
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("categorySort") var byCount = false
@@ -48,7 +49,7 @@ struct Categories:View {
                     Button("重试") { store.perform { try await store.refresh() } }
                 }
                 if !definitions.isEmpty {
-                    Text("我的分类").font(.headline)
+                    Text("我的分类").font(.title3.bold())
                     ForEach(definitions) { entry in
                         Button {
                             store.go(.favorites,definition:entry)
@@ -58,7 +59,7 @@ struct Categories:View {
                                 Spacer()
                                 Text(String(entry.items(in:store.clips).count)).foregroundStyle(.secondary)
                                 Image(systemName:"chevron.right").font(.caption)
-                            }.padding().background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                            }.padding().background(family.panel,in:RoundedRectangle(cornerRadius:family.radius))
                         }.buttonStyle(.plain)
                             .accessibilityLabel(entry.name)
                             .accessibilityValue(String(entry.items(in:store.clips).count))
@@ -69,7 +70,7 @@ struct Categories:View {
                     }
                 }
                 if rows.isEmpty && definitions.isEmpty {
-                    ContentUnavailableView("从收藏开始整理",systemImage:"folder.badge.plus",description:Text("在收藏上长按，选择整理来创建空间、文件夹和标签。"))
+                    ContentUnavailableView("从收藏开始整理",systemImage:"folder.badge.plus",description:Text("暂无文件夹、标签或合集"))
                 }
                 ForEach(sections) { item in
                     section(item.name,icon:item.icon,groups:item.groups,rows:rows)
@@ -83,9 +84,7 @@ struct Categories:View {
                 }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
                 Menu("排序",systemImage:"arrow.up.arrow.down") {
                     Toggle("按收藏数排序",isOn:$byCount)
-                    Picker("文件夹列数",selection:$count) {
-                        ForEach(1...4,id:\.self) { Text("\($0) 列").tag($0) }
-                    }
+
                 }
             }
     }
@@ -95,7 +94,7 @@ struct Categories:View {
             (key,key == .hidden ? Clip.catalog(store.clips,folder:.hidden).count : rows.filter(key.includes).count)
         })
         if !filtered.isEmpty {
-            Text(name).font(.headline)
+            Text(name).font(.title3.bold())
             LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:type.isAccessibilitySize ? 1 : max(1,min(4,count))),spacing:10) {
                 ForEach(byCount ? filtered.sorted { totals[$0,default:0] > totals[$1,default:0] } : filtered,id:\.self) { key in
                     Button {
@@ -109,7 +108,7 @@ struct Categories:View {
                             }
                             Text(key.title).lineLimit(2).font(.subheadline.weight(.medium))
                         }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
-                            .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                            .background(family.panel,in:RoundedRectangle(cornerRadius:family.radius))
                     }.buttonStyle(.plain)
                         .dropDestination(for:String.self) { values,_ in store.accept(values,group:key) }
                 }

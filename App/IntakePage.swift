@@ -44,7 +44,7 @@ struct CaptureList:View {
                     TextField("如来自转载，填写摘录出处网址",text:$via)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                TextField(excerpt || provided != nil ? "粘贴你有权保存的文字" : "粘贴网址、分享文本或灵感",text:$text,axis:.vertical).lineLimit(2...6)
+                TextField(excerpt || provided != nil ? "粘贴你有权保存的文字" : "粘贴网址、分享文本或灵感",text:$text,axis:.vertical).font(.body).lineLimit(3...7)
                     .focused($typing).accessibilityIdentifier("capture.input")
                 HStack {
                     PasteButton(payloadType:String.self) { text = $0.joined(separator:"\n") }
@@ -71,7 +71,7 @@ struct CaptureList:View {
                         }
                     }.disabled(store.busy)
                     Spacer()
-                    Button("收录",systemImage:"arrow.up.circle.fill") {
+                    Button("预览",systemImage:"arrow.up.circle.fill") {
                         do {
                             try submit()
                             if excerpt || provided != nil { clearExcerpt() }
@@ -92,14 +92,13 @@ struct CaptureList:View {
                         }
                     if copyingEvidence { ProgressView("正在保存内容和原件…") }
                     Button("返回普通收录") { clearExcerpt() }
-                } else if text.hasPrefix("/") {
-                    Text("可用命令　/搜索 关键词　/星标　/回顾　/随机　/任务　/设置　/链接 网址").font(.caption).foregroundStyle(.secondary)
+
                 }
                 DisclosureGroup("存入 · " + folder) {
                     TextField("默认文件夹",text:$folder)
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
-            } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "链接先存入本机队列，预览确认后加入收藏。可一次粘贴多个网址。") }
+            } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "") }
             if store.busy {
                 HStack {
                     ProgressView(restoring || store.restoringID != nil ? "正在校验并恢复…" : "正在复制或校验…")
@@ -118,7 +117,7 @@ struct CaptureList:View {
             }
             Section {
                 if store.queue.isEmpty && !store.busy && !store.loadingLibrary && store.restoredSummary == nil {
-                    ContentUnavailableView("没有待确认内容",systemImage:"tray",description:Text("也可以从 Safari 或照片分享给摘存。"))
+                    Label("暂无待确认内容",systemImage:"tray").foregroundStyle(.secondary)
                 }
                 ForEach(store.queue) { input in
                     entry(input)

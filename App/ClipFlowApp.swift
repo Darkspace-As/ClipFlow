@@ -18,6 +18,7 @@ struct SaveToInboxIntent: AppIntent {
 }
 
 @main @MainActor struct ClipFlowApp: App {
+    init() { FlowTheme.migrate() }
     @StateObject private var store = Store()
     @StateObject private var cloud = Cloud()
     @StateObject private var playback = PlaybackController()

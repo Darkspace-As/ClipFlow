@@ -3,7 +3,7 @@ import ClipCore
 import Intake
 
 private enum Feature:String,CaseIterable,Identifiable {
-    case appearance = "主题、卡片与布局", indexing = "搜索、OCR 与 Spotlight"
+    case themes = "界面主题", icons = "应用图标", appearance = "布局与卡片", indexing = "搜索、OCR 与 Spotlight"
     case reading = "阅读与播放"
     case capture = "收录、评论与重复保护", rules = "自动化规则"
     case magic = "Magic Button", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
@@ -13,7 +13,9 @@ private enum Feature:String,CaseIterable,Identifiable {
     var id:Self { self }
     var keywords:String {
         switch self {
-        case .appearance: return "浅色 深色 封面 画廊 文件夹 瀑布流 颜色"
+        case .themes: return "外观 浮光 留白 素纸 脉动 浅色 深色 封面 颜色"
+        case .icons: return "桌面 极简 多彩 淡彩 几何"
+        case .appearance: return "封面 画廊 文件夹 瀑布流"
         case .indexing: return "语义 识别 索引 系统 归档"
         case .reading: return "目录 朗读 声线 播放器 语速 队列 进度 字号 视频 排版 翻译 图集 复制 常亮"
         case .capture: return "链接 剪贴板 图片 配图 文件夹 保存 去重 标签"
@@ -34,12 +36,37 @@ private enum Feature:String,CaseIterable,Identifiable {
     func matches(_ query:String) -> Bool { query.isEmpty || (rawValue + " " + keywords).localizedCaseInsensitiveContains(query) }
 }
 private struct FeatureLink:View {
+    @Environment(\.flowTheme) private var family
+    private var symbol:String {
+        switch feature {
+        case .themes: return "paintpalette"
+        case .icons: return "app.dashed"
+        case .appearance: return "rectangle.grid.2x2"
+        case .indexing: return "magnifyingglass"
+        case .reading: return "book"
+        case .capture: return "tray.and.arrow.down"
+        case .rules: return "bolt"
+        case .magic: return "plus.circle"
+        case .contexts: return "moon"
+        case .widgets: return "square.grid.2x2"
+        case .urls: return "link"
+        case .notes: return "note.text"
+        case .sync: return "icloud"
+        case .drive: return "externaldrive"
+        case .files: return "folder"
+        case .backups: return "arrow.clockwise.icloud"
+        case .lock: return "lock"
+        case .diagnostics: return "questionmark.circle"
+        }
+    }
     @EnvironmentObject var store:Store
     @EnvironmentObject var cloud:Cloud
     let feature:Feature
     var body:some View {
         NavigationLink {
             switch feature {
+            case .themes: ThemePreferences()
+            case .icons: IconPreferences()
             case .appearance: AppearancePreferences()
             case .indexing: SearchPreferences(index:store.index)
             case .reading: ReadingPreferences()
@@ -58,42 +85,49 @@ private struct FeatureLink:View {
             case .diagnostics: Diagnostics()
             }
         } label:{
-            HStack {
+            HStack(spacing:12) {
+                Image(systemName:symbol).foregroundStyle(.tint).frame(width:24)
                 Text(feature.rawValue)
                 Spacer()
+                if feature == .themes { Text(family.rawValue).foregroundStyle(.secondary) }
                 if feature == .drive { Text(!cloud.configured ? "待配置" : cloud.connected ? "已授权" : "未连接").foregroundStyle(.secondary) }
             }
         }
     }
 }
-struct FeatureLinks:View {
-    let query:String
-    var body:some View {
-        let matches = Feature.allCases.filter { $0.matches(query) }
-        if !matches.isEmpty {
-            VStack(alignment:.leading,spacing:12) {
-                Label("设置与功能",systemImage:"gearshape").font(.headline)
-                ForEach(matches) { feature in FeatureLink(feature:feature) }
-            }.padding().background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
-        }
-    }
-}
 struct Preferences:View {
-    @State var search = ""
+    @State private var search = ""
+    @Environment(\.flowTheme) private var family
     var body:some View {
         Form {
-            section("外观浏览",[.appearance,.indexing])
-            section("阅读播放",[.reading])
-            section("收录整理",[.capture])
-            section("快捷自动化",[.magic,.rules,.contexts,.widgets,.urls])
-            section("数据连接",[.sync,.drive,.files,.notes,.backups,.lock])
-            section("帮助关于",[.diagnostics])
-        }.searchable(text:$search,prompt:"搜索设置和功能")
-            .overlay { if !Feature.allCases.contains(where:{ $0.matches(search) }) { ContentUnavailableView.search(text:search) } }
+            if search.isEmpty {
+                Section("外观") { links([.themes,.icons,.appearance]) }
+                Section("使用偏好") { links([.reading,.capture,.indexing]) }
+                Section {
+                    group("快捷与自动化","bolt",[.magic,.rules,.contexts,.widgets,.urls])
+                    group("存储与连接","externaldrive",[.sync,.drive,.files,.notes,.backups])
+                    links([.lock,.diagnostics])
+                }
+            } else {
+                let matches = Feature.allCases.filter { $0.matches(search) }
+                if matches.isEmpty { ContentUnavailableView.search(text:search) }
+                else { links(matches) }
+            }
+        }.searchable(text:$search,prompt:"搜索设置")
+            .flowPage()
     }
-    @ViewBuilder private func section(_ name:String,_ features:[Feature]) -> some View {
-        let rows = features.filter { $0.matches(search) || name.contains(search) }
-        if !rows.isEmpty { Section(name) { ForEach(rows) { f in FeatureLink(feature:f) } } }
+    private func links(_ items:[Feature]) -> some View {
+        ForEach(items) { item in FeatureLink(feature:item).listRowBackground(family.panel) }
+    }
+    private func group(_ title:String,_ icon:String,_ items:[Feature]) -> some View {
+        NavigationLink {
+            List { links(items) }.navigationTitle(title).flowPage()
+        } label: {
+            HStack(spacing:12) {
+                Image(systemName:icon).foregroundStyle(.tint).frame(width:24)
+                Text(title)
+            }
+        }.listRowBackground(family.panel)
     }
 }
 private struct IntakePreferences:View {

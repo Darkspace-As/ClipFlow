@@ -126,7 +126,7 @@ struct Preview:View {
             ThreadView(clip:clip,root:store.library.draft(clip.id))
         }
         .modifier(ReadingLinks())
-        .navigationTitle("预览").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("预览").flowPage()
         .fullScreenCover(item:$previewImage) { image in
             PhotoDeck(clip:clip,root:store.library.draft(clip.id),selected:image).modifier(ContextShield())
         }
@@ -439,7 +439,7 @@ private struct ReadingPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollPosition(id: $position, anchor: .top)
-        .background(style.paper.surface.ignoresSafeArea())
+        .background(style.surface.ignoresSafeArea())
         .foregroundStyle(style.paper.ink)
         .modifier(ReadingLinks())
         .simultaneousGesture(DragGesture(minimumDistance: 42).onEnded { value in
@@ -453,7 +453,7 @@ private struct ReadingPage: View {
         VStack(alignment: .leading, spacing: 15) {
             Text(clip.platform).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             Text(verbatim: clip.displayTitle)
-                .font(.system(.largeTitle, design: .serif, weight: .bold))
+                .font(.system(.largeTitle, design: style.serif ? .serif : .default, weight: .bold))
                 .textSelection(.enabled).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("reader.title")
             let byline = [clip.displayAuthor, clip.publishedText ?? clip.published?.formatted()]
@@ -884,7 +884,7 @@ private struct DraftArticle: View {
                 } else {
                     ReadingBlockView(block: block, style: style)
                         .foregroundStyle(style.paper.ink)
-                        .listRowBackground(style.paper.surface)
+                        .listRowBackground(style.surface)
                 }
             }
         }

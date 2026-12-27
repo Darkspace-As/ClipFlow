@@ -119,7 +119,14 @@ struct MagicEditorButton: ViewModifier {
     @AppStorage("magic.map") private var map = Data()
     @AppStorage("magic.receiver") private var receiver = Data()
     @AppStorage("magic.size") private var size = 54.0
-    @AppStorage("magic.hue") private var hue = 0.48
+    @AppStorage("magic.hue") private var personalHue:Double?
+    @Environment(\.flowAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
+    private var buttonFill:Color {
+        guard let hue = personalHue else { return accent }
+        return Color(hue:hue,saturation:0.8,brightness:0.48)
+    }
+    private var buttonInk:Color { personalHue == nil && scheme == .dark ? .black : .white }
     @AppStorage("magic.name") private var name = "快捷操作"
     @AppStorage("magic.haptic") private var haptic = true
     @AppStorage("magic.translucent") private var translucent = false
@@ -150,11 +157,11 @@ struct MagicEditorButton: ViewModifier {
     private var touchTarget: some View {
         let diameter = min(70,max(44,size))
         return Image(systemName:primary.icon).font(.title3.weight(.semibold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(buttonInk)
             .frame(width:diameter,height:diameter)
-            .background(Color(hue:hue,saturation:0.8,brightness:0.48)
+            .background(buttonFill
                 .opacity(translucent && !reduce ? 0.78 : 1),in:Circle())
-            .contentShape(Circle()).flowGlass()
+            .contentShape(Circle())
             .overlay { if targeting || drag != nil { Circle().stroke(.tint,lineWidth:3) } }
             .scaleEffect(!staticMotion && (targeting || drag != nil) ? 1.08 : 1)
             .gesture(gestures)
@@ -367,7 +374,14 @@ private struct MagicActionMenu: View {
     @EnvironmentObject private var store: Store
     @AppStorage("magic.map") private var map = Data()
     @AppStorage("magic.size") private var size = 54.0
-    @AppStorage("magic.hue") private var hue = 0.48
+    @AppStorage("magic.hue") private var personalHue:Double?
+    @Environment(\.flowAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
+    private var buttonFill:Color {
+        guard let hue = personalHue else { return accent }
+        return Color(hue:hue,saturation:0.8,brightness:0.48)
+    }
+    private var buttonInk:Color { personalHue == nil && scheme == .dark ? .black : .white }
     @AppStorage("magic.delay") private var delay = 5
     @AppStorage("magic.name") private var name = "快捷操作"
     @AppStorage("magic.haptic") private var haptic = true
@@ -551,15 +565,18 @@ private struct MagicActionMenu: View {
             TextField("名称",text:$name)
             HStack {
                 Image(systemName:config.binding(context,.tap).icon)
-                    .font(.title3.weight(.semibold)).foregroundStyle(.white)
+                    .font(.title3.weight(.semibold)).foregroundStyle(buttonInk)
                     .frame(width:size,height:size)
-                    .background(Color(hue:hue,saturation:0.8,brightness:0.48),in:Circle())
+                    .background(buttonFill,in:Circle())
                     .accessibilityHidden(true)
                 Text(name.isEmpty ? "快捷操作" : name)
             }
             LabeledContent("尺寸",value:"\(Int(size)) 点")
             Slider(value:$size,in:44...70,step:1) { Text("尺寸") }
-            Slider(value:$hue,in:0...1) { Text("颜色") }
+            Toggle("跟随主题色",isOn:Binding(get:{ personalHue == nil },set:{ personalHue = $0 ? nil : 0.48 }))
+            if personalHue != nil {
+                Slider(value:Binding(get:{ personalHue ?? 0.48 },set:{ personalHue = $0 }),in:0...1) { Text("颜色") }
+            }
             Toggle("半透明",isOn:$translucent)
             Toggle("触感反馈",isOn:$haptic)
         }

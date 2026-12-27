@@ -32,11 +32,15 @@ enum ReadingFormat: String, CaseIterable {
 }
 
 struct ReaderTypography: DynamicProperty {
+    @Environment(\.flowTheme) var family
+    var surface:Color { paper == .system ? family.canvas : paper.surface }
     @AppStorage("reading.paper") var paper = ReadingPaper.system
     @AppStorage("reading.format") var format = ReadingFormat.rich
     @AppStorage("reading.points") var points = 19.0
     @AppStorage("reading.spacing") var spacing = 7.0
-    @AppStorage("reading.serif") var serif = true
+    @AppStorage("reading.serif") private var preferredSerif:Bool?
+    var serif:Bool { preferredSerif ?? (family == .paper) }
+    var serifSetting:Binding<Bool> { Binding(get:{ serif },set:{ preferredSerif = $0 }) }
     @AppStorage("reading.inset") var inset = 23.0
     @AppStorage("reading.remember") var remember = true
     @AppStorage("reading.awake") var awake = false
@@ -64,7 +68,7 @@ struct ReadingPreferences: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(style.paper.ink)
                 .padding(.horizontal, style.inset).padding(.vertical, 20)
-                .background(style.paper.surface)
+                .background(style.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .listRowInsets(EdgeInsets())
             }
@@ -74,12 +78,12 @@ struct ReadingPreferences: View {
                 }
                 Picker("阅读主题", selection: style.$paper) {
                     ForEach(ReadingPaper.allCases, id: \.self) { paper in
-                        Label { Text(paper.rawValue) } icon: {
+                        Label { Text(paper == .system ? "跟随界面" : paper.rawValue) } icon: {
                             Circle().fill(paper.surface).overlay(Circle().stroke(.secondary)).frame(width: 22, height: 22)
                         }.tag(paper)
                     }
                 }
-                Toggle("衬线字体", isOn: style.$serif).disabled(style.format == .markdown)
+                Toggle("衬线字体", isOn: style.serifSetting).disabled(style.format == .markdown)
                 Stepper("基准字号 · \(Int(style.points))", value: style.$points, in: 14...32)
                 Stepper("行距 · \(Int(style.spacing))", value: style.$spacing, in: 0...20)
                 Stepper("左右留白 · \(Int(style.inset))", value: style.$inset, in: 12...50)

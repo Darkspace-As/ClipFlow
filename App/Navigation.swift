@@ -70,7 +70,12 @@ struct Home:View {
     @EnvironmentObject var context:ContextState
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var size
-    @AppStorage("theme") var theme = Palette.neutral
+    @AppStorage("flow.family") private var family = FlowTheme.glass
+    @AppStorage("flow.mode") private var mode = FlowMode.system
+    @AppStorage("flow.accent") private var theme = Palette.automatic
+    @Environment(\.colorScheme) private var scheme
+    private var displayMode:ColorScheme? { context.mode == .night ? .dark : mode.scheme }
+    private var accent:Color { theme.tint(family,hue:hue,cover:cover,scheme:displayMode ?? scheme) }
     @AppStorage("magic.leading") var leading = false
     @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
     @AppStorage("magic.size") private var magicSize = 54.0
@@ -109,9 +114,11 @@ struct Home:View {
                 await DeliveryChanges.observe(store)
             }
             .task(id:coverSource) { await updateCover() }
-            .environment(\.paper,effectiveTheme.paper(hue:hue,cover:cover))
-            .preferredColorScheme(effectiveTheme.scheme)
-            .tint(effectiveTheme.tint(hue:hue,cover:cover))
+            .environment(\.flowTheme,family)
+            .environment(\.flowAccent,accent)
+            .preferredColorScheme(displayMode)
+            .tint(accent)
+            .fontDesign(family.design)
     }
 
     private var protectedWindow:some View {
@@ -163,7 +170,6 @@ struct Home:View {
         if !Task.isCancelled { cover = shade }
     }
 
-    private var effectiveTheme:Palette { context.mode == .night ? .dark : theme }
     private func consumeLaunch() {
         guard let value = OpenClipFlowArea.defaults.string(forKey:OpenClipFlowArea.key), let area = LaunchArea(rawValue:value) else { return }
         OpenClipFlowArea.defaults.removeObject(forKey:OpenClipFlowArea.key)
@@ -210,14 +216,19 @@ struct Home:View {
                                     Text(choice.rawValue).font(.caption.weight(.medium)).lineLimit(1)
                                 }.frame(maxWidth:.infinity,minHeight:48)
                             }
-                            .foregroundStyle(store.area == choice ? Color.accentColor : Color.primary)
-                            .background(store.area == choice ? Color.accentColor.opacity(0.12) : Color.clear,in:Capsule())
+                            .foregroundStyle(store.area == choice ? accent : Color.primary)
+                            .background(store.area == choice && family == .glass ? accent.opacity(0.12) : Color.clear,in:Capsule())
+                            .overlay(alignment:.bottom) {
+                                if store.area == choice && family == .stream {
+                                    Capsule().fill(accent).frame(width:26,height:3)
+                                }
+                            }
                             .accessibilityLabel(choice.rawValue)
                             .accessibilityAddTraits(store.area == choice ? .isSelected : [])
                         }
-                    }.padding(4).flowGlass()
+                    }.padding(4).modifier(DockSurface(family:family))
                     if magicPlacement == .bar && !leading { magic }
-                }.padding(.horizontal,16).padding(.bottom,4)
+                }.padding(.horizontal,16).padding(.bottom,4).background(family == .paper || family == .stream ? family.canvas : Color.clear)
             }
         } else {
             NavigationSplitView {
@@ -266,6 +277,7 @@ struct Home:View {
                     }.padding(10).background(.regularMaterial)
                 }
             }
+            .flowPage()
             .navigationTitle(store.definition?.name ?? store.group?.title ?? store.area.rawValue)
             .toolbar {
                 if compact || store.group != nil || store.definition != nil {
@@ -277,7 +289,7 @@ struct Home:View {
                         }
                     }
                 }
-                if !store.queue.isEmpty && store.area != .inbox {
+                if compact && !store.queue.isEmpty && store.area != .inbox {
                     ToolbarItem(placement:.topBarTrailing) {
                         Button("收录 \(store.queue.count)",systemImage:"tray.full") { store.showInbox() }
                     }
@@ -297,12 +309,18 @@ struct Home:View {
 }
 
 struct Sidebar:View {
+    @Environment(\.flowAccent) private var accent
+    @Environment(\.horizontalSizeClass) private var size
     @EnvironmentObject var store:Store
     var body:some View {
         List {
-            Section { ForEach(Area.primary) { row($0) } }
+            if size == .regular {
+                Section { ForEach(Area.primary) { row($0) } }
+            }
             Section {
-                row(.inbox).keyboardShortcut("n").badge(store.queue.count)
+                if size == .regular {
+                    row(.inbox).keyboardShortcut("n").badge(store.queue.count)
+                }
                 row(.tasks)
                 row(.starred)
                 row(.review)
@@ -314,12 +332,12 @@ struct Sidebar:View {
                 row(.excerpts)
                 row(.gallery)
             }
-            Section { row(.archive); row(.trash); row(.rules); row(.settings).keyboardShortcut(",") }
-        }.navigationTitle("摘存").listStyle(.sidebar)
+            Section { row(.archive); row(.trash); row(.settings).keyboardShortcut(",") }
+        }.navigationTitle("摘存").listStyle(.sidebar).flowPage()
     }
     private func row(_ area:Area) -> some View {
         Button(area.rawValue,systemImage:area.icon) { store.go(area) }
-            .listRowBackground(store.area == area ? Color.accentColor.opacity(0.12) : Color.clear)
+            .listRowBackground(store.area == area ? accent.opacity(0.12) : Color.clear)
     }
 }
 
@@ -377,6 +395,17 @@ struct ContextShield:ViewModifier {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct DockSurface:ViewModifier {
+    let family:FlowTheme
+    func body(content:Content) -> some View {
+        switch family {
+        case .glass: content.flowGlass()
+        case .focus: content.background(family.panel,in:Capsule())
+        case .paper,.stream: content.overlay(alignment:.top) { Divider() }
         }
     }
 }
