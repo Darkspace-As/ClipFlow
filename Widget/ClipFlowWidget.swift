@@ -19,6 +19,8 @@ struct ClipFlowWidgets: WidgetBundle {
 }
 
 private struct CollectionWidget: Widget {
+    init() { self.init(kind: .quote) }
+    init(kind: ClipWidgetKind) { self.kind = kind }
     let kind: ClipWidgetKind
 
     var body: some WidgetConfiguration {
