@@ -3,16 +3,19 @@ import ClipCore
 import Intake
 
 private enum Feature:String,CaseIterable,Identifiable {
-    case themes = "界面主题", icons = "应用图标", appearance = "布局与卡片", indexing = "搜索、OCR 与 Spotlight"
+    case themes = "界面主题", icons = "应用图标", appearance = "布局与卡片", indexing = "搜索与识别"
     case reading = "阅读与播放"
-    case capture = "收录、评论与重复保护", rules = "自动化规则"
-    case magic = "悬浮快捷按钮", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
+    case capture = "保存与解析", rules = "自动化规则"
+    case magic = "悬浮快捷按钮", contexts = "情景模式", widgets = "小组件", urls = "快捷指令"
     case notes = "笔记与文本连接", drive = "115 网盘", files = "Obsidian 与文件副本", backups = "整库备份与恢复", lock = "应用锁"
     case sync = "iCloud 云盘同步"
-    case diagnostics = "帮助与诊断"
+    case diagnostics = "帮助与诊断", stats = "收藏足迹", review = "每日回顾", organize = "标签与分类"
     var id:Self { self }
     var keywords:String {
         switch self {
+        case .stats: return "数据 统计 热力图 年度"
+        case .review: return "随机 重逢"
+        case .organize: return "文件夹 分组 智能筛选"
         case .themes: return "外观 浮光 留白 素纸 脉动 浅色 深色 封面 颜色"
         case .icons: return "桌面 极简 多彩 淡彩 几何"
         case .appearance: return "封面 画廊 文件夹 瀑布流"
@@ -35,10 +38,37 @@ private enum Feature:String,CaseIterable,Identifiable {
     }
     func matches(_ query:String) -> Bool { query.isEmpty || (rawValue + " " + keywords).localizedCaseInsensitiveContains(query) }
 }
+private struct SettingsMark:View {
+    @Environment(\.flowTheme) private var family
+    let symbol:String
+    private var color:Color {
+        switch symbol {
+        case "paintpalette","externaldrive","magnifyingglass": return .teal
+        case "tray.and.arrow.down","square.grid.2x2","moon": return .indigo
+        case "calendar","lock": return .red
+        case "tag.fill","app.dashed": return .pink
+        case "bolt","rectangle.grid.2x2","folder": return .orange
+        case "questionmark.circle": return .gray
+        default: return .blue
+        }
+    }
+    var body:some View {
+        if family == .glass {
+            Image(systemName:symbol).font(.system(size:16,weight:.semibold)).foregroundStyle(.white)
+                .frame(width:30,height:30).background(color.gradient,in:RoundedRectangle(cornerRadius:8))
+        } else {
+            Image(systemName:symbol).font(.title3).foregroundStyle(family == .focus ? Color.primary : family.accent).frame(width:30)
+        }
+    }
+}
+
 private struct FeatureLink:View {
     @Environment(\.flowTheme) private var family
     private var symbol:String {
         switch feature {
+        case .stats: return "chart.bar.fill"
+        case .review: return "calendar"
+        case .organize: return "tag.fill"
         case .themes: return "paintpalette"
         case .icons: return "app.dashed"
         case .appearance: return "rectangle.grid.2x2"
@@ -66,6 +96,9 @@ private struct FeatureLink:View {
         NavigationLink {
             Group {
                 switch feature {
+                case .stats: StatisticsPage()
+                case .review: ReviewPage().navigationTitle("每日回顾")
+                case .organize: OrganizationManager()
                 case .themes: ThemePreferences()
                 case .icons: IconPreferences()
                 case .appearance: AppearancePreferences(theme:family)
@@ -88,7 +121,7 @@ private struct FeatureLink:View {
             }.flowPage()
         } label:{
             HStack(spacing:12) {
-                Image(systemName:symbol).foregroundStyle(.tint).frame(width:24)
+                SettingsMark(symbol:symbol)
                 Text(feature.rawValue)
                 Spacer()
                 if feature == .themes { Text(family.rawValue).foregroundStyle(.secondary) }
@@ -103,8 +136,9 @@ struct Preferences:View {
     var body:some View {
         Form {
             if search.isEmpty {
-                Section("外观") { links([.themes,.icons,.appearance]) }
-                Section("使用偏好") { links([.reading,.capture,.indexing]) }
+                Section { links([.themes,.icons,.appearance]) }
+                Section { links([.stats,.review,.organize]) }
+                Section { links([.capture,.reading,.indexing]) }
                 Section {
                     group("快捷与自动化","bolt",[.magic,.rules,.contexts,.widgets,.urls])
                     group("存储与连接","externaldrive",[.sync,.drive,.files,.notes,.backups])
@@ -115,7 +149,9 @@ struct Preferences:View {
                 if matches.isEmpty { ContentUnavailableView.search(text:search) }
                 else { links(matches) }
             }
-        }.searchable(text:$search,prompt:"搜索设置")
+        }.environment(\.defaultMinListRowHeight,54)
+            .listSectionSpacing(22)
+            .searchable(text:$search,prompt:"搜索设置")
             .flowPage()
     }
     private func links(_ items:[Feature]) -> some View {
@@ -126,7 +162,7 @@ struct Preferences:View {
             List { links(items) }.navigationTitle(title).flowPage()
         } label: {
             HStack(spacing:12) {
-                Image(systemName:icon).foregroundStyle(.tint).frame(width:24)
+                SettingsMark(symbol:icon)
                 Text(title)
             }
         }.listRowBackground(family.panel)
@@ -137,6 +173,7 @@ private struct IntakePreferences:View {
     @AppStorage("futureDuplicates",store:Store.defaults) var duplicates = DuplicatePolicy.version
     @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
     @AppStorage("automaticPaste") var paste = false
+    @AppStorage("quickPaste") private var quickPaste = false
     @AppStorage("openAfterSave") var open = false
     @AppStorage("autoPlatform") var platformTags = false
     @State private var confirm = false
@@ -149,7 +186,8 @@ private struct IntakePreferences:View {
                 }
                 Toggle("保存后打开",isOn:$open)
                 Toggle("前台主动检查剪贴板链接",isOn:$paste)
-            } footer: { Text("重复策略只作用于之后接收的任务。已编辑预览或携带本机附件时可另存版本。剪贴板仍需系统授权，链接会先填入收录框。") }
+                Toggle("点加号直接收录单个链接",isOn:$quickPaste)
+            } footer: { Text("重复策略只作用于之后接收的任务。已编辑预览或携带本机附件时可另存版本。快捷收录仅处理一个链接。重复、解析不完整或暂停时保留在收录队列。") }
             Section("平台标签") {
                 Toggle("为新收藏添加平台标签",isOn:$platformTags)
                 let missing = store.items.filter { $0.tagNames.isEmpty }

@@ -31,7 +31,7 @@ struct CaptureList:View {
     @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
     var body: some View {
         List {
-            if store.localOnly { Text("主应用使用独立资料区。请为各目标配置相同的 App Group 后使用分享。").foregroundStyle(.orange) }
+
             Section {
                 if let provided {
                     Label("本人提供 · " + provided.rawValue,systemImage:"person.crop.circle")
@@ -96,10 +96,19 @@ struct CaptureList:View {
                     Button("返回普通收录") { clearExcerpt() }
                 }
                 DisclosureGroup("存入 · " + folder) {
+                    let saved = Set(store.items.map(\.personal.collection) + store.organization.entries.compactMap { $0.hidden ? nil : $0.folder?.title })
+                    if !saved.isEmpty {
+                        Menu("已有文件夹",systemImage:"folder") {
+                            ForEach(saved.sorted(),id:\.self) { name in Button(name) { folder = name } }
+                        }
+                    }
                     TextField("存入文件夹",text:$folder)
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "") }
+            if store.localOnly {
+                Section { Label("仅本机可用，系统分享未连接",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary) }
+            }
             if store.busy {
                 HStack {
                     ProgressView(restoring || store.restoringID != nil ? "正在校验并恢复…" : "正在复制或校验…")
@@ -136,6 +145,7 @@ struct CaptureList:View {
                 }
             }
         }
+        .listSectionSpacing(16)
         .refreshable { await store.reloadInbox() }
         .disabled(copyingEvidence)
         .scrollDismissesKeyboard(.interactively)

@@ -41,6 +41,27 @@ struct SaveToInboxIntent: AppIntent {
     @Published var clips: [Clip] = []
     @Published var previews: [UUID:Clip] = [:]
     @Published var current: UUID?
+    private var quickID:UUID?
+    func captureFromButton() {
+        guard UserDefaults.standard.bool(forKey:"quickPaste"), !paused, current == nil, quickID == nil,
+              let text = UIPasteboard.general.string else { showInbox(); return }
+        let links = Inbox.links(text)
+        guard links.count == 1, let url = URL(string:links[0]), url.web else {
+            if !links.isEmpty { pendingDrop = text }
+            showInbox()
+            return
+        }
+        do {
+            let receipt = try library.inbox.start()
+            receipt.input.text = text
+            receipt.input.link = links[0]
+            receipt.input.destination = Self.defaults.string(forKey:"futureDestination") ?? "默认收藏"
+            try receipt.commit(additionalLinks:[])
+            quickID = receipt.input.id
+            if area != .favorites { go(.favorites) }
+            resume()
+        } catch { alert = error.localizedDescription }
+    }
     @Published var alert: String?
     @Published var pathID = UUID()
     @Published var area = Area.favorites
@@ -198,7 +219,7 @@ struct SaveToInboxIntent: AppIntent {
             if self.pathID == path, self.selected == nil, self.area == .favorites,
                self.group == nil, self.definition == nil, !self.selecting,
                self.queue.contains(where:{ !known.contains($0.id) }) {
-                self.go(.inbox)
+                if self.queue.contains(where:{ !known.contains($0.id) && $0.id != self.quickID }) { self.go(.inbox) }
             }
             self.process()
         }
@@ -211,12 +232,25 @@ struct SaveToInboxIntent: AppIntent {
                 if Task.isCancelled && !paused { process() }
             }
             while !Task.isCancelled, !paused, current == nil, let input = queue.last(where:{ !$0.isSharedArchive && previews[$0.id] == nil && failed[$0.id] == nil }) {
-                do { try await prepare(input,options:options,explicit:false) }
-                catch { if !Task.isCancelled { failed[input.id] = error.localizedDescription } }
+                do {
+                    try await prepare(input,options:options,explicit:false)
+                    if quickID == input.id {
+                        quickID = nil
+                        if let ready = previews[input.id], ready.bodyResult == .saved, ready.warnings.isEmpty,
+                           ready.failedPictures.isEmpty, !clips.contains(where:{ $0.identity == ready.identity }),
+                           area == .favorites, selected == nil, !selecting, !paused, savingID == nil {
+                            do { _ = try await savePreview(ready) }
+                            catch { alert = error.localizedDescription }
+                        } else { notice = "请在收录队列中确认" }
+                    }
+                } catch {
+                    if quickID == input.id { quickID = nil; notice = "未能自动保存，已留在收录队列" }
+                    if !Task.isCancelled { failed[input.id] = error.localizedDescription }
+                }
             }
         }
     }
-    func pause() { paused = true; processor?.cancel() }
+    func pause() { quickID = nil; paused = true; processor?.cancel() }
     func retry(_ input:Input) {
         guard current == nil else { return }
         failed[input.id] = nil

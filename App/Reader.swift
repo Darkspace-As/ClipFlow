@@ -322,6 +322,14 @@ private struct ReadingPage: View {
     @State private var editBase: Clip?
     @State private var excerpt: String?
     @State private var immersive = false
+    @State private var showOriginal = false
+    @State private var photoIndex = 0
+    @Environment(\.flowTheme) private var family
+    private var focusPhotos:[Asset] {
+        guard family == .focus, style.format == .rich, !showOriginal else { return [] }
+        let ids = Set(supplemental.map(\.id))
+        return clip.cardImages.filter { ids.contains($0.id) }
+    }
     @State private var confirmTrash = false
     @State private var exporting: Task<Void, Never>?
     @State private var idleOwner = UUID()
@@ -378,6 +386,8 @@ private struct ReadingPage: View {
                             }
                         }
                 }.modifier(ContextShield())
+                .presentationDetents(selected == .appearance ? [.medium,.large] : [.large])
+                .presentationDragIndicator(.visible)
             }
             .fullScreenCover(item: $gallery) { asset in
                 PhotoDeck(clip: clip, root: root, selected: asset).modifier(ContextShield())
@@ -393,13 +403,16 @@ private struct ReadingPage: View {
                 if panel == nil { edit(notes: true) }
             }
             .onChange(of: position) { _, current in
-                if renderedBody == clip.displayBody, style.remember, let current, current >= -1 {
+                if !showOriginal, renderedBody == clip.displayBody, style.remember, let current, current >= -1 {
                     UserDefaults.standard.set(min(current, document.blocks.count - 1), forKey: positionKey)
                 }
             }
             .onChange(of: style.awake) { _, _ in updateIdle() }
             .onChange(of: scene) { _, _ in updateIdle() }
             .onDisappear {
+                if !showOriginal && style.remember && renderedBody == clip.displayBody {
+                    UserDefaults.standard.set(progress,forKey:"reader.fraction." + clip.id.uuidString)
+                }
                 exporting?.cancel()
                 ReadingIdle.update(idleOwner, active: false)
             }
@@ -409,14 +422,21 @@ private struct ReadingPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 19) {
                 header.id(-1)
-                if renderedBody != clip.displayBody {
+                if showOriginal {
+                    if let raw = clip.original, let link = URL(string:raw), link.web {
+                        Link("在浏览器中查看原文",destination:link)
+                    }
+                    Text(verbatim:clip.markdown.isEmpty ? (clip.sharedText ?? "此收藏没有原始文本") : clip.markdown)
+                        .font(style.font).lineSpacing(style.spacing).textSelection(.enabled)
+                    footer
+                } else if renderedBody != clip.displayBody {
                     ProgressView("正在排版…")
                 } else {
                     ForEach(document.blocks) { block in
                         paragraph(block).id(block.id)
                     }
                     if style.format == .rich || document.blocks.isEmpty {
-                        ForEach(supplemental) { asset in
+                        ForEach(supplemental.filter { asset in !focusPhotos.contains(where:{ $0.id == asset.id }) }) { asset in
                             if let path = asset.path {
                                 if asset.role == .video {
                                     PlaybackMovieButton(clip:clip,id:asset.id,url:root.appending(path:path))
@@ -450,16 +470,48 @@ private struct ReadingPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text(clip.platform).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if !focusPhotos.isEmpty {
+                TabView(selection:$photoIndex) {
+                    ForEach(focusPhotos.indices,id:\.self) { index in
+                        let asset = focusPhotos[index]
+                        if let path = asset.path {
+                            Button { gallery = asset } label: {
+                                Photo(url:root.appending(path:path),maxPixel:1500)
+                            }.buttonStyle(.plain).tag(index)
+                        }
+                    }
+                }.tabViewStyle(.page(indexDisplayMode:focusPhotos.count > 1 ? .automatic : .never))
+                    .aspectRatio(0.95,contentMode:.fit)
+                    .overlay(alignment:.topTrailing) {
+                        Text("\(min(photoIndex + 1,focusPhotos.count)) / \(focusPhotos.count)").font(.caption.bold())
+                            .foregroundStyle(.white).padding(8).background(.black.opacity(0.45),in:Capsule()).padding(10)
+                    }.padding(.horizontal,-style.inset)
+            }
             Text(verbatim: clip.displayTitle)
-                .font(.system(.largeTitle, design: style.serif ? .serif : .default, weight: .bold))
+                .font(.system(family == .paper ? .largeTitle : .title2, design: style.serif ? .serif : .default, weight: .bold))
                 .textSelection(.enabled).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("reader.title")
-            let byline = [clip.displayAuthor, clip.publishedText ?? clip.published?.formatted()]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            if !byline.isEmpty { Text(verbatim: byline).font(.subheadline).foregroundStyle(.secondary) }
-            if let url = clip.original.flatMap({ URL(string: $0) }), url.web {
-                Link(destination: url) { Label("查看原网页", systemImage: "safari") }
+            if family != .focus {
+                let byline = [clip.displayAuthor,clip.handle,clip.publishedText ?? (clip.published ?? clip.lastSaved).formatted(date:.abbreviated,time:.omitted)]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator:"  ")
+                Text(verbatim:byline).font(.subheadline).foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:7) {
+                    Button { edit(notes:false) } label: { Label("标签",systemImage:"plus") }
+                    Text(clip.category)
+                    ForEach(clip.tagNames,id:\.self) { tag in Text("#" + tag) }
+                    if let url = clip.original.flatMap({ URL(string:$0) }), url.web {
+                        Link(destination:url) { Label("网页",systemImage:"safari") }
+                    }
+                }.font(.caption.weight(.medium)).padding(.horizontal,11).padding(.vertical,7)
+                    .background(.secondary.opacity(0.08),in:Capsule())
+            }
+            if !clip.markdown.isEmpty || clip.original != nil {
+                Picker("正文",selection:$showOriginal) {
+                    Text("纯净").tag(false)
+                    Text("原文").tag(true)
+                }.pickerStyle(.segmented).frame(maxWidth:214)
             }
             if clip.excerptOnly == true { Label(clip.provenance + " · 非全文",systemImage:"text.quote").font(.caption) }
             if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
@@ -472,7 +524,7 @@ private struct ReadingPage: View {
                         .font(.footnote).multilineTextAlignment(.leading)
                 }
             }
-            if renderedBody == clip.displayBody, document.blocks.isEmpty, supplemental.isEmpty,
+            if !showOriginal, renderedBody == clip.displayBody, document.blocks.isEmpty, supplemental.isEmpty,
                let first = clip.pictures.first(where:{ $0.path != nil }), let path = first.path {
                 picture(first,path:path)
             }
@@ -534,30 +586,22 @@ private struct ReadingPage: View {
         ToolbarItemGroup(placement: .topBarLeading) {
             Button("关闭", systemImage: "chevron.backward") { store.closeReader() }
                 .keyboardShortcut(.cancelAction)
-            Button(clip.isStarred ? "取消星标" : "星标", systemImage: clip.isStarred ? "star.fill" : "star") {
-                update { $0.starred = !($0.starred ?? false) }
-            }
         }
-        ToolbarItemGroup(placement:.topBarTrailing) {
-            Menu("分享与导出", systemImage: "square.and.arrow.up") {
-                Button("发送到笔记应用") { panel = .connections }
-                Button("导出 Markdown 目录") { export(.folder) }
-                Button("导出 ZIP 归档") { export(.zip) }
-                Button("图文 PDF") { export(.pdf) }
-                Button("图文长图（超长分图）") { export(.image) }
-                if cloud.configured { Button("上传 115 归档") { cloud.enqueue(clip, store: store) } }
-                Divider()
-                Button("复制 Markdown") { copy(clip.displayBody) }.disabled(clip.displayBody.isEmpty)
-                Button("复制纯文本") { copy(document.plain(links: style.copyLinks)) }.disabled(document.blocks.isEmpty)
-                if let url = clip.original {
-                    Button("复制原文链接") {
-                        UIPasteboard.general.string = url
-                        store.notice = "已复制链接"
-                    }
+        ToolbarItem(placement:.principal) {
+            HStack(spacing:8) {
+                PlatformMark(name:clip.platform,side:family == .focus ? 30 : 24)
+                VStack(alignment:.leading,spacing:1) {
+                    Text(family == .focus ? clip.displayAuthor ?? clip.platform : clip.platform).font(.headline).lineLimit(1)
+                    if family == .focus { Text(clip.platform + " · " + clip.lastSaved.formatted(date:.abbreviated,time:.omitted)).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
-            .disabled(exporting != nil)
+        }
+        ToolbarItem(placement:.topBarTrailing) {
             Menu("更多", systemImage: "ellipsis") {
+                Button(clip.isStarred ? "取消星标" : "星标", systemImage: clip.isStarred ? "star.fill" : "star") {
+                    update { $0.starred = !($0.starred ?? false) }
+                }
+                Button("沉浸阅读", systemImage: "arrow.up.left.and.arrow.down.right") { immersive = true }
                 Button("编辑收藏", systemImage: "pencil") { edit(notes: false) }
                 ReaderPlaybackActions(clip: clip) { panel = .playback }
                 Button("跨段选择与摘录", systemImage: "text.quote") { panel = .selection }
@@ -577,6 +621,27 @@ private struct ReadingPage: View {
                 Button("移到回收站", systemImage: "trash", role: .destructive) { confirmTrash = true }
             }
         }
+    }
+
+    private var shareMenu:some View {
+            Menu("分享与导出", systemImage: "square.and.arrow.up") {
+                Button("发送到笔记应用") { panel = .connections }
+                Button("导出 Markdown 目录") { export(.folder) }
+                Button("导出 ZIP 归档") { export(.zip) }
+                Button("图文 PDF") { export(.pdf) }
+                Button("图文长图（超长分图）") { export(.image) }
+                if cloud.configured { Button("上传 115 归档") { cloud.enqueue(clip, store: store) } }
+                Divider()
+                Button("复制 Markdown") { copy(clip.displayBody) }.disabled(clip.displayBody.isEmpty)
+                Button("复制纯文本") { copy(document.plain(links: style.copyLinks)) }.disabled(document.blocks.isEmpty)
+                if let url = clip.original {
+                    Button("复制原文链接") {
+                        UIPasteboard.general.string = url
+                        store.notice = "已复制链接"
+                    }
+                }
+            }
+            .disabled(exporting != nil)
     }
 
     private var tools: some View {
@@ -612,8 +677,7 @@ private struct ReadingPage: View {
                             .frame(width: 48, height: 44)
                         Button("笔记与摘录", systemImage: "square.and.pencil") { edit(notes: true) }
                             .frame(width: 48, height: 44)
-                        Button("沉浸阅读", systemImage: "arrow.up.left.and.arrow.down.right") { immersive = true }
-                            .frame(width: 48, height: 44)
+                        shareMenu.frame(width: 48, height: 44)
                     }
                     .labelStyle(.iconOnly).font(.body.weight(.medium))
                     .padding(6).flowGlass()
@@ -628,10 +692,11 @@ private struct ReadingPage: View {
         case .outline:
             ReadingIndex(document: document) { index in
                 panel = nil
+                showOriginal = false
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { position = index }
             }
         case .playback: PlaybackCenter()
-        case .appearance: ReadingPreferences()
+        case .appearance: ReadingPreferences(sample:clip)
         case .source: sourceDetails
         case .notes, .edit:
             ReadingEditor(clip: editBase ?? clip, noteFirst: selected == .notes, excerpt: excerpt)

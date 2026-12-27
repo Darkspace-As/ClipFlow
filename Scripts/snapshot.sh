@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,devices in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-26" in k for d in devices if d["name"].startswith("iPhone 16") or d["name"].startswith("iPhone 17")))')
+device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,devices in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-26" in k for d in devices if d["name"].startswith("iPhone") and "Pro Max" not in d["name"]))')
 b="$RUNNER_TEMP/ClipBuild"
 mkdir -p Snapshots
 cp App/ClipFlowApp.swift "$RUNNER_TEMP/original.swift"

@@ -204,6 +204,7 @@ import Intake
     @State private var busy = false
     @State private var error: String?
     @State private var trial: RulePlan?
+    @State private var sampleText = ""
 
     init(rule: CaptureRule, samples: [Clip], save: @escaping @MainActor (CaptureRule) async throws -> Void) {
         _rule = State(initialValue: rule)
@@ -218,7 +219,7 @@ import Intake
                     TextField("规则名称", text: $rule.name)
                     Toggle("启用", isOn: $rule.enabled)
                 }
-                Section("条件") {
+                Section("如果") {
                     Picker("符合", selection: $rule.matchAny) {
                         Text("全部条件").tag(false)
                         Text("任一条件").tag(true)
@@ -233,16 +234,29 @@ import Intake
                     action("归档", $rule.archive)
                     Toggle("只收链接", isOn: $rule.linkOnly)
                 } header: {
-                    Text("动作")
+                    Text("就执行")
                 } footer: {
                     Text("只收链接在请求网页前判断，仅处理纯链接，且条件只支持链接、原始域名和平台。不清除已有正文。")
                 }
                 Section {
-                    Button("用当前草稿试运行") {
+                    TextField("试一试，输入文字或网址",text:$sampleText,axis:.vertical).lineLimit(1...4)
+                        .onChange(of:sampleText) { _,_ in trial = nil }
+                    Button(sampleText.isEmpty ? "用已有收藏试运行" : "仅模拟这段输入") {
                         do {
                             var draft = rule
                             draft.enabled = true
-                            trial = try RuleBook(rules: [draft]).preview(samples)
+                            var inputs = samples
+                            if !sampleText.isEmpty {
+                                var sample = Clip()
+                                sample.title = sampleText
+                                sample.markdown = sampleText
+                                if let address = Inbox.links(sampleText).first, let url = URL(string:address), url.web {
+                                    sample.original = address
+                                    sample.platform = url.host ?? "网页"
+                                }
+                                inputs = [sample]
+                            }
+                            trial = try RuleBook(rules: [draft]).preview(inputs)
                             error = nil
                         } catch {
                             trial = nil
@@ -251,7 +265,7 @@ import Intake
                     }
                     if let trial { RuleSummary(plan: trial) }
                 } footer: {
-                    Text("仅模拟当前规则启用后的整理结果，不写入文件。既有收藏的来源可能与最初短链不同。")
+                    Text("仅模拟，不写入收藏。测试网址使用域名作为平台，不请求网页。")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }

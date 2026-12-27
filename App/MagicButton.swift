@@ -264,7 +264,7 @@ struct MagicEditorButton: ViewModifier {
             return
         }
         switch action {
-        case .add: store.showInbox()
+        case .add: store.captureFromButton()
         case .search: store.go(.search)
         case .favorite:
             let star = rows.contains { !$0.isStarred }

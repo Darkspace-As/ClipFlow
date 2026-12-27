@@ -56,14 +56,15 @@ struct ReaderTypography: DynamicProperty {
 }
 
 struct ReadingPreferences: View {
+    var sample:Clip? = nil
     @AppStorage("reading.magic") private var showMagic = true
     private var style = ReaderTypography()
     var body: some View {
         Form {
             Section("实时预览") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("阅读的片刻").font(.title2.bold())
-                    Text("在收藏的片段里，找回那一刻的思考。\n字号、行距与底色仅影响正文阅读。")
+                    Text(sample?.displayTitle ?? "阅读的片刻").font(.title2.bold()).lineLimit(2)
+                    Text(sample?.cardText(160) ?? "在收藏的片段里，找回那一刻的思考。").lineLimit(5)
                         .font(style.font).lineSpacing(style.spacing)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,15 +78,26 @@ struct ReadingPreferences: View {
                 Picker("显示格式", selection: style.$format) {
                     ForEach(ReadingFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                Picker("阅读主题", selection: style.$paper) {
-                    ForEach(ReadingPaper.allCases, id: \.self) { paper in
-                        Label { Text(paper == .system ? "跟随界面" : paper.rawValue) } icon: {
-                            Circle().fill(paper.surface).overlay(Circle().stroke(.secondary)).frame(width: 22, height: 22)
-                        }.tag(paper)
-                    }
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:10) {
+                        ForEach(ReadingPaper.allCases,id:\.self) { paper in
+                            Button { style.paper = paper } label: {
+                                VStack(spacing:6) {
+                                    Text("Aa").font(.title2.bold()).foregroundStyle(paper.ink)
+                                        .frame(width:62,height:61).background(paper.surface,in:RoundedRectangle(cornerRadius:12))
+                                        .overlay(RoundedRectangle(cornerRadius:12).stroke(style.paper == paper ? Color.accentColor : Color.secondary.opacity(0.25),lineWidth:2))
+                                    Text(paper == .system ? "跟随界面" : paper.rawValue).font(.caption)
+                                }
+                            }.buttonStyle(.plain).accessibilityAddTraits(style.paper == paper ? .isSelected : [])
+                        }
+                    }.padding(3)
+                }
+                HStack {
+                    Text("A").font(.caption)
+                    Slider(value:style.$points,in:14...32,step:1).accessibilityLabel("字号")
+                    Text("\(Int(style.points))").font(.headline.monospacedDigit())
                 }
                 Toggle("衬线字体", isOn: style.serifSetting).disabled(style.format == .markdown)
-                Stepper("基准字号 · \(Int(style.points))", value: style.$points, in: 14...32)
                 Stepper("行距 · \(Int(style.spacing))", value: style.$spacing, in: 0...20)
                 Stepper("左右留白 · \(Int(style.inset))", value: style.$inset, in: 12...50)
             }

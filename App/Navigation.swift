@@ -239,6 +239,19 @@ struct Home:View {
             .magicOverlay(mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
             .safeAreaInset(edge:.bottom,spacing:0) {
                 if mainArea && !store.selecting {
+                    if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
+                        Button { store.showInbox() } label: {
+                            HStack(spacing:12) {
+                                ProgressView()
+                                VStack(alignment:.leading,spacing:4) {
+                                    Text(store.current == nil ? "正在保存…" : "正在读取内容…").font(.subheadline.weight(.semibold))
+                                    Text(input.link.flatMap { URL(string:$0)?.host } ?? "本机内容").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                            }.padding(.horizontal,18).padding(.vertical,11).flowGlass()
+                        }.buttonStyle(.plain).padding(.horizontal,18)
+                    }
                     HStack(spacing:10) {
                         if magicPlacement == .bar && leading { magic }
                         if family == .focus && !type.isAccessibilitySize {
@@ -398,9 +411,9 @@ struct Feedback:ViewModifier {
             .alert("摘存",isPresented:Binding(get:{ active && store.alert != nil },set:{ if !$0 { store.alert = nil } })) {
                 Button("好",role:.cancel) {}
             } message: { Text(store.alert ?? "") }
-            .overlay(alignment:.top) {
+            .overlay(alignment:.bottom) {
                 if let notice = store.notice, active {
-                    Text(notice).font(.callout).padding().flowGlass().task(id:notice) {
+                    Text(notice).font(.callout).padding().flowGlass().padding(.horizontal,16).padding(.bottom,80).allowsHitTesting(false).task(id:notice) {
                         do { try await Task.sleep(for:.seconds(2)); store.notice = nil } catch {}
                     }
                 }

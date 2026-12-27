@@ -86,11 +86,13 @@ import ClipCore
         let stats = ReviewStats(store.items, now: now, includeArchived: includeArchived)
         let target = year.flatMap { stats.years.contains($0) ? $0 : nil } ?? stats.currentYear
         List {
-            Toggle("包含归档", isOn: $includeArchived)
             if stats.items.isEmpty {
                 ContentUnavailableView("暂无足迹", systemImage: "chart.bar",
                     description: Text("收藏后会按首次保存的本地日期统计。"))
             } else {
+                Section {
+                    AnnualStrip(stats:stats,year:target)
+                }.listRowInsets(EdgeInsets())
                 Section {
                     HStack {
                         metric("今天", stats.on(stats.today).count)
@@ -99,8 +101,6 @@ import ClipCore
                     }
                     LabeledContent("截至今日连续收藏", value: "\(stats.streak) 天")
                     LabeledContent("累计收藏日", value: "\(stats.activeDays) 天")
-                } footer: {
-                    Text("按首次收藏日统计，同一条目的不同版本只计一次。每周从星期一开始。")
                 }
                 Section("收藏足迹") {
                     Picker("年份", selection: Binding(get: { target }, set: { year = $0 })) {
@@ -117,12 +117,11 @@ import ClipCore
                         LabeledContent(date.formatted(date: .long, time: .omitted),
                                        value: "\(stats.on(date).count) 条")
                         ForEach(stats.on(date)) { clip in RevisitCard(clip: clip, expanded: false) }
-                    } else {
-                        Text("点选方格查看当天收藏，颜色越深表示收藏越多。").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 YearStatistics(report: stats.report(year: target))
             }
+            Section { Toggle("包含归档", isOn:$includeArchived) }
         }
         .navigationTitle("统计")
         .onReceive(store.$clips.dropFirst()) { _ in now = Date() }
@@ -134,7 +133,7 @@ import ClipCore
 
     private func metric(_ label: String, _ count: Int) -> some View {
         VStack(spacing: 4) {
-            Text(count.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+            Text(count.formatted()).font(.system(.largeTitle,design:.rounded,weight:.bold)).monospacedDigit()
             Text(label).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity)
     }
@@ -214,7 +213,13 @@ private struct YearStatistics: View {
         Section("平台分布") {
             ForEach(report.platforms) { item in
                 VStack(alignment: .leading, spacing: 5) {
-                    LabeledContent(item.name, value: "\(item.number)")
+                    HStack(spacing:9) {
+                        PlatformMark(name:item.name,side:23)
+                        Text(item.name)
+                        Spacer()
+                        Text("\(item.number)").foregroundStyle(.secondary)
+                        Text((Double(item.number)/Double(max(1,report.total))).formatted(.percent.precision(.fractionLength(0)))).fontWeight(.semibold)
+                    }
                     ProgressView(value: Double(item.number), total: Double(max(1, report.total)))
                 }
             }
@@ -235,5 +240,35 @@ private struct YearStatistics: View {
                     "平台分布  " + ranking(report.platforms)]
         if !report.authors.isEmpty { rows.append("作者前十名  " + ranking(report.authors)) }
         return rows.joined(separator: "\n")
+    }
+}
+
+private struct AnnualStrip:View {
+    let stats:ReviewStats
+    let year:Int
+    var body:some View {
+        let weeks = stats.heatmap(year:year)
+        let report = stats.report(year:year)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(alignment:.firstTextBaseline) {
+                Text(String(year) + " 年收藏报告").font(.title3.bold())
+                Spacer()
+                Text("\(report.total) 篇").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Canvas { context,size in
+                let dx = size.width / CGFloat(max(1,weeks.count))
+                let dy = size.height / 7
+                for (x,week) in weeks.enumerated() {
+                    for (y,record) in week.enumerated() {
+                        guard let record else { continue }
+                        let rect = CGRect(x:CGFloat(x)*dx,y:CGFloat(y)*dy,width:dx*0.76,height:dy*0.76)
+                        let alpha = record.count == 0 ? 0.12 : min(1,0.4 + 0.15*Double(record.count))
+                        context.fill(Path(roundedRect:rect,cornerRadius:1.2),with:.color(Color.mint.opacity(alpha)))
+                    }
+                }
+            }.frame(height:42).padding(14).background(Color(white:0.065),in:RoundedRectangle(cornerRadius:13))
+                .accessibilityLabel("共收藏 \(report.days) 天")
+            Text("\(report.images) 张图片  ·  \(report.videos) 个视频  ·  \(report.days) 个收藏日").font(.subheadline).foregroundStyle(.secondary)
+        }.padding(17)
     }
 }
