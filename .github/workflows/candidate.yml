@@ -8,7 +8,7 @@ permissions:
 jobs:
   device:
     if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/feat/clipflow-ui-themes' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

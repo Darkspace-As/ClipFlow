@@ -146,7 +146,7 @@ struct MagicEditorButton: ViewModifier {
 
     @ViewBuilder var body: some View {
         if let bounds {
-            let translated = bounds.moved(anchor,dx:drag?.width ?? 0,dy:drag?.height ?? 0)
+            let translated = bounds.moved(anchor,dx:Double(drag?.width ?? 0),dy:Double(drag?.height ?? 0))
             let center = bounds.center(translated)
             control.position(x:center.x,y:center.y)
         } else {
@@ -219,7 +219,7 @@ struct MagicEditorButton: ViewModifier {
             .onEnded { value in
                 if let bounds, case .second(true,let move?) = value,
                    hypot(move.translation.width,move.translation.height) >= 10 {
-                    self.move(bounds.moved(anchor,dx:move.translation.width,dy:move.translation.height))
+                    self.move(bounds.moved(anchor,dx:Double(move.translation.width),dy:Double(move.translation.height)))
                 } else { run(.menu) }
             }
         let swipe = DragGesture(minimumDistance:20,coordinateSpace:.global).onEnded { value in
