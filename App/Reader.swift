@@ -83,7 +83,7 @@ struct Preview:View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                TextField("标题",text:$clip.title,axis:.vertical).font(.headline)
+                TextField("标题",text:$clip.title,axis:.vertical).font(.title3.bold())
                 TextField("收藏夹",text:$clip.personal.collection)
                 TextField("标签，以逗号分隔",text:$clip.personal.tags)
                 Text([clip.platform,clip.author,clip.publishedText].compactMap { $0 }.joined(separator:" · "))
@@ -92,9 +92,7 @@ struct Preview:View {
                 Label(clip.localContentLabel,systemImage:"internaldrive")
                 if let method = clip.contentSourceLabel { LabeledContent("内容来源",value:method) }
                 Text(clip.summary)
-                Toggle("同时排队上传 115", isOn:$upload).disabled(!cloud.connected)
-                if !cloud.configured { Text("115 待配置，可直接保存到本机。").font(.caption) }
-                else if !cloud.connected { Text("如需上传，请先在设置中连接 115。").font(.caption) }
+                if cloud.connected { Toggle("同时排队上传 115",isOn:$upload) }
                 ForEach(clip.warnings,id:\.self) { Text($0).foregroundStyle(.orange) }
                 if let url = clip.original.flatMap({ URL(string:$0) }), url.web { Link("打开原文",destination:url) }
                 if let via = clip.excerptSource.flatMap({ URL(string:$0) }), via.web { Link("查看摘录出处",destination:via) }
@@ -333,6 +331,7 @@ private struct ReadingPage: View {
     @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
     @AppStorage("magic.size") private var magicSize = 54.0
     private var style = ReaderTypography()
+    @Environment(\.flowAccent) private var readerAccent
     private var root: URL { store.library.saved(clip.id) }
     private var positionKey: String { "reading.position." + clip.id.uuidString }
 
@@ -451,7 +450,7 @@ private struct ReadingPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text(clip.platform).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(clip.platform).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(verbatim: clip.displayTitle)
                 .font(.system(.largeTitle, design: style.serif ? .serif : .default, weight: .bold))
                 .textSelection(.enabled).accessibilityAddTraits(.isHeader)
@@ -520,10 +519,10 @@ private struct ReadingPage: View {
                 Button("附件与图集 · \(clip.assets.count)", systemImage: "photo.stack") { panel = .attachments }
             }
             Button("原评论 · \(clip.comments.count) 条", systemImage: "bubble.left.and.bubble.right") { panel = .comments }
-            Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
+            if !clip.coverage.stop.isEmpty { Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary) }
             Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
                 .accessibilityIdentifier("reader.source")
-            if store.hasReadingList && !clip.isArchived {
+            if store.hasReadingList && !clip.isArchived && !style.nextAfterArchive {
                 Button("归档并读下一篇", systemImage: "archivebox") { store.archiveAndNext(clip) }
             }
             RelatedReading(clip: clip)
@@ -532,22 +531,21 @@ private struct ReadingPage: View {
     }
 
     @ToolbarContentBuilder private var navigation: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItemGroup(placement: .topBarLeading) {
             Button("关闭", systemImage: "chevron.backward") { store.closeReader() }
                 .keyboardShortcut(.cancelAction)
-        }
-        ToolbarItemGroup(placement: .topBarTrailing) {
             Button(clip.isStarred ? "取消星标" : "星标", systemImage: clip.isStarred ? "star.fill" : "star") {
                 update { $0.starred = !($0.starred ?? false) }
             }
+        }
+        ToolbarItemGroup(placement:.topBarTrailing) {
             Menu("分享与导出", systemImage: "square.and.arrow.up") {
                 Button("发送到笔记应用") { panel = .connections }
                 Button("导出 Markdown 目录") { export(.folder) }
                 Button("导出 ZIP 归档") { export(.zip) }
                 Button("图文 PDF") { export(.pdf) }
                 Button("图文长图（超长分图）") { export(.image) }
-                Button(cloud.configured ? "上传 115 归档" : "115 待配置") { cloud.enqueue(clip, store: store) }
-                    .disabled(!cloud.configured)
+                if cloud.configured { Button("上传 115 归档") { cloud.enqueue(clip, store: store) } }
                 Divider()
                 Button("复制 Markdown") { copy(clip.displayBody) }.disabled(clip.displayBody.isEmpty)
                 Button("复制纯文本") { copy(document.plain(links: style.copyLinks)) }.disabled(document.blocks.isEmpty)
@@ -564,11 +562,6 @@ private struct ReadingPage: View {
                 ReaderPlaybackActions(clip: clip) { panel = .playback }
                 Button("跨段选择与摘录", systemImage: "text.quote") { panel = .selection }
                     .disabled(document.blocks.isEmpty)
-                Button("来源、版本与补采", systemImage: "info.circle") { panel = .source }
-                Button("原评论", systemImage: "bubble.left") { panel = .comments }
-                if !clip.assets.isEmpty {
-                    Button("附件与图集", systemImage: "photo.stack") { panel = .attachments }
-                }
                 #if canImport(Translation) && compiler(>=6.0)
                 if #available(iOS 18.0, *) {
                     Button("双语对照", systemImage: "character.book.closed") { panel = .translate }
@@ -576,7 +569,6 @@ private struct ReadingPage: View {
                 }
                 #endif
                 Divider()
-                Toggle("显示 Magic Button", isOn: $magic)
                 let advance = style.nextAfterArchive && store.hasReadingList && !clip.isArchived
                 Button(clip.isArchived ? "取消归档" : advance ? "归档并读下一篇" : "归档", systemImage: "archivebox") {
                     if advance { store.archiveAndNext(clip) }
@@ -608,7 +600,7 @@ private struct ReadingPage: View {
                             ZStack {
                                 Circle().stroke(.secondary.opacity(0.16), lineWidth: 2)
                                 Circle().trim(from: 0, to: CGFloat(progress))
-                                    .stroke(Color.accentColor, lineWidth: 2).rotationEffect(.degrees(-90))
+                                    .stroke(readerAccent, lineWidth: 2).rotationEffect(.degrees(-90))
                                 Image(systemName: "list.bullet").font(.subheadline)
                             }.frame(width: 34, height: 34)
                         }
@@ -1115,7 +1107,7 @@ struct ThreadView:View {
     let root:URL
     var body:some View {
         Section("原评论 · \(clip.comments.count) 条") {
-            Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary)
+            if !clip.coverage.stop.isEmpty { Text(clip.coverage.stop).font(.caption).foregroundStyle(.secondary) }
             if clip.coverage.mode != .none { Text(clip.coverage.scope).font(.caption) }
             if clip.coverage.requests > 1 {
                 Text("本次尝试读取 \(clip.coverage.requests) 页").font(.caption)

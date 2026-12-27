@@ -6,7 +6,7 @@ private enum Feature:String,CaseIterable,Identifiable {
     case themes = "界面主题", icons = "应用图标", appearance = "布局与卡片", indexing = "搜索、OCR 与 Spotlight"
     case reading = "阅读与播放"
     case capture = "收录、评论与重复保护", rules = "自动化规则"
-    case magic = "Magic Button", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
+    case magic = "悬浮快捷按钮", contexts = "情景模式", widgets = "小组件", urls = "快捷指令与 URL"
     case notes = "笔记与文本连接", drive = "115 网盘", files = "Obsidian 与文件副本", backups = "整库备份与恢复", lock = "应用锁"
     case sync = "iCloud 云盘同步"
     case diagnostics = "帮助与诊断"
@@ -20,7 +20,7 @@ private enum Feature:String,CaseIterable,Identifiable {
         case .reading: return "目录 朗读 声线 播放器 语速 队列 进度 字号 视频 排版 翻译 图集 复制 常亮"
         case .capture: return "链接 剪贴板 图片 配图 文件夹 保存 去重 标签"
         case .rules: return "试运行 配方 优先级 历史 恢复"
-        case .magic: return "魔法 悬浮 手势 触感"
+        case .magic: return "Magic Button 魔法 悬浮 手势 触感"
         case .contexts: return "专注 过滤器 Focus 低电量 自动 低数据 耳机 投屏 录屏 遮挡"
         case .widgets: return "相框 足迹 回顾 桌面 刷新"
         case .urls: return "令牌 操作按钮 轻点背面 辅助触控 控制中心 命令"
@@ -64,26 +64,28 @@ private struct FeatureLink:View {
     let feature:Feature
     var body:some View {
         NavigationLink {
-            switch feature {
-            case .themes: ThemePreferences()
-            case .icons: IconPreferences()
-            case .appearance: AppearancePreferences()
-            case .indexing: SearchPreferences(index:store.index)
-            case .reading: ReadingPreferences()
-            case .capture: IntakePreferences()
-            case .rules: RulePage()
-            case .magic: MagicPreferences()
-            case .contexts: ContextPreferences()
-            case .widgets: WidgetSettings()
-            case .urls: SchemePreferences()
-            case .notes: NoteSettings()
-            case .sync: ICloudSyncPanel()
-            case .drive: CloudSettings()
-            case .files: FileConnections()
-            case .backups: BackupPanel()
-            case .lock: LockSettings()
-            case .diagnostics: Diagnostics()
-            }
+            Group {
+                switch feature {
+                case .themes: ThemePreferences()
+                case .icons: IconPreferences()
+                case .appearance: AppearancePreferences()
+                case .indexing: SearchPreferences(index:store.index)
+                case .reading: ReadingPreferences()
+                case .capture: IntakePreferences()
+                case .rules: RulePage()
+                case .magic: MagicPreferences()
+                case .contexts: ContextPreferences()
+                case .widgets: WidgetSettings()
+                case .urls: SchemePreferences()
+                case .notes: NoteSettings()
+                case .sync: ICloudSyncPanel()
+                case .drive: CloudSettings()
+                case .files: FileConnections()
+                case .backups: BackupPanel()
+                case .lock: LockSettings()
+                case .diagnostics: Diagnostics()
+                }
+            }.flowPage()
         } label:{
             HStack(spacing:12) {
                 Image(systemName:symbol).foregroundStyle(.tint).frame(width:24)
@@ -246,6 +248,7 @@ private struct Diagnostics:View {
             ShareDiagnostics()
             Section("使用与接入") {
                 Text("轻点悬浮加号收录，检查预览后保存。长按卡片可整理或重新解析。阅读时从菜单导出带实际附件的 Markdown。")
+                Text("收录框快捷命令  /搜索 关键词、/星标、/回顾、/随机、/任务、/设置、/链接 网址")
                 Text("分享扩展先保存任务，回到主应用再解析。没有配置共享空间时请用主应用导入。")
                 Text("115 需要获批的 AppID 和授权。上传完成后还需取回并校验。iCloud Drive 手动副本由文件提供商后续处理。")
                 Link("项目与问题反馈",destination:URL(string:"https://github.com/Darkspace-As/ClipFlow/issues")!)

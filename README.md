@@ -1,12 +1,19 @@
 # 摘存 · ClipFlow
 
-**暂时冻结（Frozen / Development Paused）**　·　2026-12-26（UTC+8）　·　0.1.0（2）开发版　·　iOS / iPadOS 17+
+**界面重构候选版**　·　2026-12-28　·　0.2.0　·　iOS / iPadOS 17+
 
 [开发状态与成果记录](docs/DEVELOPMENT_STATUS.md) · [未来开发路线图](docs/ROADMAP.md) · [本机构建与签名](docs/BUILD.md) · [平台能力矩阵](docs/PLATFORM_MATRIX.md) · [归档格式](docs/ARCHIVE_FORMAT.md)
 
 ClipFlow 是面向 iPhone 和 iPad 的原生内容剪藏工具。它把网页、文章、社交帖子、图集、视频资料和文件整理成可以离线阅读、搜索、编辑和带走的个人资料库。目标是让至少 70～80 个常用来源能保存有阅读价值的内容，并支持 Markdown 归档和可选的 115 网盘存取。
 
-> 当前停在产品化与设备验收阶段。**没有本版可直接安装的 IPA。** 核心库已有 Linux 验证记录，新版主应用、分享扩展和小组件尚待 Xcode 构建与真机验收。冻结期间不自动推进开发、运行远端 CI 或发行。只有项目负责人明确恢复后才继续。
+本分支 `feat/clipflow-ui-themes` 继续开发界面与真机候选包，沿用之前的数据格式。历史冻结记录及平台验证范围保留。构建结果以 [设备构建记录](https://github.com/Darkspace-As/ClipFlow/actions/workflows/candidate.yml?query=branch%3Afeat%2Fclipflow-ui-themes) 为准。未签名 IPA 需要重签主应用和两项扩展。
+
+## 设置中的外观选项
+
+- **界面主题**提供浮光、留白、素纸、脉动。新安装默认浮光并跟随系统明暗。旧版的暖纸迁到素纸，其他色彩偏好保留为强调色。
+- **应用图标**按极简、多彩、淡彩、几何分组，每组四枚。极简中的青签是默认图标。选中状态从系统读取，独立于主题。
+- **布局与卡片**提供六种浏览方式。可选择跟随主题，或固定全局布局。单独设置的分类布局优先，图库与辅助字号有自己的适配。
+- iPhone 从左上侧栏进入设置。iPad 宽屏直接从侧栏进入。设置内搜索可定位快捷按钮、自动化、备份及诊断等二级选项。
 
 ## 从收录到恢复
 
@@ -46,14 +53,15 @@ ClipFlow 是面向 iPhone 和 iPad 的原生内容剪藏工具。它把网页、
 
 ## 构建与运行
 
-以下供恢复开发后使用。当前成果在 `feat/clipflow-platform-breadth-first`，默认分支 `main` 仅有早期说明。已有工作区先检查改动，勿用下方新检出步骤覆盖。
+以下命令用于此候选分支。已有工作区先检查改动，勿用下方新检出步骤覆盖。
 
 ```sh
-git clone --branch feat/clipflow-platform-breadth-first https://github.com/Darkspace-As/ClipFlow.git
+git clone --branch feat/clipflow-ui-themes https://github.com/Darkspace-As/ClipFlow.git
 cd ClipFlow
 git status -sb
 git rev-parse HEAD
 python3 -B Scripts/check_project.py
+python3 -B Scripts/check_appearance.py
 ```
 
 在 Mac 安装包含 iOS SDK、Swift 6 工具链和所需模拟器的完整 Xcode。首次解析包依赖需要网络。打开 `ClipFlow.xcodeproj`，选择共享 `ClipFlow` scheme 和模拟器，执行 Run。可先粘贴一段文字，预览、保存，关闭后重开并离线搜索。
@@ -67,9 +75,9 @@ python3 -B Scripts/check_project.py
 
 115 的 `DRIVE_APP_ID` 可留空。详见 [115 接入说明](docs/STORAGE_115.md)。选择启用 iCloud 时，同时设置 `CLIPFLOW_ICLOUD_CONTAINER` 和 `CLIPFLOW_APP_ENTITLEMENTS = Config/ClipFlow-iCloud.entitlements`，再在应用内确认范围。不要提交私人配置、授权材料或用户归档。
 
-## 恢复开发
+## 真机检查
 
-明确解冻后先读[冻结记录](docs/DEVELOPMENT_STATUS.md)和[路线图](docs/ROADMAP.md)，核对远端、工作树与冻结基线。第一项任务是 **P0-01 本地 Apple 构建**。保留 80 个 L2 样本口径，优先验证启动、分享、离线恢复和签名安装。另见[已知问题](docs/KNOWN_ISSUES.md)。
+在设备上验证主题切换、图标切换和恢复默认，再检查收录、分享、重启及离线阅读。可使用 `python3 -B Scripts/check_appearance.py 路径.ipa` 对照 iPhone 与 iPad 的图标清单。构建通过不会自动确认系统图标切换、真实账号授权或跨应用共享状态。
 
 ## 许可
 

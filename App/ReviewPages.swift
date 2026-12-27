@@ -36,7 +36,6 @@ import ClipCore
                         RevisitCard(clip: clip, expanded: false)
                     }
                 }
-                NavigationLink("浏览收藏足迹") { StatisticsPage() }
             } else {
                 ContentUnavailableView("没有可回顾的收藏", systemImage: "calendar",
                     description: Text(includeArchived ? "先收藏一篇喜欢的内容。" : "可尝试包含归档。"))
@@ -145,6 +144,7 @@ private struct FootprintChart: View {
     let weeks: [[ReviewStats.Day?]]
     @Binding var date: Date?
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 22
+    @Environment(\.flowAccent) private var accent
     private let labels = ["一", "二", "三", "四", "五", "六", "日"]
 
     var body: some View {
@@ -180,7 +180,7 @@ private struct FootprintChart: View {
         return Button {
             date = entry.date
         } label: {
-            tile.fill(entry.count == 0 ? Color.secondary.opacity(0.1) : Color.accentColor.opacity(tone))
+            tile.fill(entry.count == 0 ? Color.secondary.opacity(0.1) : accent.opacity(tone))
                 .frame(width: size, height: size)
                 .overlay {
                     if entry.count > 0 {

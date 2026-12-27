@@ -56,6 +56,7 @@ struct ReaderTypography: DynamicProperty {
 }
 
 struct ReadingPreferences: View {
+    @AppStorage("reading.magic") private var showMagic = true
     private var style = ReaderTypography()
     var body: some View {
         Form {
@@ -89,6 +90,7 @@ struct ReadingPreferences: View {
                 Stepper("左右留白 · \(Int(style.inset))", value: style.$inset, in: 12...50)
             }
             Section("阅读与播放") {
+                Toggle("显示阅读快捷按钮",isOn:$showMagic)
                 Toggle("记住阅读段落", isOn: style.$remember)
                 Toggle("阅读时保持亮屏", isOn: style.$awake)
                 Toggle("从列表阅读时，归档后自动读下一篇", isOn: style.$nextAfterArchive)

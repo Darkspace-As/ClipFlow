@@ -8,14 +8,17 @@ permissions:
 jobs:
   device:
     if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/feat/clipflow-ui-themes' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build Release for physical iPhones and iPads and verify the unsigned IPA
-        run: bash Scripts/build-candidate.sh
+        run: |
+          python3 -B Scripts/check_appearance.py
+          bash Scripts/build-candidate.sh
+          python3 -B Scripts/check_appearance.py DerivedData/Candidate/ClipFlow-unsigned.ipa
       - name: Upload complete verification kit
         id: kit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -76,6 +76,7 @@ struct Home:View {
     @Environment(\.colorScheme) private var scheme
     private var displayMode:ColorScheme? { context.mode == .night ? .dark : mode.scheme }
     private var accent:Color { theme.tint(family,hue:hue,cover:cover,scheme:displayMode ?? scheme) }
+    @AppStorage("magic.map") private var shortcuts = Data()
     @AppStorage("magic.leading") var leading = false
     @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
     @AppStorage("magic.size") private var magicSize = 54.0
@@ -289,9 +290,9 @@ struct Home:View {
                         }
                     }
                 }
-                if compact && !store.queue.isEmpty && store.area != .inbox {
+                if compact && (!store.queue.isEmpty || !shortcuts.isEmpty) && store.area != .inbox && store.area != .tasks {
                     ToolbarItem(placement:.topBarTrailing) {
-                        Button("收录 \(store.queue.count)",systemImage:"tray.full") { store.showInbox() }
+                        Button(store.queue.isEmpty ? "收录" : "收录 \(store.queue.count)",systemImage:store.queue.isEmpty ? "tray" : "tray.full") { store.showInbox() }
                     }
                 }
             }
@@ -324,10 +325,6 @@ struct Sidebar:View {
                 row(.tasks)
                 row(.starred)
                 row(.review)
-                Button("随机",systemImage:"shuffle") {
-                    if let clip = store.items.filter({ !$0.isArchived }).randomElement() { store.open(clip) }
-                    else { store.sidebar = false; store.alert = "暂无可随机阅读的收藏。" }
-                }
                 row(.statistics)
                 row(.excerpts)
                 row(.gallery)

@@ -432,7 +432,7 @@ private struct MagicActionMenu: View {
                 appearance
             }
         }
-        .navigationTitle("Magic Button")
+        .navigationTitle("悬浮快捷按钮")
         .searchable(text:$query,prompt:"搜索菜单动作或模块")
     }
 

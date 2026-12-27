@@ -126,10 +126,12 @@ struct Shelf:View {
             .task(id:query + String(semantic)) { await runSearch(query) }
             .sheet(item:$savedView) { entry in OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield()) }
             .toolbar {
-                ToolbarItemGroup(placement:.topBarTrailing) {
+                ToolbarItem(placement:.topBarLeading) {
                     Button(store.selecting ? "完成" : "多选",systemImage:store.selecting ? "checkmark.circle.fill" : "checkmark.circle") {
                         if store.selecting { store.endSelection() } else { store.selecting = true }
                     }
+                }
+                ToolbarItem(placement:.topBarTrailing) {
                     filterMenu(rows)
                 }
             }
@@ -235,29 +237,30 @@ struct Shelf:View {
         return lanes
     }
     @ViewBuilder private func picturesFor(_ c:Clip) -> some View {
-                    let photos = Array(c.cardImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
-                    if !photos.isEmpty {
-                        let cells = Array(repeating:GridItem(.flexible(),spacing:4),count:min(3,photos.count))
-                        LazyVGrid(columns:cells,spacing:4) {
-                            ForEach(photos.indices,id:\.self) { i in
-                                if let path = photos[i].path {
-                                    LocalThumb(file:store.library.saved(c.id).appending(path:path))
-                                        .aspectRatio(mode == .covers ? 0.82 : photos.count == 1 && mode == .cards ? 1.8 : 1,contentMode:.fit)
-                                }
-                            }
-                        }
-                    } else if mode == .covers || mode == .grid {
-                        ZStack {
-                            RoundedRectangle(cornerRadius:12).fill(accent.opacity(0.12))
-                            Text(String(c.displayTitle.prefix(2))).font(.largeTitle.bold()).foregroundStyle(.tint)
-                        }.aspectRatio(1,contentMode:.fit)
+        let photos = Array(c.cardImages.prefix(mode == .grid || mode == .covers ? 1 : min(9,pictures)))
+        if !photos.isEmpty {
+            let cells = Array(repeating:GridItem(.flexible(),spacing:4),count:min(3,photos.count))
+            LazyVGrid(columns:cells,spacing:4) {
+                ForEach(photos.indices,id:\.self) { i in
+                    if let path = photos[i].path {
+                        LocalThumb(file:store.library.saved(c.id).appending(path:path))
+                            .aspectRatio(mode == .covers ? 0.82 : photos.count == 1 && mode == .cards ? 1.8 : 1,contentMode:.fit)
                     }
+                }
+            }
+        } else if mode == .covers || mode == .grid {
+            ZStack {
+                RoundedRectangle(cornerRadius:12).fill(accent.opacity(0.12))
+                Text(String(c.displayTitle.prefix(2))).font(.largeTitle.bold()).foregroundStyle(.tint)
+            }.aspectRatio(1,contentMode:.fit)
+        }
     }
     private func cardBody(_ c:Clip) -> some View {
         let tiled = mode == .grid || mode == .waterfall || mode == .covers
-        let compact = !tiled && (mode == .list || family == .focus || family == .paper)
+        let compact = !tiled && (mode == .list || (family == .paper && mode == .timeline))
         let social = family == .stream && !tiled
-        let headline = mode == .grid ? Font.subheadline.weight(.semibold) : Font.system(compact ? .headline : .title3,design:family.design,weight:.bold)
+        let titleSize:Font.TextStyle = compact ? .headline : .title3
+        let headline:Font = mode == .grid ? .subheadline.weight(.semibold) : .system(titleSize,design:family.design,weight:.bold)
         return HStack(alignment:.top,spacing:12) {
             if social && !type.isAccessibilitySize {
                 Text(String((author ? c.displayAuthor ?? c.platform : c.platform).prefix(1)))

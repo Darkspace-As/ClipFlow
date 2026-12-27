@@ -49,9 +49,11 @@ struct CaptureList:View {
                 HStack {
                     PasteButton(payloadType:String.self) { text = $0.joined(separator:"\n") }
                     Menu("导入",systemImage:"paperclip") {
-                        Button(excerpt ? "返回普通收录" : "原文网址与选文",systemImage:"text.quote") {
-                            provided = nil
-                            excerpt.toggle()
+                        if !excerpt {
+                            Button("原文网址与选文",systemImage:"text.quote") {
+                                provided = nil
+                                excerpt = true
+                            }
                         }
                         Menu("本人提供的内容") {
                             ForEach(ProvidedSource.allCases,id:\.rawValue) { source in
@@ -71,7 +73,7 @@ struct CaptureList:View {
                         }
                     }.disabled(store.busy)
                     Spacer()
-                    Button("预览",systemImage:"arrow.up.circle.fill") {
+                    Button("收录",systemImage:"arrow.up.circle.fill") {
                         do {
                             try submit()
                             if excerpt || provided != nil { clearExcerpt() }
@@ -92,10 +94,9 @@ struct CaptureList:View {
                         }
                     if copyingEvidence { ProgressView("正在保存内容和原件…") }
                     Button("返回普通收录") { clearExcerpt() }
-
                 }
                 DisclosureGroup("存入 · " + folder) {
-                    TextField("默认文件夹",text:$folder)
+                    TextField("存入文件夹",text:$folder)
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "") }
@@ -115,24 +116,23 @@ struct CaptureList:View {
                     }.buttonStyle(.borderless)
                 }
             }
-            Section {
-                if store.queue.isEmpty && !store.busy && !store.loadingLibrary && store.restoredSummary == nil {
-                    Label("暂无待确认内容",systemImage:"tray").foregroundStyle(.secondary)
-                }
-                ForEach(store.queue) { input in
-                    entry(input)
-                        .swipeActions {
-                            if store.current != input.id && store.restoringID != input.id && store.savingID != input.id {
-                                Button("丢弃",role:.destructive) { discard = input }
+            if !store.queue.isEmpty {
+                Section {
+                    ForEach(store.queue) { input in
+                        entry(input)
+                            .swipeActions {
+                                if store.current != input.id && store.restoringID != input.id && store.savingID != input.id {
+                                    Button("丢弃",role:.destructive) { discard = input }
+                                }
                             }
-                        }
-                }
-            } header:{
-                HStack {
-                    Text("待确认 · \(store.queue.count)")
-                    Spacer()
-                    if store.paused { Button("继续队列") { store.paused = false; store.resume() } }
-                    else if store.current != nil { Button("暂停提取") { store.pause() } }
+                    }
+                } header:{
+                    HStack {
+                        Text("待确认 · \(store.queue.count)")
+                        Spacer()
+                        if store.paused { Button("继续队列") { store.paused = false; store.resume() } }
+                        else if store.current != nil { Button("暂停提取") { store.pause() } }
+                    }
                 }
             }
         }
@@ -306,7 +306,7 @@ struct ClipRow:View {
     let clip:Clip
     var body:some View {
         VStack(alignment:.leading,spacing:7) {
-            Text(clip.platform + "  ·  " + (clip.displayAuthor ?? clip.category)).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+            Text(clip.platform + "  ·  " + (clip.displayAuthor ?? clip.category)).font(.caption.weight(.semibold)).foregroundStyle(.tint)
             Text(clip.displayTitle).font(.headline).lineLimit(2)
             Text(clip.localContentLabel + " · " + clip.summary).font(.caption).foregroundStyle(.secondary)
             if let warning = clip.warnings.first { Text(warning).font(.caption).foregroundStyle(.orange) }
@@ -314,43 +314,31 @@ struct ClipRow:View {
     }
 }
 struct Jobs:View {
-    @EnvironmentObject var store:Store
+    @EnvironmentObject private var store:Store
+    @EnvironmentObject private var cloud:Cloud
     var body:some View {
         List {
-            CloudTasks()
-            Section("接收") {
-                ForEach(store.queue) { input in
-                    if input.isSharedArchive {
-                        PendingArchive(input:input)
-                    } else if let clip = store.previews[input.id] {
-                        NavigationLink { Preview(input:input,initial:clip) } label: {
-                            VStack(alignment:.leading,spacing:5) {
-                                Text(clip.displayTitle).lineLimit(2)
-                                Text(store.savingID == input.id ? "正在保存…" : clip.localContentLabel + " · 查看预览")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                if let warning = clip.warnings.first { Text(warning).font(.caption).foregroundStyle(.orange) }
-                            }
-                        }
-                    } else {
-                        VStack(alignment:.leading,spacing:6) {
-                            Text(input.link ?? input.text).lineLimit(2)
-                            if store.current == input.id { ProgressView("正在提取…") }
-                            else if let failure = store.failed[input.id] {
-                                Text(failure).font(.caption).foregroundStyle(.orange)
-                                Button("重试") { store.retry(input) }.buttonStyle(.bordered).disabled(store.current != nil)
-                            } else { Text(store.paused ? "已暂停" : "等待处理").foregroundStyle(.secondary) }
+            if !store.queue.isEmpty {
+                Section("收录") {
+                    Button { store.showInbox() } label: {
+                        HStack {
+                            Label("待确认",systemImage:"tray")
+                            Spacer()
+                            Text(String(store.queue.count)).monospacedDigit()
+                            Image(systemName:"chevron.forward").font(.caption)
                         }
                     }
-                }
-                if store.queue.isEmpty { Text("暂无收录任务").foregroundStyle(.secondary) }
-                else if store.current != nil && !store.paused { Button("暂停队列") { store.pause() } }
-                else if store.paused { Button("继续处理") { store.paused = false; store.resume() }.disabled(store.current != nil) }
-            }
-            Section("本机快照 · \(store.clips.count)") {
-                ForEach(store.clips.filter { !$0.isTrashed && $0.personal.hidden != true }) { clip in
-                    Button { store.open(clip) } label: { ClipRow(clip:clip) }
+                    if store.paused { Text("已暂停").foregroundStyle(.secondary) }
+                    else if store.current != nil { ProgressView("正在提取") }
+                    if !store.failed.isEmpty {
+                        Label("\(store.failed.count) 项需要处理",systemImage:"exclamationmark.circle").foregroundStyle(.orange)
+                    }
                 }
             }
-        }
+            if cloud.configured || !cloud.jobs.isEmpty { CloudTasks() }
+            else if store.queue.isEmpty {
+                ContentUnavailableView("暂无任务",systemImage:"checkmark.circle")
+            }
+        }.refreshable { await store.reloadInbox(); await cloud.refresh() }
     }
 }
