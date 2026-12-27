@@ -8,8 +8,8 @@ permissions:
 jobs:
   device:
     if: github.repository == 'Darkspace-As/ClipFlow' && github.ref == 'refs/heads/feat/clipflow-ui-themes' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[clipflow-ipa]'))
-    runs-on: macos-26
-    timeout-minutes: 35
+    runs-on: macos-26-intel
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +81,7 @@ jobs:
           device="$CF_TEST_DEVICE"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl uninstall "$device" org.example.clipflow
-          xcodebuild -quiet -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
+          xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/ClipBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
       - name: Shut down preview simulator
         if: always() && env.CF_TEST_DEVICE != ''
         run: xcrun simctl shutdown "$CF_TEST_DEVICE" || true
