@@ -13,16 +13,29 @@ p.write_text(p.read_text().replace("func resume() {",'''func resume() {
         if let page = ProcessInfo.processInfo.environment["CF_PREVIEW"] {
             if clips.isEmpty { do { try snapshot(page) } catch { alert = String(describing:error) } }
             loadingLibrary = false
+            Task { @MainActor in
+                while context.checkingOnReturn { try? await Task.sleep(for:.milliseconds(200)) }
+                try? await Task.sleep(for:.seconds(2))
+                let url = URL.documentsDirectory.appending(path:"cf-snapshot-ready")
+                try? Data(page.utf8).write(to:url,options:.atomic)
+            }
             return
         }''') + '\n' + Path('Scripts/SnapshotFixture.swift').read_text())
 PY
 xcodebuild -quiet -project ClipFlow.xcodeproj -scheme ClipFlow -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$b" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$b/Build/Products/Debug-iphonesimulator/ClipFlow.app"
+data=$(xcrun simctl get_app_container "$device" org.example.clipflow data)
+marker="$data/Documents/cf-snapshot-ready"
 for pair in glass:浮光 focus:留白 paper:素纸 stream:脉动 folders:浮光 search:浮光 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动; do
   page=$(echo "$pair"|cut -d: -f1)
   theme=$(echo "$pair"|cut -d: -f2)
   SIMCTL_CHILD_CF_PREVIEW="$page" xcrun simctl launch --terminate-running-process "$device" org.example.clipflow -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN -flow.family "$theme"
-  sleep 5
+  # A busy simulator can spend several seconds on the launch surface.
+  for attempt in {1..60}; do
+    if [[ -f "$marker" && "$(cat "$marker")" == "$page" ]]; then break; fi
+    sleep 1
+  done
+  [[ -f "$marker" && "$(cat "$marker")" == "$page" ]] || { echo "$page never became ready"; exit 1; }
   xcrun simctl io "$device" screenshot "Snapshots/$page.png"
 done
