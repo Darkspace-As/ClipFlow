@@ -7,43 +7,44 @@ enum FlowTheme:String, CaseIterable {
     case glass = "浮光", focus = "留白", paper = "素纸", stream = "脉动"
     var subtitle:String {
         switch self {
-        case .glass: return "悬浮玻璃 · 图文卡片"
-        case .focus: return "黑白留白 · 紧凑列表"
-        case .paper: return "暖纸衬线 · 时间线"
+        case .glass: return "悬浮导航 · 双列瀑布流"
+        case .focus: return "薄荷光晕 · 日期时间线"
+        case .paper: return "暖纸衬线 · 长文书目"
         case .stream: return "来源优先 · 信息流"
         }
     }
     var layout:LayoutStyle {
         switch self {
-        case .paper: return .timeline
-        case .focus: return .list
+        case .glass: return .waterfall
+        case .paper: return .list
+        case .focus: return .timeline
         default: return .cards
         }
     }
     var design:Font.Design { self == .paper ? .serif : .default }
     var radius:CGFloat {
-        switch self { case .glass: return 22; case .focus: return 16; case .paper: return 5; case .stream: return 13 }
+        switch self { case .glass: return 14; case .focus: return 27; case .paper: return 5; case .stream: return 13 }
     }
     var canvas:Color {
         switch self {
-        case .glass: return .flow(0xEFF5F8,0x10202B)
-        case .focus: return .flow(0xFFFFFF,0x151515)
+        case .glass: return .flow(0xF1F1F6,0x101014)
+        case .focus: return .flow(0xF8F8F4,0x141A18)
         case .paper: return .flow(0xF9F6EE,0x211D19)
         case .stream: return .flow(0xFFFFFF,0x0C141D)
         }
     }
     var panel:Color {
         switch self {
-        case .glass: return .flow(0xFFFFFF,0x192E3C)
-        case .focus: return .flow(0xF5F5F5,0x232323)
+        case .glass: return .flow(0xFFFFFF,0x202025)
+        case .focus: return .flow(0xFFFFFF,0x232927)
         case .paper: return .flow(0xF3EEDF,0x2D2822)
         case .stream: return .flow(0xF2F7FB,0x162331)
         }
     }
     var accent:Color {
         switch self {
-        case .glass: return .flow(0x006D7C,0x70E0E2)
-        case .focus: return .flow(0x181818,0xF5F5F5)
+        case .glass: return .flow(0x007AFF,0x67AFFF)
+        case .focus: return .flow(0x247960,0x87D9BF)
         case .paper: return .flow(0x88512F,0xE5B388)
         case .stream: return .flow(0x006ABB,0x65BBFF)
         }
@@ -122,13 +123,13 @@ private struct FlowGlassModifier:ViewModifier {
     @Environment(\.flowTheme) private var family
     func body(content:Content) -> some View {
         let shape = RoundedRectangle(cornerRadius:family == .paper ? 6 : 30,style:.continuous)
-        if reduce || family != .glass { content.background(family.panel,in:shape).overlay(shape.stroke(.secondary.opacity(0.13))) }
+        if reduce { content.background(family.panel,in:shape).overlay(shape.stroke(.secondary.opacity(0.13))) }
         else {
             #if compiler(>=6.2)
-            if #available(iOS 26.0,*) { content.glassEffect(SwiftUI.Glass.regular,in:shape) }
-            else { content.background(.regularMaterial,in:shape) }
+            if #available(iOS 26.0,*) { content.glassEffect(SwiftUI.Glass.regular.interactive(),in:shape) }
+            else { content.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.46))).shadow(color:.black.opacity(0.1),radius:10,y:4) }
             #else
-            content.background(.regularMaterial,in:shape)
+            content.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.46))).shadow(color:.black.opacity(0.1),radius:10,y:4)
             #endif
         }
     }
@@ -178,20 +179,35 @@ struct ThemePreferences:View {
 private struct ThemeSample:View {
     let item:FlowTheme
     var body:some View {
-        VStack(alignment:.leading,spacing:5) {
-            Capsule().fill(item.accent).frame(width:28,height:5)
-            ForEach(0..<2,id:\.self) { _ in
-                HStack(spacing:5) {
-                    if item != .focus { symbol }
-                    VStack(alignment:.leading,spacing:3) {
-                        Capsule().frame(height:3)
-                        Capsule().opacity(0.32).frame(width:23,height:2)
+        VStack(spacing:4) {
+            if item == .glass {
+                HStack(alignment:.top,spacing:4) {
+                    ForEach(0..<2,id:\.self) { col in
+                        VStack(spacing:4) {
+                            ForEach(0..<2,id:\.self) { row in
+                                RoundedRectangle(cornerRadius:3).fill(item.accent.opacity(row == col ? 0.55 : 0.2))
+                                    .frame(height:row == col ? 26 : 13)
+                            }
+                        }
                     }
-                    if item == .focus { symbol }
-                }.padding(3).background(item.panel,in:RoundedRectangle(cornerRadius:4))
+                }
+                HStack { Capsule().fill(item.panel); Circle().fill(item.accent) }.frame(height:8)
+            } else {
+                ForEach(0..<2,id:\.self) { _ in
+                    HStack(spacing:4) {
+                        if item == .focus { Circle().frame(width:4); symbol }
+                        if item == .stream { symbol }
+                        VStack(alignment:.leading,spacing:3) {
+                            Capsule().frame(height:3)
+                            Capsule().opacity(0.32).frame(width:23,height:2)
+                            if item == .paper { Capsule().opacity(0.32).frame(height:2) }
+                        }
+                        if item == .paper { symbol }
+                    }.padding(5).background(item.panel,in:RoundedRectangle(cornerRadius:item.radius/3))
+                }
             }
-        }.padding(8).frame(width:86).background(item.canvas,in:RoundedRectangle(cornerRadius:10))
-            .overlay(RoundedRectangle(cornerRadius:10).stroke(.secondary.opacity(0.14))).accessibilityHidden(true)
+        }.padding(8).frame(width:88,height:76).background(item.canvas,in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).stroke(.secondary.opacity(0.14))).accessibilityHidden(true)
     }
     private var symbol:some View {
         RoundedRectangle(cornerRadius:item == .stream ? 7 : 2).fill(item.accent.opacity(0.6)).frame(width:13,height:13)
@@ -209,12 +225,16 @@ extension View {
 }
 struct AppearancePreferences:View {
     @AppStorage("flow.family") var family = FlowTheme.glass
-    @AppStorage("layout") var layout = ""
+    @AppStorage var layout:String
+    init(theme:FlowTheme) {
+        _layout = AppStorage(wrappedValue:"","flow.layout." + theme.rawValue)
+    }
     @AppStorage("folderColumns") var folder = 2
     @AppStorage("galleryColumns") var gallery = 3
     @AppStorage("cardLength") var length = 200
     @AppStorage("cardPictures") var pictures = 3
     @AppStorage("cardAuthor") var author = true
+    @AppStorage("flow.colorPlatforms") private var colorPlatforms = true
     @State private var reset = false
     var body:some View {
         Form {
@@ -230,6 +250,7 @@ struct AppearancePreferences:View {
                 Stepper("摘要 \(length) 字",value:$length,in:0...1000,step:50)
                 Stepper("最多预览 \(pictures) 张图",value:$pictures,in:0...9)
                 Toggle("显示作者",isOn:$author)
+                Toggle("彩色平台图标",isOn:$colorPlatforms)
             }
             Button("还原布局与卡片偏好") { reset = true }
                 .confirmationDialog("恢复布局和预览的默认值？",isPresented:$reset,titleVisibility:.visible) {

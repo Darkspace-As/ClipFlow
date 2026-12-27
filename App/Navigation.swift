@@ -36,10 +36,11 @@ enum Area:String,CaseIterable,Identifiable {
     case rules = "自动化", settings = "设置"
     var id:Self { self }
     static let primary:[Self] = [.favorites,.categories,.search]
+    var tabName:String { self == .favorites ? "列表" : self == .categories ? "文件夹" : rawValue }
     var icon:String {
         switch self {
-        case .favorites: return "bookmark"
-        case .categories: return "square.grid.2x2"
+        case .favorites: return "list.bullet"
+        case .categories: return "folder.fill"
         case .search: return "magnifyingglass"
         case .inbox: return "tray.and.arrow.down"
         case .tasks: return "checklist"
@@ -76,7 +77,6 @@ struct Home:View {
     @Environment(\.colorScheme) private var scheme
     private var displayMode:ColorScheme? { context.mode == .night ? .dark : mode.scheme }
     private var accent:Color { theme.tint(family,hue:hue,cover:cover,scheme:displayMode ?? scheme) }
-    @AppStorage("magic.map") private var shortcuts = Data()
     @AppStorage("magic.leading") var leading = false
     @AppStorage("magic.placement") private var magicPlacement = MagicPlacement.bar
     @AppStorage("magic.size") private var magicSize = 54.0
@@ -135,15 +135,6 @@ struct Home:View {
     private var libraryWindow:some View {
         layout
             .modifier(PlaybackHost())
-            .sheet(isPresented:$store.sidebar) {
-                NavigationStack {
-                    Sidebar().toolbar {
-                        ToolbarItem(placement:.confirmationAction) { Button("关闭") { store.sidebar = false } }
-                    }
-                }
-                .presentationDetents([.medium,.large])
-                .modifier(ContextShield())
-            }
             .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
                 OrganizeSheet(rows:store.organizing).modifier(ContextShield())
             }
@@ -203,33 +194,27 @@ struct Home:View {
     }
     @ViewBuilder private var layout:some View {
         if compact {
-            page.magicOverlay(magicPlacement != .bar,size:magicSize,top:48) { magic }
-            .safeAreaInset(edge:.bottom,spacing:0) {
-                HStack(spacing:12) {
-                    if magicPlacement == .bar && leading { magic }
-                    HStack(spacing:0) {
-                        ForEach(Area.primary) { choice in
-                            Button {
-                                store.go(choice)
-                            } label: {
-                                VStack(spacing:3) {
-                                    Image(systemName:choice.icon).font(.headline)
-                                    Text(choice.rawValue).font(.caption.weight(.medium)).lineLimit(1)
-                                }.frame(maxWidth:.infinity,minHeight:48)
+            GeometryReader { geo in
+                let width = min(355,geo.size.width * 0.84)
+                ZStack(alignment:.leading) {
+                    family.canvas.ignoresSafeArea()
+                    if store.sidebar {
+                        NavigationStack { Sidebar() }.frame(width:width)
+                            .transition(.move(edge:.leading))
+                    }
+                    compactPage
+                        .allowsHitTesting(!store.sidebar)
+                        .accessibilityHidden(store.sidebar)
+                        .overlay {
+                            if store.sidebar {
+                                Color.black.opacity(0.08).ignoresSafeArea().onTapGesture { store.sidebar = false }
+                                    .gesture(DragGesture().onEnded { if $0.translation.width < -24 { store.sidebar = false } })
                             }
-                            .foregroundStyle(store.area == choice ? accent : Color.primary)
-                            .background(store.area == choice && family == .glass ? accent.opacity(0.12) : Color.clear,in:Capsule())
-                            .overlay(alignment:.bottom) {
-                                if store.area == choice && family == .stream {
-                                    Capsule().fill(accent).frame(width:26,height:3)
-                                }
-                            }
-                            .accessibilityLabel(choice.rawValue)
-                            .accessibilityAddTraits(store.area == choice ? .isSelected : [])
                         }
-                    }.padding(4).modifier(DockSurface(family:family))
-                    if magicPlacement == .bar && !leading { magic }
-                }.padding(.horizontal,16).padding(.bottom,4).background(family == .paper || family == .stream ? family.canvas : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius:store.sidebar ? 34 : 0).inset(by:store.sidebar ? 0 : -160))
+                        .shadow(color:.black.opacity(store.sidebar ? 0.14 : 0),radius:20)
+                        .offset(x:store.sidebar ? width : 0)
+                }.animation(reduceMotion ? nil : .snappy(duration:0.29),value:store.sidebar)
             }
         } else {
             NavigationSplitView {
@@ -245,10 +230,58 @@ struct Home:View {
             }
         }
     }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var type
+    @Namespace private var selectedTab
+    private var mainArea:Bool { Area.primary.contains(store.area) && store.group == nil && store.definition == nil }
+    private var compactPage:some View {
+        page
+            .magicOverlay(mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
+            .safeAreaInset(edge:.bottom,spacing:0) {
+                if mainArea && !store.selecting {
+                    HStack(spacing:10) {
+                        if magicPlacement == .bar && leading { magic }
+                        if family == .focus && !type.isAccessibilitySize {
+                            ForEach(Area.primary) { choice in
+                                tab(choice).frame(width:48,height:48).flowGlass()
+                                if choice != .search || (magicPlacement == .bar && !leading) { Spacer(minLength:0) }
+                            }
+                        } else {
+                            HStack(spacing:0) {
+                                ForEach(Area.primary) { choice in tab(choice) }
+                            }.padding(4).flowGlass()
+                        }
+                        if magicPlacement == .bar && !leading { magic }
+                    }.padding(.horizontal,family == .stream ? 34 : 18).padding(.vertical,6)
+                }
+            }
+    }
+    private func tab(_ choice:Area) -> some View {
+        let active = store.area == choice
+        return Button {
+            if !active { store.go(choice) }
+        } label: {
+            VStack(spacing:3) {
+                if family != .paper || type.isAccessibilitySize {
+                    Image(systemName:choice.icon).font(.system(size:21,weight:active ? .semibold : .regular))
+                }
+                if (family == .glass || family == .paper) && !type.isAccessibilitySize {
+                    Text(choice.tabName).font(family == .paper ? .headline : .caption2.weight(.medium)).lineLimit(1)
+                }
+            }.frame(maxWidth:.infinity,minHeight:48).contentShape(Capsule())
+                .foregroundStyle(active ? accent : Color.primary)
+                .background {
+                    if active && family != .focus {
+                        Capsule().fill(Color.secondary.opacity(0.15)).matchedGeometryEffect(id:"tab",in:selectedTab)
+                    }
+                }
+        }.buttonStyle(.plain).accessibilityLabel(choice.tabName).accessibilityIdentifier(choice.rawValue)
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
     private var magic:some View {
         let group = store.group ?? store.area.filter
         let key = Shelf.scope(store.area,group,store.definition)
-        return ShelfMagic(area:store.area,group:group,selection:store.selecting,key:key).id(key)
+        return ShelfMagic(area:store.area,group:group,selection:store.selecting,key:key,theme:family).id(key + family.rawValue)
     }
     @ViewBuilder private var detail:some View {
         if let clip = store.selection { Reader(initial:clip).id(clip.id) }
@@ -265,7 +298,7 @@ struct Home:View {
                 case .rules: RulePage()
                 case .tasks: Jobs()
                 case .settings: Preferences()
-                default: Shelf(group:store.group ?? store.area.filter,area:store.area,definition:store.definition)
+                default: Shelf(group:store.group ?? store.area.filter,area:store.area,definition:store.definition,theme:family)
                 }
             }
             .safeAreaInset(edge:.top) {
@@ -279,20 +312,25 @@ struct Home:View {
                 }
             }
             .flowPage()
-            .navigationTitle(store.definition?.name ?? store.group?.title ?? store.area.rawValue)
+            .navigationTitle(store.definition?.name ?? store.group?.title ?? (store.area == .favorites ? "" : store.area.tabName))
+            .navigationBarTitleDisplayMode(mainArea && (store.area == .search || store.area == .categories) ? .large : .inline)
             .toolbar {
-                if compact || store.group != nil || store.definition != nil {
+                if store.group != nil || store.definition != nil {
                     ToolbarItem(placement:.topBarLeading) {
-                        if store.group != nil || store.definition != nil {
-                            Button("返回分类",systemImage:"chevron.backward") { store.go(.categories) }
-                        } else {
-                            Button("侧栏",systemImage:"sidebar.left") { store.sidebar = true }
-                        }
+                        Button("返回文件夹",systemImage:"chevron.backward") { store.go(.categories) }
+                    }
+                } else if compact && !mainArea {
+                    ToolbarItem(placement:.topBarLeading) {
+                        Button("返回",systemImage:"chevron.backward") { store.go(.favorites) }
+                    }
+                } else if compact && mainArea && store.area != .favorites {
+                    ToolbarItem(placement:.topBarLeading) {
+                        Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true }
                     }
                 }
-                if compact && (!store.queue.isEmpty || !shortcuts.isEmpty) && store.area != .inbox && store.area != .tasks {
+                if compact && !store.queue.isEmpty && mainArea {
                     ToolbarItem(placement:.topBarTrailing) {
-                        Button(store.queue.isEmpty ? "收录" : "收录 \(store.queue.count)",systemImage:store.queue.isEmpty ? "tray" : "tray.full") { store.showInbox() }
+                        Button("收录 \(store.queue.count)",systemImage:"tray.full") { store.showInbox() }
                     }
                 }
             }
@@ -315,13 +353,17 @@ struct Sidebar:View {
     @EnvironmentObject var store:Store
     var body:some View {
         List {
-            if size == .regular {
-                Section { ForEach(Area.primary) { row($0) } }
+            Section { ForEach(Area.primary) { row($0) } }
+            let folders = Set(store.items.map(\.personal.collection).filter { !$0.isEmpty && $0 != "默认收藏" })
+            if !folders.isEmpty {
+                Section("文件夹") {
+                    ForEach(folders.sorted().prefix(6),id:\.self) { name in
+                        Button(name,systemImage:"folder") { store.go(.favorites,group:.folder(name)) }
+                    }
+                }
             }
             Section {
-                if size == .regular {
-                    row(.inbox).keyboardShortcut("n").badge(store.queue.count)
-                }
+                row(.inbox).keyboardShortcut("n").badge(store.queue.count)
                 row(.tasks)
                 row(.starred)
                 row(.review)
@@ -330,10 +372,15 @@ struct Sidebar:View {
                 row(.gallery)
             }
             Section { row(.archive); row(.trash); row(.settings).keyboardShortcut(",") }
-        }.navigationTitle("摘存").listStyle(.sidebar).flowPage()
+        }.navigationTitle("摘存")
+        .toolbar {
+            if size != .regular {
+                ToolbarItem(placement:.confirmationAction) { Button("关闭",systemImage:"xmark") { store.sidebar = false } }
+            }
+        }.listStyle(.sidebar).flowPage()
     }
     private func row(_ area:Area) -> some View {
-        Button(area.rawValue,systemImage:area.icon) { store.go(area) }
+        Button(area.tabName,systemImage:area.icon) { store.go(area) }
             .listRowBackground(store.area == area ? accent.opacity(0.12) : Color.clear)
     }
 }
@@ -392,17 +439,6 @@ struct ContextShield:ViewModifier {
                     }
                 }
             }
-        }
-    }
-}
-
-private struct DockSurface:ViewModifier {
-    let family:FlowTheme
-    func body(content:Content) -> some View {
-        switch family {
-        case .glass: content.flowGlass()
-        case .focus: content.background(family.panel,in:Capsule())
-        case .paper,.stream: content.overlay(alignment:.top) { Divider() }
         }
     }
 }

@@ -37,56 +37,94 @@ struct Categories:View {
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("categorySort") var byCount = false
     @State private var query = ""
+    @State private var newFolder:OrganizationEntry?
+    @State private var category = "文件夹"
+    private var columns:[GridItem] {
+        Array(repeating:GridItem(.flexible(),spacing:13),count:type.isAccessibilitySize ? 1 : max(1,min(4,count)))
+    }
     var body:some View {
         let rows = Clip.catalog(store.clips)
         let sections = ShelfGroup.make(rows)
         let definitions = store.organization.entries.filter { !$0.hidden && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
         ScrollView {
-            LazyVStack(alignment:.leading,spacing:16) {
-                section("快捷筛选",icon:"line.3.horizontal.decrease.circle",groups:[.unread,.unsorted,.untagged,.failures,.hidden],rows:rows)
+            LazyVStack(alignment:.leading,spacing:18) {
                 if let error = store.organizationError {
                     Text("分类定义读取失败 · " + error).foregroundStyle(.orange)
                     Button("重试") { store.perform { try await store.refresh() } }
                 }
-                if !definitions.isEmpty {
-                    Text("我的分类").font(.title3.bold())
-                    ForEach(definitions) { entry in
-                        Button {
-                            store.go(.favorites,definition:entry)
-                        } label: {
+                if category == "文件夹" {
+                    folders(rows,sections:sections,definitions:definitions)
+                } else if category == "智能筛选" {
+                    section("快捷筛选",icon:"line.3.horizontal.decrease.circle",groups:[.unread,.unsorted,.untagged,.failures,.hidden],rows:rows)
+                    ForEach(definitions.filter { $0.kind != .folder }) { entry in
+                        Button { store.go(.favorites,definition:entry) } label: {
                             HStack {
-                                Label(entry.name,systemImage:entry.kind.symbol).multilineTextAlignment(.leading)
+                                Label(entry.name,systemImage:entry.kind.symbol)
                                 Spacer()
                                 Text(String(entry.items(in:store.clips).count)).foregroundStyle(.secondary)
                                 Image(systemName:"chevron.right").font(.caption)
                             }.padding().background(family.panel,in:RoundedRectangle(cornerRadius:family.radius))
                         }.buttonStyle(.plain)
-                            .accessibilityLabel(entry.name)
-                            .accessibilityValue(String(entry.items(in:store.clips).count))
-                            .dropDestination(for:String.self) { values,_ in
-                                guard let folder = entry.folder else { return false }
-                                return store.accept(values,group:folder)
-                            }
                     }
-                }
-                if rows.isEmpty && definitions.isEmpty {
-                    ContentUnavailableView("从收藏开始整理",systemImage:"folder.badge.plus",description:Text("暂无文件夹、标签或合集"))
-                }
-                ForEach(sections) { item in
+                } else if let item = sections.first(where:{ $0.name == category }) {
                     section(item.name,icon:item.icon,groups:item.groups,rows:rows)
+                } else {
+                    ContentUnavailableView("暂无" + category,systemImage:"tray")
                 }
             }.padding()
         }.background(paper.ignoresSafeArea())
-            .searchable(text:$query,prompt:"搜索文件夹、标签、平台与作者")
+            .searchable(text:$query,prompt:"搜索" + category)
             .toolbar {
-                NavigationLink { OrganizationManager() } label: {
-                    Label("管理分类",systemImage:"folder.badge.gearshape")
-                }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
-                Menu("排序",systemImage:"arrow.up.arrow.down") {
-                    Toggle("按收藏数排序",isOn:$byCount)
-
+                ToolbarItemGroup(placement:.topBarTrailing) {
+                    NavigationLink { OrganizationManager() } label: {
+                        Label("管理分类",systemImage:"folder.badge.gearshape")
+                    }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
+                    Menu("分类方式",systemImage:"square.grid.2x2") {
+                        Picker("浏览",selection:$category) {
+                            ForEach(["文件夹","智能筛选","标签","平台","作者","空间","合集","类型"],id:\.self) { Text($0).tag($0) }
+                        }
+                        Toggle("按收藏数排序",isOn:$byCount)
+                        Picker("每行列数",selection:$count) { ForEach(1...4,id:\.self) { Text("\($0) 列").tag($0) } }
+                    }
                 }
             }
+            .onChange(of:category) { _,_ in query = "" }
+            .sheet(item:$newFolder) { entry in
+                OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield())
+            }
+    }
+    private func folders(_ rows:[Clip],sections:[ShelfGroup],definitions:[OrganizationEntry]) -> some View {
+        let pinned = definitions.filter { $0.kind == .folder }
+        let existing = Set(store.organization.entries.compactMap(\.folder))
+        let inferred = (sections.first { $0.name == "文件夹" }?.groups ?? []).filter {
+            !existing.contains($0) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))
+        }
+        let keys = pinned.compactMap(\.folder) + inferred
+        let totals = keys.reduce(into:[Grouping:Int]()) { result,key in
+            result[key] = pinned.first(where:{ $0.folder == key })?.items(in:store.clips).count ?? rows.filter(key.includes).count
+        }
+        let sorted = byCount ? keys.sorted { totals[$0,default:0] > totals[$1,default:0] } : keys
+        return LazyVGrid(columns:columns,spacing:24) {
+            ForEach(sorted,id:\.self) { key in
+                let value = totals[key,default:0]
+                Button {
+                    if let entry = pinned.first(where:{ $0.folder == key }) { store.go(.favorites,definition:entry) }
+                    else { store.go(.favorites,group:key) }
+                } label: {
+                    FolderTile(name:key.title,count:value,index:keys.firstIndex(of:key) ?? 0)
+                }.buttonStyle(.plain).accessibilityLabel(key.title).accessibilityValue(String(value))
+                    .dropDestination(for:String.self) { values,_ in store.accept(values,group:key) }
+            }
+            Button { newFolder = OrganizationEntry(.folder) } label: {
+                RoundedRectangle(cornerRadius:18).strokeBorder(.secondary.opacity(0.45),style:StrokeStyle(lineWidth:1,dash:[5,5]))
+                    .aspectRatio(1.38,contentMode:.fit).overlay {
+                        VStack(spacing:5) {
+                            Image(systemName:"folder.badge.plus").font(.title)
+                            Text("新建文件夹").font(.footnote).lineLimit(1).minimumScaleFactor(0.75)
+                        }.foregroundStyle(.secondary)
+                    }
+            }.disabled(store.organizationError != nil)
+        }
     }
     @ViewBuilder private func section(_ name:String,icon:String,groups:[Grouping],rows:[Clip]) -> some View {
         let filtered = groups.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
@@ -210,5 +248,46 @@ struct OrganizeSheet:View {
                 dismiss()
             } catch { try? await store.refresh(); failure = error.localizedDescription }
         }
+    }
+}
+
+private struct FolderLip:Shape {
+    func path(in rect:CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        var p = Path()
+        p.move(to:CGPoint(x:0,y:h))
+        p.addLine(to:CGPoint(x:0,y:h*0.32))
+        p.addQuadCurve(to:CGPoint(x:w*0.13,y:h*0.16),control:CGPoint(x:0,y:h*0.16))
+        p.addLine(to:CGPoint(x:w*0.46,y:h*0.16))
+        p.addCurve(to:CGPoint(x:w*0.68,y:h*0.34),control1:CGPoint(x:w*0.56,y:h*0.16),control2:CGPoint(x:w*0.58,y:h*0.34))
+        p.addLine(to:CGPoint(x:w*0.9,y:h*0.34))
+        p.addQuadCurve(to:CGPoint(x:w,y:h*0.49),control:CGPoint(x:w,y:h*0.34))
+        p.addLine(to:CGPoint(x:w,y:h))
+        p.closeSubpath()
+        return p
+    }
+}
+private struct FolderTile:View {
+    @Environment(\.flowTheme) private var theme
+    let name:String
+    let count:Int
+    let index:Int
+    private var tone:Color {
+        let hues:[Double] = [0.96,0.555,0.083,0.125,0.42,0.72]
+        return theme == .paper ? theme.accent : Color(hue:hues[index % hues.count],saturation:0.78,brightness:0.96)
+    }
+    var body:some View {
+        RoundedRectangle(cornerRadius:18).fill(tone.gradient).aspectRatio(1.38,contentMode:.fit)
+            .overlay {
+                FolderLip().fill(LinearGradient(colors:[.white.opacity(0.56),.white.opacity(0.08),.black.opacity(0.24)],startPoint:.top,endPoint:.bottom))
+                    .overlay(FolderLip().stroke(.white.opacity(0.65),lineWidth:0.8)).clipShape(RoundedRectangle(cornerRadius:18))
+            }
+            .shadow(color:tone.opacity(0.18),radius:10,y:6)
+            .overlay(alignment:.bottomLeading) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(String(count)).font(.subheadline.monospacedDigit())
+                }.foregroundStyle(.white).shadow(color:.black.opacity(0.42),radius:2,y:1).padding(12)
+            }
     }
 }

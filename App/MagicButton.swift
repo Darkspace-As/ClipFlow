@@ -154,13 +154,17 @@ struct MagicEditorButton: ViewModifier {
         }
     }
 
+    @Environment(\.flowTheme) private var family
+    private var frosted:Bool { family == .glass && personalHue == nil && !reduce }
     private var touchTarget: some View {
         let diameter = min(70,max(44,size))
-        return Image(systemName:primary.icon).font(.title3.weight(.semibold))
-            .foregroundStyle(buttonInk)
+        return Image(systemName:primary.icon).font(.system(size:24,weight:.medium))
+            .foregroundStyle(frosted ? Color.primary : buttonInk)
             .frame(width:diameter,height:diameter)
-            .background(buttonFill
-                .opacity(translucent && !reduce ? 0.78 : 1),in:Circle())
+            .background {
+                if frosted { Color.clear.flowGlass().clipShape(Circle()) }
+                else { Circle().fill(buttonFill.opacity(translucent && !reduce ? 0.78 : 1)) }
+            }
             .contentShape(Circle())
             .overlay { if targeting || drag != nil { Circle().stroke(.tint,lineWidth:3) } }
             .scaleEffect(!staticMotion && (targeting || drag != nil) ? 1.08 : 1)
@@ -314,7 +318,30 @@ private struct MagicActionMenu: View {
     let choose: (MagicCommand) -> Void
     private var automatic: Bool { delay > 0 && !voiceOver && !switchControl && !editing && !browsing && query.isEmpty }
     private var shortcuts: [MagicCommand] {
-        config.shortcuts(context).filter { $0 != .none && $0.matches(query) }
+        let pinned = config.shortcuts(context).filter { $0 != .none }
+        let defaults:[MagicCommand] = [.add,.search,.categories,.random,.review,.tasks,.note,.favorite,.organize,.export,.saveDraft,.hideKeyboard,.copyDraft,.closeDraft]
+        let valid = defaults.filter { MagicCommand.available(context).contains($0) && config.enabled($0,in:context) }
+        return Array((pinned.isEmpty ? valid : pinned).prefix(8)).filter { $0.matches(query) }
+    }
+    private var wheel:some View {
+        let entries = shortcuts
+        let colors:[Color] = [.indigo,.blue,.orange,.teal,.pink,.purple,.green,.red]
+        return ZStack {
+            Button { dismiss() } label: {
+                Image(systemName:"xmark").font(.headline).frame(width:46,height:46).flowGlass()
+            }.accessibilityLabel("收起")
+            ForEach(entries.indices,id:\.self) { i in
+                let action = entries[i]
+                let angle = 2 * Double.pi * Double(i) / Double(max(1,entries.count))
+                Button { choose(action) } label: {
+                    VStack(spacing:3) {
+                        Image(systemName:action.icon).foregroundStyle(.white).frame(width:38,height:38)
+                            .background(colors[i].gradient,in:Circle())
+                        Text(action.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.65).frame(width:66)
+                    }
+                }.offset(x:99 * sin(angle),y:-99 * cos(angle))
+            }
+        }.buttonStyle(.plain).frame(maxWidth:.infinity).frame(height:260)
     }
 
     var body: some View {
@@ -328,7 +355,9 @@ private struct MagicActionMenu: View {
             TextField("搜索动作",text:$query).textFieldStyle(.roundedBorder).focused($editing)
             ScrollView {
                 VStack(alignment:.leading,spacing:8) {
-                    if !shortcuts.isEmpty {
+                    if !shortcuts.isEmpty && !type.isAccessibilitySize && !voiceOver && !switchControl && query.isEmpty {
+                        wheel
+                    } else if !shortcuts.isEmpty {
                         let columns = Array(repeating:GridItem(.flexible()),count:type.isAccessibilitySize ? 1 : 2)
                         LazyVGrid(columns:columns) {
                             ForEach(shortcuts,id:\.self) { action in
@@ -340,7 +369,7 @@ private struct MagicActionMenu: View {
                         }
                     }
                     ForEach(config.modules(context),id:\.self) { module in
-                        let actions = config.menu(module,in:context,matching:query)
+                        let actions = config.menu(module,in:context,matching:query).filter { !shortcuts.contains($0) }
                         if !actions.isEmpty {
                             Text(module.rawValue).font(.caption).foregroundStyle(.secondary)
                             ForEach(actions,id:\.self) { action in

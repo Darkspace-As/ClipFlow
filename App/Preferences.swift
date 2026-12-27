@@ -68,7 +68,7 @@ private struct FeatureLink:View {
                 switch feature {
                 case .themes: ThemePreferences()
                 case .icons: IconPreferences()
-                case .appearance: AppearancePreferences()
+                case .appearance: AppearancePreferences(theme:family)
                 case .indexing: SearchPreferences(index:store.index)
                 case .reading: ReadingPreferences()
                 case .capture: IntakePreferences()
