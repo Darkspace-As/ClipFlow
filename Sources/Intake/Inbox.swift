@@ -39,6 +39,7 @@ public struct Input: Codable, Identifiable {
     public var duplicatePolicy: String?
     /// Only the share extension tags a receipt. Never persisted in exported clips.
     public var extensionBuild: String?
+    public var autoSaveLink: Bool?
     public var sourceOnly: Bool?
     /// A single shared ZIP stays pending until a person requests a restore.
     /// It is never an ordinary asset or a page to be fetched.
@@ -487,6 +488,7 @@ public final class Receipt {
                 child.text = link
                 child.destination = input.destination
                 child.sourceOnly = input.sourceOnly
+                child.autoSaveLink = input.autoSaveLink
                 child.duplicatePolicy = input.duplicatePolicy
                 child.extensionBuild = input.extensionBuild
                 let target = batch.appendingPathComponent(child.id.uuidString)

@@ -93,6 +93,14 @@ struct Categories:View {
                 }
             }
             .onChange(of:category) { _,_ in query = "" }
+            .onChange(of:store.createFolder) { _,requested in
+                if requested {
+                    store.createFolder = false
+                    category = "文件夹"
+                    query = ""
+                    newFolder = OrganizationEntry(.folder)
+                }
+            }
             .sheet(item:$newFolder) { entry in
                 OrganizationEditor(entry:entry,base:store.organization).modifier(ContextShield())
             }

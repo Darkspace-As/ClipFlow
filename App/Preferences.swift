@@ -173,7 +173,6 @@ private struct IntakePreferences:View {
     @AppStorage("futureDuplicates",store:Store.defaults) var duplicates = DuplicatePolicy.version
     @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
     @AppStorage("automaticPaste") var paste = false
-    @AppStorage("quickPaste") private var quickPaste = false
     @AppStorage("openAfterSave") var open = false
     @AppStorage("autoPlatform") var platformTags = false
     @State private var confirm = false
@@ -186,8 +185,7 @@ private struct IntakePreferences:View {
                 }
                 Toggle("保存后打开",isOn:$open)
                 Toggle("前台主动检查剪贴板链接",isOn:$paste)
-                Toggle("点加号直接收录单个链接",isOn:$quickPaste)
-            } footer: { Text("重复策略只作用于之后接收的任务。已编辑预览或携带本机附件时可另存版本。快捷收录仅处理一个链接。重复、解析不完整或暂停时保留在收录队列。") }
+            } footer: { Text("重复策略只作用于之后接收的任务。已编辑预览或携带本机附件时可另存版本。") }
             Section("平台标签") {
                 Toggle("为新收藏添加平台标签",isOn:$platformTags)
                 let missing = store.items.filter { $0.tagNames.isEmpty }
@@ -281,11 +279,11 @@ private struct Diagnostics:View {
                 LabeledContent("资料区",value:store.localOnly ? "仅主应用" : "App Group")
                 Text(store.library.inbox.root.path).font(.caption).textSelection(.enabled)
                 LabeledContent("快照",value:"\(store.clips.count)")
-                LabeledContent("待确认",value:"\(store.queue.count)")
+                LabeledContent("队列",value:"\(store.queue.count)")
             }
             ShareDiagnostics()
             Section("使用与接入") {
-                Text("轻点悬浮加号收录，检查预览后保存。长按卡片可整理或重新解析。阅读时从菜单导出带实际附件的 Markdown。")
+                Text("首页和搜索页轻点加号，粘贴链接自动保存。双击打开导航，按住两秒打开快捷操作。长按卡片可整理或重新解析。阅读时从菜单导出带实际附件的 Markdown。")
                 Text("收录框快捷命令  /搜索 关键词、/星标、/回顾、/随机、/任务、/设置、/链接 网址")
                 Text("分享扩展先保存任务，回到主应用再解析。没有配置共享空间时请用主应用导入。")
                 Text("115 需要获批的 AppID 和授权。上传完成后还需取回并校验。iCloud Drive 手动副本由文件提供商后续处理。")

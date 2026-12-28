@@ -106,9 +106,6 @@ struct CaptureList:View {
                     if !excerpt && provided == nil { Toggle("只存网址，不请求网页",isOn:$onlyLink) }
                 }
             } footer: { Text(provided != nil ? "仅接收你有权保存的材料。不会访问频道、邀请或文字中的链接。TXT、MD 按纯文本读取，保留原件。" : excerpt ? "只收录选文和来源，不请求页面或文字中的网址。" : "") }
-            if store.localOnly {
-                Section { Label("仅本机可用，系统分享未连接",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary) }
-            }
             if store.busy {
                 HStack {
                     ProgressView(restoring || store.restoringID != nil ? "正在校验并恢复…" : "正在复制或校验…")
@@ -137,7 +134,7 @@ struct CaptureList:View {
                     }
                 } header:{
                     HStack {
-                        Text("待确认 · \(store.queue.count)")
+                        Text("处理队列 · \(store.queue.count)")
                         Spacer()
                         if store.paused { Button("继续队列") { store.paused = false; store.resume() } }
                         else if store.current != nil { Button("暂停提取") { store.pause() } }
@@ -332,7 +329,7 @@ struct Jobs:View {
                 Section("收录") {
                     Button { store.showInbox() } label: {
                         HStack {
-                            Label("待确认",systemImage:"tray")
+                            Label("处理队列",systemImage:"tray")
                             Spacer()
                             Text(String(store.queue.count)).monospacedDigit()
                             Image(systemName:"chevron.forward").font(.caption)

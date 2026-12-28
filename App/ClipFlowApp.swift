@@ -41,26 +41,29 @@ struct SaveToInboxIntent: AppIntent {
     @Published var clips: [Clip] = []
     @Published var previews: [UUID:Clip] = [:]
     @Published var current: UUID?
-    private var quickID:UUID?
+    @Published var pastePanel = false
+    @Published var createFolder = false
     func captureFromButton() {
-        guard UserDefaults.standard.bool(forKey:"quickPaste"), !paused, current == nil, quickID == nil,
-              let text = UIPasteboard.general.string else { showInbox(); return }
-        let links = Inbox.links(text)
-        guard links.count == 1, let url = URL(string:links[0]), url.web else {
-            if !links.isEmpty { pendingDrop = text }
-            showInbox()
-            return
+        if selected != nil { closeReader() }
+        pastePanel = true
+    }
+    @discardableResult func saveLinks(_ text:String, folder:String? = nil) -> Bool {
+        let links = Inbox.links(text).filter { link in
+            guard let url = URL(string:link), url.web, let host = url.host else { return false }
+            return host.contains(".") && !host.hasSuffix(".")
         }
+        guard !links.isEmpty else { return false }
         do {
             let receipt = try library.inbox.start()
             receipt.input.text = links[0]
             receipt.input.link = links[0]
-            receipt.input.destination = Self.defaults.string(forKey:"futureDestination") ?? "默认收藏"
-            try receipt.commit(additionalLinks:[])
-            quickID = receipt.input.id
-            if area != .favorites { go(.favorites) }
+            receipt.input.destination = folder ?? Self.defaults.string(forKey:"futureDestination") ?? "默认收藏"
+            receipt.input.autoSaveLink = true
+            try receipt.commit(additionalLinks:Array(links.dropFirst()))
+            if paused { notice = "已排队，任务已暂停" }
             resume()
-        } catch { alert = error.localizedDescription }
+            return true
+        } catch { alert = error.localizedDescription; return false }
     }
     @Published var alert: String?
     @Published var pathID = UUID()
@@ -184,7 +187,7 @@ struct SaveToInboxIntent: AppIntent {
             }
             queue = (queue + incoming).sorted { $0.received > $1.received }
             if area != .inbox && incoming.contains(where:{ $0.extensionBuild != nil }) {
-                notice = "已收到分享，可在「收录」查看"
+                notice = "已收到分享，可在任务中查看"
             }
             process()
         } catch {
@@ -208,19 +211,10 @@ struct SaveToInboxIntent: AppIntent {
                     self.resume()
                 }
             }
-            let known = Set(self.queue.map(\.id))
-            let path = self.pathID
             do { try await self.refresh() }
             catch {
-                self.quickID = nil
                 self.recoveryNotice = "资料区暂时无法读取，请确认设备已解锁并重试。"
                 throw error
-            }
-            // A late disk read must not close a folder or another launch destination.
-            if self.pathID == path, self.selected == nil, self.area == .favorites,
-               self.group == nil, self.definition == nil, !self.selecting,
-               self.queue.contains(where:{ !known.contains($0.id) }) {
-                if self.queue.contains(where:{ !known.contains($0.id) && $0.id != self.quickID }) { self.go(.inbox) }
             }
             self.process()
         }
@@ -232,28 +226,31 @@ struct SaveToInboxIntent: AppIntent {
                 processor = nil
                 if Task.isCancelled && !paused { process() }
             }
-            while !Task.isCancelled, !paused, current == nil, let input = queue.last(where:{ !$0.isSharedArchive && previews[$0.id] == nil && failed[$0.id] == nil }) {
+            while !Task.isCancelled, !paused, current == nil, let input = queue.last(where:{
+                !$0.isSharedArchive && failed[$0.id] == nil && (previews[$0.id] == nil || $0.autoSaveLink == true)
+            }) {
                 do {
-                    try await prepare(input,options:options,explicit:false)
-                    if quickID == input.id {
-                        quickID = nil
-                        if let ready = previews[input.id], ready.bodyResult == .saved, ready.warnings.isEmpty,
-                           ready.failedPictures.isEmpty, (ready.unloadedImages ?? 0) == 0,
-                           !ready.assets.contains(where:{ $0.result == .failed || $0.result == .partial }),
-                           !clips.contains(where:{ $0.identity == ready.identity }),
-                           area == .favorites, selected == nil, !selecting, !paused, savingID == nil {
-                            do { _ = try await savePreview(ready) }
-                            catch { alert = error.localizedDescription }
-                        } else { notice = "请在收录队列中确认" }
+                    if previews[input.id] == nil {
+                        try await prepare(input,options:options,explicit:false)
+                    } else if input.autoSaveLink == true {
+                        let full = try await library.captureQueue(summariesOnly:false)
+                        guard let original = full.previews[input.id] else { throw Problem("无法读取保存内容") }
+                        previews[input.id] = original
+                    }
+                    if input.autoSaveLink == true, let ready = previews[input.id] {
+                        while savingID != nil { try await Task.sleep(for:.milliseconds(150)) }
+                        try Task.checkCancellation()
+                        guard !paused else { break }
+                        _ = try await savePreview(ready,automatic:true)
                     }
                 } catch {
-                    if quickID == input.id { quickID = nil; notice = "未能自动保存，已留在收录队列" }
+                    if !Task.isCancelled && input.autoSaveLink == true { notice = "保存失败，可在任务中重试" }
                     if !Task.isCancelled { failed[input.id] = error.localizedDescription }
                 }
             }
         }
     }
-    func pause() { quickID = nil; paused = true; processor?.cancel() }
+    func pause() { paused = true; processor?.cancel() }
     func retry(_ input:Input) {
         guard current == nil else { return }
         failed[input.id] = nil
@@ -301,7 +298,7 @@ struct SaveToInboxIntent: AppIntent {
         do { try enqueue(link,link:link,force:true); showInbox() }
         catch { alert = error.localizedDescription }
     }
-    @discardableResult func savePreview(_ clip:Clip,forceVersion:Bool = false) async throws -> Clip {
+    @discardableResult func savePreview(_ clip:Clip,forceVersion:Bool = false,automatic:Bool = false) async throws -> Clip {
         guard savingID == nil else { throw Problem("正在保存，请稍后再试。") }
         savingID = clip.id
         defer { savingID = nil }
@@ -309,7 +306,7 @@ struct SaveToInboxIntent: AppIntent {
         let policy = input?.duplicatePolicy.flatMap(DuplicatePolicy.init(rawValue:)) ?? .version
         let saved = try await library.save(clip,duplicates:forceVersion ? .version : policy,applyRules:true,platformTag:UserDefaults.standard.bool(forKey:"autoPlatform"))
         try await refresh()
-        go(.favorites)
+        if !automatic { go(.favorites) }
         notice = saved.id == clip.id ? "已保存到本机 · " + saved.localContentLabel : "已收藏 · " + policy.rawValue
         if UserDefaults.standard.bool(forKey:"openAfterSave") { open(saved) }
         return saved

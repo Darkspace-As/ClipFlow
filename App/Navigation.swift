@@ -36,7 +36,7 @@ enum Area:String,CaseIterable,Identifiable {
     case rules = "自动化", settings = "设置"
     var id:Self { self }
     static let primary:[Self] = [.favorites,.categories,.search]
-    var tabName:String { self == .favorites ? "列表" : self == .categories ? "文件夹" : rawValue }
+    var tabName:String { self == .favorites ? "首页" : self == .categories ? "文件夹" : rawValue }
     var icon:String {
         switch self {
         case .favorites: return "list.bullet"
@@ -135,6 +135,11 @@ struct Home:View {
     private var libraryWindow:some View {
         layout
             .modifier(PlaybackHost())
+            .sheet(isPresented:$store.pastePanel) {
+                LinkPanel().modifier(ContextShield())
+                    .presentationDetents([.height(155),.medium])
+                    .presentationDragIndicator(.hidden)
+            }
             .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
                 OrganizeSheet(rows:store.organizing).modifier(ContextShield())
             }
@@ -165,7 +170,7 @@ struct Home:View {
     private func consumeLaunch() {
         guard let value = OpenClipFlowArea.defaults.string(forKey:OpenClipFlowArea.key), let area = LaunchArea(rawValue:value) else { return }
         OpenClipFlowArea.defaults.removeObject(forKey:OpenClipFlowArea.key)
-        store.go(area == .capture ? .inbox : .search)
+        if area == .capture { store.captureFromButton() } else { store.go(.search) }
     }
     private func handleURL(_ url:URL) {
         if url.isFileURL { store.openDocument(url) }
@@ -186,8 +191,7 @@ struct Home:View {
             if board.changeCount != previous {
                 previous = board.changeCount
                 if board.hasStrings, let value = board.string, !Inbox.links(value).isEmpty {
-                    store.pendingDrop = value
-                    store.go(.inbox)
+                    store.saveLinks(value)
                 }
             }
         }
@@ -232,7 +236,29 @@ struct Home:View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var type
-    @Namespace private var selectedTab
+    @GestureState private var slide:CGFloat? = nil
+    private var slidingTabs:some View {
+        GeometryReader { geometry in
+            let width = max(1,geometry.size.width / CGFloat(Area.primary.count))
+            let position = CGFloat(Area.primary.firstIndex(of:store.area) ?? 0) * width
+            ZStack(alignment:.leading) {
+                Capsule().fill(Color.secondary.opacity(0.15))
+                    .frame(width:width,height:50)
+                    .offset(x:slide ?? position)
+                    .animation(reduceMotion || slide != nil ? nil : .smooth(duration:0.28),value:slide ?? position)
+                HStack(spacing:0) {
+                    ForEach(Area.primary) { choice in tab(choice).frame(width:width) }
+                }
+            }.contentShape(Capsule())
+            .simultaneousGesture(DragGesture(minimumDistance:6,coordinateSpace:.local)
+                .updating($slide) { value,state,_ in
+                    state = min(2 * width,max(0,value.location.x - width / 2))
+                }.onEnded { value in
+                    let target = Area.primary[max(0,min(2,Int(value.location.x / width)))]
+                    if store.area != target { store.go(target) }
+                })
+        }.frame(height:50)
+    }
     private var mainArea:Bool { Area.primary.contains(store.area) && store.group == nil && store.definition == nil }
     private var compactPage:some View {
         page
@@ -241,7 +267,7 @@ struct Home:View {
                 if mainArea && !store.selecting {
                     VStack(spacing:4) {
                         if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
-                            Button { store.showInbox() } label: {
+                            Button { store.go(.tasks) } label: {
                                 HStack(spacing:12) {
                                     ProgressView()
                                     VStack(alignment:.leading,spacing:4) {
@@ -255,16 +281,7 @@ struct Home:View {
                         }
                         HStack(spacing:10) {
                             if magicPlacement == .bar && leading { magic }
-                            if family == .focus && !type.isAccessibilitySize {
-                                ForEach(Area.primary) { choice in
-                                    tab(choice).frame(width:48,height:48).flowGlass()
-                                    if choice != .search || (magicPlacement == .bar && !leading) { Spacer(minLength:0) }
-                                }
-                            } else {
-                                HStack(spacing:0) {
-                                    ForEach(Area.primary) { choice in tab(choice) }
-                                }.padding(4).flowGlass()
-                            }
+                            slidingTabs.padding(4).flowGlass()
                             if magicPlacement == .bar && !leading { magic }
                         }.padding(.horizontal,family == .stream ? 34 : 18).padding(.vertical,6)
                     }
@@ -280,16 +297,11 @@ struct Home:View {
                 if family != .paper || type.isAccessibilitySize {
                     Image(systemName:choice.icon).font(.system(size:21,weight:active ? .semibold : .regular))
                 }
-                if (family == .glass || family == .paper) && !type.isAccessibilitySize {
+                if !type.isAccessibilitySize {
                     Text(choice.tabName).font(family == .paper ? .headline : .caption2.weight(.medium)).lineLimit(1)
                 }
             }.frame(maxWidth:.infinity,minHeight:48).contentShape(Capsule())
                 .foregroundStyle(active ? accent : Color.primary)
-                .background {
-                    if active && family != .focus {
-                        Capsule().fill(Color.secondary.opacity(0.15)).matchedGeometryEffect(id:"tab",in:selectedTab)
-                    }
-                }
         }.buttonStyle(.plain).accessibilityLabel(choice.tabName).accessibilityIdentifier(choice.rawValue)
             .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -343,21 +355,17 @@ struct Home:View {
                         Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true }
                     }
                 }
-                if compact && !store.queue.isEmpty && mainArea {
-                    ToolbarItem(placement:.topBarTrailing) {
-                        Button("收录 \(store.queue.count)",systemImage:"tray.full") { store.showInbox() }
-                    }
-                }
+
             }
         }
         .id(store.pathID)
         .dropDestination(for:URL.self) { values,_ in
             let remote = values.filter { $0.web }
-            if !remote.isEmpty { store.pendingDrop = remote.map(\.absoluteString).joined(separator:"\n") }
+            if !remote.isEmpty { store.saveLinks(remote.map(\.absoluteString).joined(separator:"\n")) }
             let local = values.filter { $0.isFileURL }
             if !local.isEmpty { store.receive(local,screenshots:false,stageZIP:true) }
-            if !remote.isEmpty || !local.isEmpty { store.go(.inbox); return true }
-            return false
+            if !local.isEmpty { store.go(.inbox) }
+            return !remote.isEmpty || !local.isEmpty
         }
     }
 }
@@ -378,8 +386,7 @@ struct Sidebar:View {
                 }
             }
             Section {
-                row(.inbox).keyboardShortcut("n").badge(store.queue.count)
-                row(.tasks)
+                row(.tasks).badge(store.queue.count)
                 row(.starred)
                 row(.review)
                 row(.statistics)
@@ -454,6 +461,55 @@ struct ContextShield:ViewModifier {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct LinkPanel:View {
+    @EnvironmentObject private var store:Store
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focus:Bool
+    @State private var text = ""
+    @State private var sent = false
+    @State private var invalid = false
+    @State private var folder = Store.defaults.string(forKey:"futureDestination") ?? "默认收藏"
+    private var names:[String] {
+        let saved = store.items.map(\.personal.collection)
+        let pinned = store.organization.entries.compactMap { $0.hidden ? nil : $0.folder?.title }
+        return Set(saved + pinned + [folder,"默认收藏"]).filter { !$0.isEmpty }.sorted()
+    }
+    private func submit(_ value:String) {
+        guard !sent else { return }
+        sent = store.saveLinks(value,folder:folder)
+        if sent { dismiss() } else { invalid = true }
+    }
+    var body:some View {
+        VStack(spacing:12) {
+            HStack {
+                Button("收起",systemImage:"chevron.down") { dismiss() }
+                    .labelStyle(.iconOnly).frame(width:40,height:44)
+                TextField("https://…",text:$text)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($focus).onSubmit { submit(text) }
+                    .accessibilityIdentifier("link.input")
+                PasteButton(payloadType:String.self) { values in submit(values.joined(separator:"\n")) }
+                    .buttonBorderShape(.capsule)
+            }.padding(8).flowGlass()
+            HStack {
+                Label("保存到文件夹",systemImage:"folder")
+                Spacer()
+                Picker("文件夹",selection:$folder) {
+                    ForEach(names,id:\.self) { name in Text(name).tag(name) }
+                }.labelsHidden()
+            }.padding(.horizontal,14).font(.subheadline)
+            if invalid { Text("未能保存，请检查链接").font(.caption).foregroundStyle(.secondary) }
+        }.padding(.horizontal,14)
+        .onAppear { focus = true }
+        .task(id:text) {
+            invalid = false
+            guard !text.isEmpty else { return }
+            do { try await Task.sleep(for:.milliseconds(1500)) } catch { return }
+            if !Task.isCancelled { submit(text) }
         }
     }
 }

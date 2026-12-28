@@ -161,28 +161,18 @@ struct Shelf:View {
         if store.selecting {
             ToolbarItem(placement:.confirmationAction) { Button("完成") { store.endSelection() } }
         } else if home {
-            ToolbarItem(placement:.topBarLeading) {
-                if family == .glass { filterMenu(rows) }
-                else if sizeClass != .regular { Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true } }
-            }
-            ToolbarItem(placement:.principal) {
-                if family == .glass {
-                    Button { showSources = true } label: {
-                        HStack(spacing:6) {
-                            Image(systemName:"line.3.horizontal.decrease")
-                            if let key = filters.first { Text(key.title).lineLimit(1) }
-                            Image(systemName:"chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
-                        }.font(.subheadline.weight(.medium)).padding(.horizontal,13).padding(.vertical,7).flowGlass()
-                    }.buttonStyle(.plain).accessibilityLabel("按来源筛选")
-                } else {
-                    Text(family == .paper ? "阅读书架" : "ClipFlow")
-                        .font(.system(.title3,design:family == .focus ? .rounded : family.design,weight:.bold))
+            ToolbarItemGroup(placement:.topBarLeading) {
+                if sizeClass != .regular { Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true } }
+                Menu("显示方式",systemImage:"square.grid.2x2") {
+                    Picker("显示方式",selection:layout) {
+                        ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }
                 }
+                filterMenu(rows)
             }
-            ToolbarItem(placement:.topBarTrailing) {
-                if family == .glass {
-                    Button("设置",systemImage:"gearshape") { store.go(.settings) }
-                } else { filterMenu(rows) }
+            ToolbarItemGroup(placement:.topBarTrailing) {
+                Menu("更多",systemImage:"ellipsis") { shelfActions(rows) }
+                Button("设置",systemImage:"gearshape") { store.go(.settings) }
             }
         } else {
             ToolbarItem(placement:.topBarTrailing) { filterMenu(rows) }
@@ -262,7 +252,7 @@ struct Shelf:View {
         .overlay {
             if !store.loadingLibrary && store.recoveryNotice == nil && rows.isEmpty && filters.isEmpty && query.isEmpty {
                 if home {
-                    EmptyShelf(theme:family) { store.showInbox() }
+                    EmptyShelf(theme:family) { store.captureFromButton() }
                 } else {
                     ContentUnavailableView(definition?.name ?? group?.title ?? (searching ? "暂无可搜索的内容" : "还没有收藏"),
                                            systemImage:searching ? "magnifyingglass" : "bookmark")
@@ -616,28 +606,28 @@ struct Shelf:View {
             catch { store.alert = error.localizedDescription }
         }
     }
-    private func filterMenu(_ rows:[Clip]) -> some View {
-        Menu("视图与筛选",systemImage:home ? (family == .glass ? "square.grid.2x2" : "ellipsis") : "slider.horizontal.3") {
-            if home && family == .glass && sizeClass != .regular {
-                Button("侧栏",systemImage:"sidebar.left") { store.sidebar = true }
-            }
-            if !searching && group != .images {
-                Picker("显示方式",selection:layout) {
-                    ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                }
-            }
+    @ViewBuilder private func shelfActions(_ rows:[Clip]) -> some View {
             Button("多选",systemImage:"checkmark.circle") { store.selecting = true }
             Button("来源与标签",systemImage:"line.3.horizontal.decrease") { showSources = true }
             if home {
-                Button("随机重逢",systemImage:"shuffle") { if let item = rows.randomElement() { store.open(item,list:rows) } }.disabled(rows.isEmpty)
+                Button("随机重访",systemImage:"shuffle") { if let item = rows.randomElement() { store.open(item,list:rows) } }.disabled(rows.isEmpty)
                 Button("收藏足迹",systemImage:"chart.bar") { store.go(.statistics) }
             }
-            if mode != .timeline {
-                Picker("排序",selection:order) {
-                    ForEach(ShelfSort.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+    }
+    private func filterMenu(_ rows:[Clip]) -> some View {
+        Menu("筛选",systemImage:"line.3.horizontal.decrease") {
+            if !home {
+                shelfActions(rows)
+                if !searching && group != .images {
+                    Picker("显示方式",selection:layout) {
+                        ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }
                 }
             }
-            Menu("筛选") {
+            Picker("排序",selection:order) {
+                ForEach(ShelfSort.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+            }
+            Section("筛选") {
                 ForEach([Grouping.unread,.unsorted,.untagged,.starred,.images,.failures],id:\.self) { choice($0) }
                 ForEach(ShelfGroup.make(store.items)) { section in
                     Menu(section.name) { ForEach(section.groups,id:\.self) { choice($0) } }
@@ -649,21 +639,7 @@ struct Shelf:View {
             if scoped && !contextOrder.isEmpty {
                 Button(definition == nil ? "恢复全局排序" : "恢复分类默认排序") { contextOrder = "" }
             }
-            if group == nil && definition == nil {
-                Button("保存为智能筛选",systemImage:"bookmark") {
-                    savedView = OrganizationEntry(.smart,conditions:filters,query:searching ? store.query : "",
-                                                  includeArchived:searching && archiveSearch,order:order.wrappedValue)
-                }.disabled(store.organizationError != nil)
-            }
-            if mode == .covers && !filters.isEmpty { Button("清除筛选") { filters = [] } }
-            if group != .trash {
-                Menu("导出 Markdown ZIP",systemImage:"doc.zipper") {
-                    Button("当前列表 · \(rows.count) 份") { export(rows) }.disabled(rows.isEmpty)
-                    if group == nil && definition == nil && !searching {
-                        Button("全部可见收藏（含归档）") { export(store.items) }.disabled(store.items.isEmpty)
-                    }
-                }.disabled(exportWork != nil)
-            }
+            if !filters.isEmpty { Button("清除筛选") { filters = [] } }
         }
     }
     private func choice(_ key:Grouping) -> some View {

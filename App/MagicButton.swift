@@ -140,7 +140,26 @@ struct MagicEditorButton: ViewModifier {
     let clip: Clip?
     var draft: MagicDraftActions? = nil
     private var config: MagicMap { .load(map) }
-    private var primary: MagicCommand { config.binding(context,.tap) }
+    @State private var navigationOnly = false
+    private var dock:Bool { Area.primary.contains(store.area) && [.list,.search,.coverFlow].contains(context) }
+    private var primary: MagicCommand { dock ? .add : config.binding(context,.tap) }
+    private func activateDock() {
+        if store.area == .categories { store.createFolder = true }
+        else { store.captureFromButton() }
+    }
+    private func openDock(_ navigation:Bool) {
+        navigationOnly = navigation
+        run(.menu)
+    }
+    private var inputGesture:AnyGesture<Void> {
+        if dock {
+            let hold = LongPressGesture(minimumDuration:2,maximumDistance:24).onEnded { _ in openDock(false) }
+            let taps = TapGesture(count:2).onEnded { openDock(true) }
+                .exclusively(before:TapGesture().onEnded { activateDock() })
+            return AnyGesture(hold.exclusively(before:taps).map { _ in () })
+        }
+        return AnyGesture(gestures.map { _ in () })
+    }
     private var title: String { name.isEmpty ? "快捷操作" : name }
     private var anchor: MagicAnchor { config.anchor(context,leading:leading).snapped(placement) }
 
@@ -168,7 +187,7 @@ struct MagicEditorButton: ViewModifier {
             .contentShape(Circle())
             .overlay { if targeting || drag != nil { Circle().stroke(.tint,lineWidth:3) } }
             .scaleEffect(!staticMotion && (targeting || drag != nil) ? 1.08 : 1)
-            .gesture(gestures)
+            .gesture(inputGesture)
             .focusable()
             .onKeyPress(.space,phases:.down) { key in
                 guard key.modifiers.isEmpty || key.modifiers == .shift else { return .ignored }
@@ -182,9 +201,10 @@ struct MagicEditorButton: ViewModifier {
             .accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(title + " · " + primary.rawValue)
             .accessibilityIdentifier("magic.action")
-            .accessibilityAction { run(primary == .none ? .menu : primary) }
+            .accessibilityAction { if dock { activateDock() } else { run(primary == .none ? .menu : primary) } }
             .accessibilityActions {
-                Button("动作菜单") { run(.menu) }
+                Button("动作菜单") { openDock(false) }
+                if dock { Button("导航") { openDock(true) } }
                 if bounds != nil {
                     Button("移至左侧") { move(MagicAnchor(x:0,y:anchor.y)) }
                     Button("移至右侧") { move(MagicAnchor(x:1,y:anchor.y)) }
@@ -206,8 +226,19 @@ struct MagicEditorButton: ViewModifier {
                 return true
             } isTargeted: { targeting = draft == nil && $0 }
             .popover(isPresented:$menu) {
-                MagicActionMenu(context:context,title:title,config:config,choose:run)
-                    .presentationCompactAdaptation(.popover)
+                Group {
+                    if dock {
+                        DockCommands(navigation:navigationOnly,context:context,config:config) { action in
+                            menu = false
+                            Task { @MainActor in
+                                try? await Task.sleep(for:.milliseconds(350))
+                                run(action)
+                            }
+                        }
+                    } else {
+                        MagicActionMenu(context:context,title:title,config:config,choose:run)
+                    }
+                }.presentationCompactAdaptation(.popover)
             }
             .alert("快捷操作",isPresented:Binding(get:{ message != nil },set:{ if !$0 { message = nil } })) {
                 Button("好",role:.cancel) {}
@@ -299,6 +330,49 @@ struct MagicEditorButton: ViewModifier {
         case .copyNotes: copy(draft?.notes)
         case .closeDraft: draft?.close()
         case .none,.menu,.axis: break
+        }
+    }
+}
+
+private struct DockCommands:View {
+    @Environment(\.dismiss) private var dismiss
+    let navigation:Bool
+    let context:MagicContext
+    let config:MagicMap
+    let choose:(MagicCommand)->Void
+    private var actions:[MagicCommand] {
+        if navigation { return [.close,.starred,.gallery,.statistics,.excerpts] }
+        let pinned = config.shortcuts(context).filter { $0 != .none }
+        let fallback:[MagicCommand] = [.add,.search,.categories,.random,.review,.tasks]
+        return Array((pinned.isEmpty ? fallback.filter { config.enabled($0,in:context) } : pinned).prefix(8))
+    }
+    var body:some View {
+        if navigation {
+            VStack(spacing:0) {
+                ForEach(actions,id:\.self) { action in
+                    Button { choose(action) } label: {
+                        Label(action == .close ? "首页" : action.rawValue,systemImage:action.icon)
+                            .frame(maxWidth:.infinity,minHeight:46,alignment:.leading).contentShape(Rectangle())
+                    }
+                }
+            }.buttonStyle(.plain).padding(.horizontal,20).padding(.vertical,8).frame(width:205)
+        } else {
+            ZStack {
+                Button { dismiss() } label: {
+                    Image(systemName:"xmark").frame(width:44,height:44).flowGlass()
+                }.accessibilityLabel("收起")
+                ForEach(actions.indices,id:\.self) { i in
+                    let action = actions[i]
+                    let angle = 2 * Double.pi * Double(i) / Double(max(1,actions.count))
+                    Button { choose(action) } label: {
+                        VStack(spacing:3) {
+                            Image(systemName:action.icon).foregroundStyle(.white).frame(width:40,height:40)
+                                .background(Color.accentColor.gradient,in:Circle())
+                            Text(action == .add ? "粘贴" : action.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
+                        }.frame(width:66)
+                    }.offset(x:94 * sin(angle),y:-94 * cos(angle))
+                }
+            }.buttonStyle(.plain).frame(width:264,height:264)
         }
     }
 }
@@ -478,7 +552,7 @@ private struct MagicActionMenu: View {
         } header: {
             Text("显示位置")
         } footer: {
-            Text(placement == .bar ? "跟随导航和阅读工具栏。长按后松开显示动作菜单。" : "长按后拖动调整位置，直接轻扫执行手势。坐标随窗口和键盘高度调整。")
+            Text(placement == .bar ? "跟随导航和阅读工具栏。主页面双击显示导航，按住两秒显示快捷操作。" : "长按后拖动调整位置，直接轻扫执行手势。坐标随窗口和键盘高度调整。")
         }
     }
 
