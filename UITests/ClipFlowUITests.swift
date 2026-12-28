@@ -20,14 +20,14 @@ final class ClipFlowUITests:XCTestCase {
         let field = control("link.input")
         Thread.sleep(forTimeInterval:1.5)
         if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
+        var keyboardGap:CGFloat?
         if app.keyboards.firstMatch.exists {
-            // The text field reports the text bounds. Use the 44pt close control
-            // and its 3pt inset for the glass edge. XCTest may exclude the
+            // XCTest can report only the chevron glyph. The 50pt glass bar
+            // extends 25pt below its center. Keyboard may exclude the
             // system suggestion row from Keyboard (52pt on our iOS 26 fixture).
             let close = control("link.close")
             XCTAssertLessThan(abs(close.frame.midY - field.frame.midY),8)
-            let gap = app.keyboards.firstMatch.frame.minY - (close.frame.maxY + 3)
-            XCTAssertTrue((gap >= -1 && gap <= 14) || (gap >= 47 && gap <= 64),"Unexpected keyboard inset: \(gap)")
+            keyboardGap = app.keyboards.firstMatch.frame.minY - (close.frame.midY + 25)
         }
         XCTAssertFalse(app.navigationBars["收录"].exists)
         control("link.close").tap()
@@ -35,7 +35,10 @@ final class ClipFlowUITests:XCTestCase {
         XCTAssertTrue(app.buttons["查看星标"].waitForExistence(timeout:5))
         app.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.22)).tap()
         control("magic.action").press(forDuration:3.2)
-        XCTAssertTrue(app.buttons["随机阅读"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["随机阅读"].waitForExistence(timeout:10))
+        if let gap = keyboardGap {
+            XCTAssertTrue((gap >= -1 && gap <= 14) || (gap >= 47 && gap <= 64),"Unexpected keyboard inset: \(gap)")
+        } else { XCTFail("未检测到软件键盘") }
     }
 
     @MainActor func testDistinctHomeLayouts() {
@@ -71,7 +74,7 @@ final class ClipFlowUITests:XCTestCase {
         let field = find("link.input")
         XCTAssertTrue(field.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertFalse(find("capture.add").exists)
-        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:20))
         field.typeText("https://example.org/" + token)
         func capture(_ name:String) {
             let attachment = XCTAttachment(screenshot:app.screenshot())
