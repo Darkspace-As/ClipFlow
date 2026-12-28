@@ -122,7 +122,7 @@ private struct FlowGlassModifier:ViewModifier {
     @Environment(\.accessibilityReduceTransparency) var reduce
     @Environment(\.flowTheme) private var family
     func body(content:Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius:family == .paper ? 6 : 30,style:.continuous)
+        let shape = RoundedRectangle(cornerRadius:30,style:.continuous)
         if reduce { content.background(family.panel,in:shape).overlay(shape.stroke(.secondary.opacity(0.13))) }
         else {
             #if compiler(>=6.2)
@@ -347,5 +347,15 @@ struct FlowIcon:Identifiable {
                 failure = message
             }
         }
+    }
+}
+
+struct FlowPressStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduce ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .animation(reduce ? nil : .spring(duration:0.26,bounce:0.26),value:configuration.isPressed)
     }
 }

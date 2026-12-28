@@ -4,6 +4,7 @@ device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; p
 b="$RUNNER_TEMP/ClipBuild"
 echo "CF_TEST_DEVICE=$device" >> "$GITHUB_ENV"
 mkdir -p Snapshots
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 xcrun simctl boot "$device"
 cp App/ClipFlowApp.swift "$RUNNER_TEMP/original.swift"
 trap 'cp "$RUNNER_TEMP/original.swift" App/ClipFlowApp.swift' EXIT
@@ -28,9 +29,9 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$b/Build/Products/Debug-iphonesimulator/ClipFlow.app"
 data=$(xcrun simctl get_app_container "$device" org.example.clipflow data)
 marker="$data/Documents/cf-snapshot-ready"
-pages=(search:浮光 folders:浮光)
+pages=(glass:浮光 capture:浮光 folders:浮光 search:浮光)
 if [[ "${CF_SEARCH_ONLY:-false}" != true ]]; then
-  pages+=(paper:素纸 glass:浮光 focus:留白 stream:脉动 reader:留白 stats:浮光 settings:浮光 sidebar:留白 capture:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动)
+  pages+=(paper:素纸 focus:留白 stream:脉动 reader:留白 stats:浮光 settings:浮光 sidebar:留白 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动)
 fi
 for pair in "${pages[@]}"; do
   page=$(echo "$pair"|cut -d: -f1)
@@ -44,3 +45,14 @@ for pair in "${pages[@]}"; do
   [[ -f "$marker" && "$(cat "$marker")" == "$page" ]] || { echo "$page never became ready"; exit 1; }
   xcrun simctl io "$device" screenshot "Snapshots/$page.png"
 done
+
+xcrun simctl terminate "$device" org.example.clipflow || true
+xcrun simctl io "$device" recordVideo --codec=h264 Snapshots/dock.mp4 &
+recorder=$!
+result=0
+xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$b" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:ClipFlowUITests/ClipFlowUITests/testDockMotion test-without-building > "$RUNNER_TEMP/dock-test.log" 2>&1 || result=$?
+kill -INT "$recorder" || true
+wait "$recorder" || true
+tail -100 "$RUNNER_TEMP/dock-test.log" > Snapshots/dock-test.txt
+echo "UI test status $result" >> Snapshots/dock-test.txt
+# Preserve diagnostic media even on failure. The workflow runs all tests again as a required step.

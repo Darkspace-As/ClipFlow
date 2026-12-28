@@ -1,6 +1,38 @@
 import XCTest
 
 final class ClipFlowUITests:XCTestCase {
+    @MainActor func testDockMotion() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-flow.family","浮光"]
+        app.launchEnvironment["CF_PREVIEW"] = "glass"
+        app.launch()
+        func control(_ id:String) -> XCUIElement {
+            let v = app.descendants(matching:.any).matching(identifier:id).firstMatch
+            XCTAssertTrue(v.waitForExistence(timeout:25),app.debugDescription)
+            return v
+        }
+        for id in ["分类","搜索","收藏"] {
+            control(id).tap()
+            Thread.sleep(forTimeInterval:1.1)
+        }
+        control("magic.action").tap()
+        let field = control("link.input")
+        Thread.sleep(forTimeInterval:1.5)
+        if app.keyboards.firstMatch.exists {
+            let gap = app.keyboards.firstMatch.frame.minY - field.frame.maxY
+            XCTAssertGreaterThanOrEqual(gap,-1)
+            XCTAssertLessThan(gap,65)
+        }
+        XCTAssertTrue(control("shelf.open").exists)
+        control("link.close").tap()
+        control("magic.action").doubleTap()
+        XCTAssertTrue(app.buttons["查看星标"].waitForExistence(timeout:5))
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.22)).tap()
+        control("magic.action").press(forDuration:3.2)
+        XCTAssertTrue(app.buttons["随机阅读"].waitForExistence(timeout:5))
+    }
+
     @MainActor func testDistinctHomeLayouts() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -31,24 +63,19 @@ final class ClipFlowUITests:XCTestCase {
         let addButton = find("magic.action")
         XCTAssertTrue(addButton.waitForExistence(timeout:40),app.debugDescription)
         addButton.tap()
-        let field = find("capture.input")
-        XCTAssertTrue(field.waitForExistence(timeout:40),app.debugDescription)
+        let field = find("link.input")
+        XCTAssertTrue(field.waitForExistence(timeout:20),app.debugDescription)
+        XCTAssertFalse(find("capture.add").exists)
         field.tap()
-        field.typeText(token)
-        find("capture.add").tap()
-        let preview = find("capture.preview")
-        XCTAssertTrue(preview.waitForExistence(timeout:30),app.debugDescription)
-        preview.tap()
+        field.typeText("https://example.org/" + token)
         func capture(_ name:String) {
             let attachment = XCTAttachment(screenshot:app.screenshot())
             attachment.name = name
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        let save = find("capture.save")
-        XCTAssertTrue(save.waitForExistence(timeout:20),app.debugDescription)
-        capture("收录预览")
-        save.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:field)
+        wait(for:[dismissed],timeout:10)
         XCTAssertTrue(find("shelf.open").waitForExistence(timeout:30),app.debugDescription)
         app.terminate()
         app.launch()
@@ -69,7 +96,7 @@ final class ClipFlowUITests:XCTestCase {
         item.tap()
         let title = find("reader.title")
         XCTAssertTrue(title.waitForExistence(timeout:20),app.debugDescription)
-        XCTAssertEqual(title.label,token)
+        XCTAssertFalse(title.label.isEmpty)
         capture("阅读页")
         func reveal(_ id:String) -> XCUIElement {
             let control = find(id)
@@ -98,8 +125,7 @@ final class ClipFlowUITests:XCTestCase {
         let name = String(Int(Date().timeIntervalSince1970 * 1000))
         app.launch()
         tap("分类")
-        tap("organization.manage")
-        tap("organization.create.固定文件夹")
+        tap("magic.action")
         let field = app.textFields["organization.name"]
         XCTAssertTrue(field.waitForExistence(timeout:10))
         field.tap()

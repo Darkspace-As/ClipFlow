@@ -307,11 +307,12 @@ struct SaveToInboxIntent: AppIntent {
         let saved = try await library.save(clip,duplicates:forceVersion ? .version : policy,applyRules:true,platformTag:UserDefaults.standard.bool(forKey:"autoPlatform"))
         try await refresh()
         if !automatic { go(.favorites) }
-        notice = saved.id == clip.id ? "已保存到本机 · " + saved.localContentLabel : "已收藏 · " + policy.rawValue
+        notice = saved.id == clip.id ? "已保存" : "已收藏 · " + policy.rawValue
         if UserDefaults.standard.bool(forKey:"openAfterSave") { open(saved) }
         return saved
     }
     func go(_ area:Area,group:Grouping? = nil,definition:OrganizationEntry? = nil) {
+        pastePanel = false
         sidebar = false
         endSelection()
         closeReader()

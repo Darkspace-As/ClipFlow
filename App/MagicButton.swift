@@ -135,6 +135,7 @@ struct MagicEditorButton: ViewModifier {
     @State private var menu = false
     @State private var message: String?
     @State private var targeting = false
+    @GestureState private var pressing = false
     @GestureState private var drag: CGSize? = nil
     let context: MagicContext
     let clip: Clip?
@@ -174,11 +175,11 @@ struct MagicEditorButton: ViewModifier {
     }
 
     @Environment(\.flowTheme) private var family
-    private var frosted:Bool { family == .glass && personalHue == nil && !reduce }
+    private var frosted:Bool { !reduce }
     private var touchTarget: some View {
         let diameter = min(70,max(44,size))
         return Image(systemName:primary.icon).font(.system(size:24,weight:.medium))
-            .foregroundStyle(frosted ? Color.primary : buttonInk)
+            .foregroundStyle(frosted ? (personalHue == nil && family == .glass ? Color.primary : buttonFill) : buttonInk)
             .frame(width:diameter,height:diameter)
             .background {
                 if frosted { Color.clear.flowGlass().clipShape(Circle()) }
@@ -187,6 +188,9 @@ struct MagicEditorButton: ViewModifier {
             .contentShape(Circle())
             .overlay { if targeting || drag != nil { Circle().stroke(.tint,lineWidth:3) } }
             .scaleEffect(!staticMotion && (targeting || drag != nil) ? 1.08 : 1)
+            .scaleEffect(pressing && !staticMotion ? 0.90 : 1)
+            .animation(staticMotion ? nil : .spring(duration:0.28,bounce:0.32),value:pressing)
+            .simultaneousGesture(DragGesture(minimumDistance:0).updating($pressing) { _,pressed,_ in pressed = true })
             .gesture(inputGesture)
             .focusable()
             .onKeyPress(.space,phases:.down) { key in

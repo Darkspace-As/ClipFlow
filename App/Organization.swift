@@ -64,7 +64,7 @@ struct Categories:View {
                                 Text(String(entry.items(in:store.clips).count)).foregroundStyle(.secondary)
                                 Image(systemName:"chevron.right").font(.caption)
                             }.padding().background(family.panel,in:RoundedRectangle(cornerRadius:family.radius))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(FlowPressStyle())
                     }
                 } else if let item = sections.first(where:{ $0.name == category }) {
                     section(item.name,icon:item.icon,groups:item.groups,rows:rows)
@@ -124,7 +124,7 @@ struct Categories:View {
                     else { store.go(.favorites,group:key) }
                 } label: {
                     FolderTile(name:key.title,count:value,index:keys.firstIndex(of:key) ?? 0)
-                }.buttonStyle(.plain).accessibilityLabel(key.title).accessibilityValue(String(value))
+                }.buttonStyle(FlowPressStyle()).accessibilityLabel(key.title).accessibilityValue(String(value))
                     .dropDestination(for:String.self) { values,_ in store.accept(values,group:key) }
             }
             Button { newFolder = OrganizationEntry(.folder) } label: {
@@ -159,7 +159,7 @@ struct Categories:View {
                             Text(key.title).lineLimit(2).font(.subheadline.weight(.medium))
                         }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
                             .background(family.panel,in:RoundedRectangle(cornerRadius:family.radius))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(FlowPressStyle())
                         .dropDestination(for:String.self) { values,_ in store.accept(values,group:key) }
                 }
             }

@@ -135,11 +135,13 @@ struct Home:View {
     private var libraryWindow:some View {
         layout
             .modifier(PlaybackHost())
-            .sheet(isPresented:$store.pastePanel) {
-                LinkPanel().modifier(ContextShield())
-                    .presentationDetents([.height(155),.medium])
-                    .presentationDragIndicator(.hidden)
+            .overlay(alignment:.bottom) {
+                if store.pastePanel {
+                    LinkPanel()
+                        .transition(reduceMotion ? .opacity : .move(edge:.bottom).combined(with:.opacity))
+                }
             }
+            .animation(reduceMotion ? nil : .snappy(duration:0.30),value:store.pastePanel)
             .sheet(isPresented:Binding(get:{ !store.organizing.isEmpty },set:{ if !$0 { store.organizing = [] } })) {
                 OrganizeSheet(rows:store.organizing).modifier(ContextShield())
             }
@@ -224,9 +226,9 @@ struct Home:View {
             NavigationSplitView {
                 Sidebar().navigationSplitViewColumnWidth(min:190,ideal:226,max:280)
             } content: {
-                page.magicOverlay(magicPlacement != .bar,size:magicSize,top:48) { magic }
+                page.magicOverlay(!store.pastePanel && magicPlacement != .bar,size:magicSize,top:48) { magic }
                     .safeAreaInset(edge:.bottom,alignment:leading ? .leading : .trailing,spacing:0) {
-                        if magicPlacement == .bar { magic.padding(12) }
+                        if !store.pastePanel && magicPlacement == .bar { magic.padding(12) }
                     }
                     .navigationSplitViewColumnWidth(min:290,ideal:410)
             } detail: {
@@ -242,10 +244,12 @@ struct Home:View {
             let width = max(1,geometry.size.width / CGFloat(Area.primary.count))
             let position = CGFloat(Area.primary.firstIndex(of:store.area) ?? 0) * width
             ZStack(alignment:.leading) {
-                Capsule().fill(Color.secondary.opacity(0.15))
+                Capsule().fill(accent.opacity(0.16))
                     .frame(width:width,height:50)
+                    .scaleEffect(x:slide == nil ? 1 : 1.10,y:slide == nil ? 1 : 1.04)
+                    .animation(reduceMotion ? nil : .spring(duration:0.32,bounce:0.30),value:slide != nil)
                     .offset(x:slide ?? position)
-                    .animation(reduceMotion || slide != nil ? nil : .smooth(duration:0.28),value:slide ?? position)
+                    .animation(reduceMotion || slide != nil ? nil : .spring(duration:0.42,bounce:0.20),value:slide ?? position)
                 HStack(spacing:0) {
                     ForEach(Area.primary) { choice in tab(choice).frame(width:width) }
                 }
@@ -255,16 +259,18 @@ struct Home:View {
                     state = min(2 * width,max(0,value.location.x - width / 2))
                 }.onEnded { value in
                     let target = Area.primary[max(0,min(2,Int(value.location.x / width)))]
-                    if store.area != target { store.go(target) }
+                    selectTab(target)
                 })
         }.frame(height:50)
     }
     private var mainArea:Bool { Area.primary.contains(store.area) && store.group == nil && store.definition == nil }
     private var compactPage:some View {
         page
-            .magicOverlay(mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
+            .transition(reduceMotion ? .identity : .opacity.combined(with:.scale(scale:0.977)))
+            .animation(reduceMotion ? nil : .smooth(duration:0.29),value:store.area)
+            .magicOverlay(!store.pastePanel && mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
             .safeAreaInset(edge:.bottom,spacing:0) {
-                if mainArea && !store.selecting {
+                if mainArea && !store.selecting && !store.pastePanel {
                     VStack(spacing:4) {
                         if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
                             Button { store.go(.tasks) } label: {
@@ -283,26 +289,34 @@ struct Home:View {
                             if magicPlacement == .bar && leading { magic }
                             slidingTabs.padding(4).flowGlass()
                             if magicPlacement == .bar && !leading { magic }
-                        }.padding(.horizontal,family == .stream ? 34 : 18).padding(.vertical,6)
+                        }.padding(.horizontal,18).padding(.vertical,6)
                     }
                 }
             }
     }
+    private func selectTab(_ target:Area) {
+        guard store.area != target else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration:0.36,extraBounce:0.10)) {
+            store.go(target)
+        }
+    }
     private func tab(_ choice:Area) -> some View {
         let active = store.area == choice
         return Button {
-            if !active { store.go(choice) }
+            selectTab(choice)
         } label: {
             VStack(spacing:3) {
-                if family != .paper || type.isAccessibilitySize {
+                Group {
                     Image(systemName:choice.icon).font(.system(size:21,weight:active ? .semibold : .regular))
+                        .scaleEffect(active && !reduceMotion ? 1.10 : 1)
+                        .symbolEffect(.bounce,value:active && !reduceMotion ? choice.icon : "")
                 }
                 if !type.isAccessibilitySize {
-                    Text(choice.tabName).font(family == .paper ? .headline : .caption2.weight(.medium)).lineLimit(1)
+                    Text(choice.tabName).font(.caption2.weight(.medium)).lineLimit(1)
                 }
             }.frame(maxWidth:.infinity,minHeight:48).contentShape(Capsule())
                 .foregroundStyle(active ? accent : Color.primary)
-        }.buttonStyle(.plain).accessibilityLabel(choice.tabName).accessibilityIdentifier(choice.rawValue)
+        }.buttonStyle(FlowPressStyle()).accessibilityLabel(choice.tabName).accessibilityIdentifier(choice.rawValue)
             .accessibilityAddTraits(active ? .isSelected : [])
     }
     private var magic:some View {
@@ -467,8 +481,11 @@ struct ContextShield:ViewModifier {
 
 private struct LinkPanel:View {
     @EnvironmentObject private var store:Store
-    @Environment(\.dismiss) private var dismiss
     @FocusState private var focus:Bool
+    private func dismiss() {
+        focus = false
+        store.pastePanel = false
+    }
     @State private var text = ""
     @State private var sent = false
     @State private var invalid = false
@@ -484,27 +501,39 @@ private struct LinkPanel:View {
         if sent { dismiss() } else { invalid = true }
     }
     var body:some View {
-        VStack(spacing:12) {
-            HStack {
-                Button("收起",systemImage:"chevron.down") { dismiss() }
-                    .labelStyle(.iconOnly).frame(width:40,height:44)
-                TextField("https://…",text:$text)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .focused($focus).onSubmit { submit(text) }
-                    .accessibilityIdentifier("link.input")
-                PasteButton(payloadType:String.self) { values in submit(values.joined(separator:"\n")) }
-                    .buttonBorderShape(.capsule)
-            }.padding(8).flowGlass()
-            HStack {
-                Label("保存到文件夹",systemImage:"folder")
-                Spacer()
-                Picker("文件夹",selection:$folder) {
-                    ForEach(names,id:\.self) { name in Text(name).tag(name) }
-                }.labelsHidden()
-            }.padding(.horizontal,14).font(.subheadline)
-            if invalid { Text("未能保存，请检查链接").font(.caption).foregroundStyle(.secondary) }
-        }.padding(.horizontal,14)
-        .onAppear { focus = true }
+        ZStack(alignment:.bottom) {
+            Color.clear.contentShape(Rectangle()).onTapGesture { dismiss() }
+            VStack(spacing:5) {
+                if invalid {
+                    Text("请检查链接").font(.caption).padding(8).flowGlass()
+                }
+                HStack(spacing:0) {
+                    Button("收起",systemImage:"chevron.down") { dismiss() }
+                        .labelStyle(.iconOnly).frame(width:44,height:44)
+                        .accessibilityIdentifier("link.close")
+                    TextField("https://…",text:$text)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focus).onSubmit { submit(text) }
+                        .accessibilityIdentifier("link.input")
+                    Menu {
+                        Picker("保存到文件夹",selection:$folder) {
+                            ForEach(names,id:\.self) { name in Text(name).tag(name) }
+                        }
+                    } label: {
+                        Image(systemName:folder == "默认收藏" ? "folder" : "folder.fill")
+                            .frame(width:44,height:44)
+                    }.accessibilityLabel("保存到文件夹").accessibilityValue(folder)
+                    PasteButton(payloadType:String.self) { values in submit(values.joined(separator:"\n")) }
+                        .buttonBorderShape(.capsule).controlSize(.small).fixedSize()
+                }
+                .padding(.leading,2).padding(.trailing,8).padding(.vertical,3)
+                .flowGlass()
+            }.frame(maxWidth:580).padding(.horizontal,14).padding(.bottom,6)
+        }
+        .task {
+            await Task.yield()
+            if !Task.isCancelled { focus = true }
+        }
         .task(id:text) {
             invalid = false
             guard !text.isEmpty else { return }

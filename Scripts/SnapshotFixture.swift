@@ -46,7 +46,7 @@ extension Store {
         if page == "search" { area = .search }
         if page == "stats" { area = .statistics }
         if page == "sidebar" { sidebar = true }
-        if page == "capture" { area = .inbox }
+        if page == "capture" { pastePanel = true }
         if page == "settings" { area = .settings }
         if page == "reader" { selected = clips.first?.id }
     }

@@ -510,7 +510,7 @@ struct Shelf:View {
                 }
             }
         }
-        .buttonStyle(.plain).accessibilityIdentifier("shelf.open")
+        .buttonStyle(FlowPressStyle()).accessibilityIdentifier("shelf.open")
         .contextMenu { commands(c) }
         .overlay(alignment:.bottomTrailing) {
             if mode == .waterfall && !store.selecting {
