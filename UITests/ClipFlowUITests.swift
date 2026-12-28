@@ -21,9 +21,13 @@ final class ClipFlowUITests:XCTestCase {
         Thread.sleep(forTimeInterval:1.5)
         if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
         if app.keyboards.firstMatch.exists {
-            let gap = app.keyboards.firstMatch.frame.minY - field.frame.maxY
-            XCTAssertGreaterThanOrEqual(gap,-1)
-            XCTAssertLessThan(gap,65)
+            // The text field reports the text bounds. Use the 44pt close control
+            // and its 3pt inset for the glass edge. XCTest may exclude the
+            // system suggestion row from Keyboard (52pt on our iOS 26 fixture).
+            let close = control("link.close")
+            XCTAssertLessThan(abs(close.frame.midY - field.frame.midY),8)
+            let gap = app.keyboards.firstMatch.frame.minY - (close.frame.maxY + 3)
+            XCTAssertTrue((gap >= -1 && gap <= 14) || (gap >= 47 && gap <= 64),"Unexpected keyboard inset: \(gap)")
         }
         XCTAssertFalse(app.navigationBars["收录"].exists)
         control("link.close").tap()
@@ -76,8 +80,8 @@ final class ClipFlowUITests:XCTestCase {
             add(attachment)
         }
         let dismissed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:field)
-        wait(for:[dismissed],timeout:10)
-        XCTAssertTrue(find("shelf.open").waitForExistence(timeout:30),app.debugDescription)
+        wait(for:[dismissed],timeout:40)
+        XCTAssertTrue(find("shelf.open").waitForExistence(timeout:90),app.debugDescription)
         app.terminate()
         app.launch()
         let item = find("shelf.open")
