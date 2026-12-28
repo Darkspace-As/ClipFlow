@@ -54,6 +54,7 @@ struct Shelf:View {
     @State private var savedView:OrganizationEntry?
     @AppStorage private var contextOrder:String
     let definition:OrganizationEntry?
+    private let area:Area
     private let scoped:Bool
     @AppStorage("galleryColumns") var columns = 3
     @AppStorage("sort") var defaultOrder = ShelfSort.recent
@@ -75,6 +76,7 @@ struct Shelf:View {
         return area.rawValue
     }
     init(group:Grouping?,area:Area,definition:OrganizationEntry?,theme:FlowTheme) {
+        self.area = area
         self.group = group
         self.definition = definition
         scoped = area != .favorites || group != nil || definition != nil
@@ -92,7 +94,7 @@ struct Shelf:View {
         Binding(get:{ scoped ? ShelfSort(rawValue:contextOrder) ?? definition?.order ?? defaultOrder : defaultOrder },
                 set:{ value in if scoped { contextOrder = value.rawValue } else { defaultOrder = value } })
     }
-    private var searching:Bool { store.area == .search }
+    private var searching:Bool { area == .search }
     private var mode:LayoutStyle {
         if searching || type.isAccessibilitySize { return .list }
         return group == .images ? .grid : layout.wrappedValue
@@ -156,13 +158,12 @@ struct Shelf:View {
     }
     @State private var showSources = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-    private var home:Bool { store.area == .favorites && !scoped }
+    private var home:Bool { area == .favorites && !scoped }
     @ToolbarContentBuilder private func shelfToolbar(_ rows:[Clip]) -> some ToolbarContent {
         if store.selecting {
             ToolbarItem(placement:.confirmationAction) { Button("完成") { store.endSelection() } }
         } else if home {
             ToolbarItemGroup(placement:.topBarLeading) {
-                if sizeClass != .regular { Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true } }
                 Menu("显示方式",systemImage:"square.grid.2x2") {
                     Picker("显示方式",selection:layout) {
                         ForEach(LayoutStyle.allCases,id:\.self) { Text($0.rawValue).tag($0) }

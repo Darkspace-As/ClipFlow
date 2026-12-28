@@ -37,9 +37,9 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$b/Build/Products/Debug-iphonesimulator/ClipFlow.app"
 data=$(xcrun simctl get_app_container "$device" org.example.clipflow data)
 marker="$data/Documents/cf-snapshot-ready"
-pages=(glass:浮光 capture:浮光 folders:浮光 search:浮光)
+pages=(glass:浮光 capture:浮光 folders:浮光 search:浮光 sidebar:留白)
 if [[ "${CF_SEARCH_ONLY:-false}" != true ]]; then
-  pages+=(paper:素纸 focus:留白 stream:脉动 reader:留白 stats:浮光 settings:浮光 sidebar:留白 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动)
+  pages+=(paper:素纸 focus:留白 stream:脉动 reader:留白 stats:浮光 settings:浮光 emptyGlass:浮光 emptyFocus:留白 emptyPaper:素纸 emptyStream:脉动)
 fi
 for pair in "${pages[@]}"; do
   page=$(echo "$pair"|cut -d: -f1)

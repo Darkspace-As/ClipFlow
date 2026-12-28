@@ -18,7 +18,12 @@ struct SaveToInboxIntent: AppIntent {
 }
 
 @main @MainActor struct ClipFlowApp: App {
-    init() { FlowTheme.migrate() }
+    init() {
+        FlowTheme.migrate()
+        Task.detached(priority:.utility) {
+            try? FileManager.default.createDirectory(at:URL.documentsDirectory.appending(path:"图字",directoryHint:.isDirectory),withIntermediateDirectories:true)
+        }
+    }
     @StateObject private var store = Store()
     @StateObject private var cloud = Cloud()
     @StateObject private var playback = PlaybackController()
@@ -71,6 +76,7 @@ struct SaveToInboxIntent: AppIntent {
     @Published var query = ""
     @Published var selected:UUID?
     @Published var sidebar = false
+    @Published var settingsPanel = false
     @Published var group:Grouping?
     @Published var definition:OrganizationEntry?
     @Published var organization = OrganizationBook()
@@ -312,9 +318,19 @@ struct SaveToInboxIntent: AppIntent {
         return saved
     }
     func go(_ area:Area,group:Grouping? = nil,definition:OrganizationEntry? = nil) {
-        pastePanel = false
-        sidebar = false
-        endSelection()
+        if sidebar { sidebar = false }
+        if area == .settings && Area.primary.contains(self.area) && self.group == nil && self.definition == nil {
+            settingsPanel = true
+            return
+        }
+        if settingsPanel { settingsPanel = false }
+        if pastePanel { pastePanel = false }
+        if selecting { endSelection() }
+        if Area.primary.contains(area), Area.primary.contains(self.area), group == nil, definition == nil,
+           self.group == nil, self.definition == nil, selected == nil {
+            if self.area != area { self.area = area }
+            return
+        }
         closeReader()
         pathID = UUID()
         self.definition = definition

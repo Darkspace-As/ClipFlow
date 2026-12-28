@@ -7,7 +7,7 @@ struct ShelfGroup:Identifiable {
     let icon:String
     let groups:[Grouping]
     var id:String { name }
-    static func make(_ rows:[Clip]) -> [ShelfGroup] {
+    static func make(_ rows:[Clip],foldersOnly:Bool = false) -> [ShelfGroup] {
         func unique(_ raw:[String],tree:Bool = false) -> [String] {
             var keys = Set(raw.filter { !$0.isEmpty })
             if tree {
@@ -18,9 +18,11 @@ struct ShelfGroup:Identifiable {
             }
             return keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         }
+        let folders = ShelfGroup(name:"文件夹",icon:"folder",groups:unique(rows.map(\.personal.collection),tree:true).map(Grouping.folder))
+        if foldersOnly { return [folders] }
         return [
             ShelfGroup(name:"空间",icon:"square.stack.3d.up",groups:unique(rows.compactMap(\.personal.space)).map(Grouping.space)),
-            ShelfGroup(name:"文件夹",icon:"folder",groups:unique(rows.map(\.personal.collection),tree:true).map(Grouping.folder)),
+            folders,
             ShelfGroup(name:"合集",icon:"square.stack",groups:unique(rows.flatMap { $0.personal.albums ?? [] }).map(Grouping.album)),
             ShelfGroup(name:"标签",icon:"number",groups:unique(rows.flatMap(\.tagNames),tree:true).map(Grouping.tag)),
             ShelfGroup(name:"作者",icon:"person",groups:unique(rows.compactMap(\.displayAuthor)).map(Grouping.author)),
@@ -33,6 +35,7 @@ struct Categories:View {
     @EnvironmentObject var store:Store
     @Environment(\.paper) var paper
     @Environment(\.flowTheme) private var family
+    @AppStorage("folderRows") var rowCount = 0
     @AppStorage("folderColumns") var count = 2
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("categorySort") var byCount = false
@@ -44,7 +47,7 @@ struct Categories:View {
     }
     var body:some View {
         let rows = Clip.catalog(store.clips)
-        let sections = ShelfGroup.make(rows)
+        let sections = ShelfGroup.make(rows,foldersOnly:category == "文件夹")
         let definitions = store.organization.entries.filter { !$0.hidden && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
         ScrollView {
             LazyVStack(alignment:.leading,spacing:18) {
@@ -80,16 +83,21 @@ struct Categories:View {
             }
             .toolbar {
                 ToolbarItemGroup(placement:.topBarTrailing) {
-                    NavigationLink { OrganizationManager() } label: {
-                        Label("管理分类",systemImage:"folder.badge.gearshape")
-                    }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
                     Menu("分类方式",systemImage:"square.grid.2x2") {
                         Picker("浏览",selection:$category) {
                             ForEach(["文件夹","智能筛选","标签","平台","作者","空间","合集","类型"],id:\.self) { Text($0).tag($0) }
                         }
                         Toggle("按收藏数排序",isOn:$byCount)
                         Picker("每行列数",selection:$count) { ForEach(1...4,id:\.self) { Text("\($0) 列").tag($0) } }
+                        Picker("每页行数",selection:$rowCount) {
+                            Text("自动").tag(0)
+                            ForEach(1...6,id:\.self) { Text("\($0) 行").tag($0) }
+                        }
                     }
+                    NavigationLink { OrganizationManager() } label: {
+                        Label("管理分类",systemImage:"folder.badge.gearshape")
+                    }.accessibilityIdentifier("organization.manage").disabled(store.organizationError != nil)
+
                 }
             }
             .onChange(of:category) { _,_ in query = "" }
@@ -116,7 +124,7 @@ struct Categories:View {
             result[key] = pinned.first(where:{ $0.folder == key })?.items(in:store.clips).count ?? rows.filter(key.includes).count
         }
         let sorted = byCount ? keys.sorted { totals[$0,default:0] > totals[$1,default:0] } : keys
-        return LazyVGrid(columns:columns,spacing:24) {
+        let tiles = Group {
             ForEach(sorted,id:\.self) { key in
                 let value = totals[key,default:0]
                 Button {
@@ -136,6 +144,17 @@ struct Categories:View {
                         }.foregroundStyle(.secondary)
                     }
             }.disabled(store.organizationError != nil)
+        }
+        return Group {
+            if rowCount > 0 && !type.isAccessibilitySize {
+                ScrollView(.horizontal) {
+                    LazyHGrid(rows:Array(repeating:GridItem(.flexible(),spacing:24),count:min(6,rowCount)),spacing:13) {
+                        tiles.containerRelativeFrame(.horizontal,count:columns.count,span:1,spacing:13)
+                    }.scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned)
+            } else {
+                LazyVGrid(columns:columns,spacing:24) { tiles }
+            }
         }
     }
     @ViewBuilder private func section(_ name:String,icon:String,groups:[Grouping],rows:[Clip]) -> some View {

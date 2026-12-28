@@ -89,7 +89,7 @@ def check_document_handling(info):
     check(any(item.get("UTTypeIdentifier") == "net.daringfireball.markdown" and
               {"md", "markdown"} <= set(item["UTTypeTagSpecification"]["public.filename-extension"])
               for item in info.get("UTImportedTypeDeclarations", [])), "missing Markdown file extensions")
-    check(not info.get("UIFileSharingEnabled"), "unexpected exposure of the app Documents directory")
+    check(info.get("UIFileSharingEnabled") and info.get("LSSupportsOpeningDocumentsInPlace"), "Files integration missing")
 
 
 def source_settings():

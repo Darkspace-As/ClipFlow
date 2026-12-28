@@ -12,10 +12,17 @@ final class ClipFlowUITests:XCTestCase {
             XCTAssertTrue(v.waitForExistence(timeout:25),app.debugDescription)
             return v
         }
-        for id in ["分类","搜索","收藏"] {
-            control(id).tap()
+        for id in ["文件夹","搜索","首页"] {
+            app.tabBars.buttons[id].tap()
             Thread.sleep(forTimeInterval:1.1)
         }
+        let left = app.coordinate(withNormalizedOffset:CGVector(dx:0.01,dy:0.46))
+        left.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.7,dy:0.46)))
+        XCTAssertTrue(app.buttons["回收站"].waitForExistence(timeout:8))
+        app.buttons["关闭"].firstMatch.tap()
+        app.buttons["设置"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.waitForExistence(timeout:8))
+        app.buttons["关闭"].firstMatch.tap()
         control("magic.action").tap()
         let field = control("link.input")
         Thread.sleep(forTimeInterval:1.5)
@@ -34,7 +41,7 @@ final class ClipFlowUITests:XCTestCase {
         control("magic.action").doubleTap()
         XCTAssertTrue(app.buttons["查看星标"].waitForExistence(timeout:5))
         app.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.22)).tap()
-        control("magic.action").press(forDuration:3.2)
+        control("magic.action").press(forDuration:1.85)
         XCTAssertTrue(app.buttons["随机阅读"].waitForExistence(timeout:10))
         if let gap = keyboardGap {
             XCTAssertTrue((gap >= -1 && gap <= 14) || (gap >= 47 && gap <= 64),"Unexpected keyboard inset: \(gap)")
@@ -51,7 +58,7 @@ final class ClipFlowUITests:XCTestCase {
             app.launch()
             let shelf = app.scrollViews["home." + theme + "." + layout].firstMatch
             XCTAssertTrue(shelf.waitForExistence(timeout:25),app.debugDescription)
-            let tabs = ["收藏","分类","搜索","magic.action"]
+            let tabs = ["首页","文件夹","搜索","magic.action"]
             for id in tabs {
                 XCTAssertTrue(app.descendants(matching:.any).matching(identifier:id).firstMatch.exists,app.debugDescription)
             }
@@ -89,7 +96,7 @@ final class ClipFlowUITests:XCTestCase {
         app.launch()
         let item = find("shelf.open")
         XCTAssertTrue(item.waitForExistence(timeout:20),app.debugDescription)
-        find("搜索").tap()
+        app.tabBars.buttons["搜索"].tap()
         let query = find("library.query")
         XCTAssertTrue(query.waitForExistence(timeout:15),app.debugDescription)
         query.tap()
@@ -98,7 +105,7 @@ final class ClipFlowUITests:XCTestCase {
         find("library.clear").tap()
         XCTAssertTrue(find("shelf.open").waitForExistence(timeout:15),app.debugDescription)
         if find("library.done").isHittable { find("library.done").tap() }
-        find("收藏").tap()
+        app.tabBars.buttons["首页"].tap()
         XCTAssertTrue(item.waitForExistence(timeout:15),app.debugDescription)
         capture("重启后的收藏")
         item.tap()
@@ -132,7 +139,7 @@ final class ClipFlowUITests:XCTestCase {
         }
         let name = String(Int(Date().timeIntervalSince1970 * 1000))
         app.launch()
-        tap("分类")
+        app.tabBars.buttons["文件夹"].tap()
         tap("magic.action")
         let field = app.textFields["organization.name"]
         XCTAssertTrue(field.waitForExistence(timeout:10))
@@ -143,7 +150,7 @@ final class ClipFlowUITests:XCTestCase {
         wait(for:[closed],timeout:10)
         app.terminate()
         app.launch()
-        tap("分类")
+        app.tabBars.buttons["文件夹"].tap()
         let folder = app.buttons[name]
         XCTAssertTrue(folder.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertEqual(folder.value as? String,"0")

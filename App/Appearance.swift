@@ -125,12 +125,7 @@ private struct FlowGlassModifier:ViewModifier {
         let shape = RoundedRectangle(cornerRadius:30,style:.continuous)
         if reduce { content.background(family.panel,in:shape).overlay(shape.stroke(.secondary.opacity(0.13))) }
         else {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0,*) { content.glassEffect(SwiftUI.Glass.regular.interactive(),in:shape) }
-            else { content.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.46))).shadow(color:.black.opacity(0.1),radius:10,y:4) }
-            #else
-            content.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.46))).shadow(color:.black.opacity(0.1),radius:10,y:4)
-            #endif
+            content.glassEffect(SwiftUI.Glass.regular.interactive(),in:shape)
         }
     }
 }

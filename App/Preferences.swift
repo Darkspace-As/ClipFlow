@@ -172,7 +172,7 @@ private struct IntakePreferences:View {
     @EnvironmentObject var store:Store
     @AppStorage("futureDuplicates",store:Store.defaults) var duplicates = DuplicatePolicy.version
     @AppStorage("futureDestination",store:Store.defaults) var folder = "默认收藏"
-    @AppStorage("automaticPaste") var paste = false
+    @AppStorage("automaticPaste") var paste = true
     @AppStorage("openAfterSave") var open = false
     @AppStorage("autoPlatform") var platformTags = false
     @State private var confirm = false
@@ -184,7 +184,7 @@ private struct IntakePreferences:View {
                     ForEach(DuplicatePolicy.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
                 Toggle("保存后打开",isOn:$open)
-                Toggle("前台主动检查剪贴板链接",isOn:$paste)
+                Toggle("自动粘贴并保存链接",isOn:$paste)
             } footer: { Text("重复策略只作用于之后接收的任务。已编辑预览或携带本机附件时可另存版本。") }
             Section("平台标签") {
                 Toggle("为新收藏添加平台标签",isOn:$platformTags)

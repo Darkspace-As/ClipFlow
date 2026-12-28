@@ -82,7 +82,7 @@ struct Home:View {
     @AppStorage("magic.size") private var magicSize = 54.0
 
     @AppStorage("customHue") var hue = 0.51
-    @AppStorage("automaticPaste") var paste = false
+    @AppStorage("automaticPaste") var paste = true
     @AppStorage("lastPasteChange") var previous = -1
     @State private var cover:Color = .teal
     @State private var deferredURLs = [URL]()
@@ -135,6 +135,22 @@ struct Home:View {
     private var libraryWindow:some View {
         layout
             .modifier(PlaybackHost())
+            .sheet(isPresented:$store.settingsPanel) {
+                NavigationStack {
+                    Preferences().navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement:.cancellationAction) {
+                                Button("关闭",systemImage:"xmark") { store.settingsPanel = false }
+                            }
+                        }
+                }.modifier(ContextShield()).modifier(Feedback())
+            }
+            .task(id:phase) {
+                guard phase == .active, paste else { return }
+                try? await Task.sleep(for:.milliseconds(500))
+                guard !Task.isCancelled, !locked, !store.pastePanel, paste else { return }
+                checkPasteboard()
+            }
             .overlay(alignment:.bottom) {
                 if store.pastePanel {
                     LinkPanel()
@@ -188,6 +204,8 @@ struct Home:View {
             for url in pending { handleURL(url) }
             return
         }
+    }
+    private func checkPasteboard() {
         if paste && phase == .active {
             let board = UIPasteboard.general
             if board.changeCount != previous {
@@ -217,8 +235,13 @@ struct Home:View {
                                     .gesture(DragGesture().onEnded { if $0.translation.width < -24 { store.sidebar = false } })
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius:store.sidebar ? 34 : 0).inset(by:store.sidebar ? 0 : -160))
-                        .shadow(color:.black.opacity(store.sidebar ? 0.14 : 0),radius:20)
+                        .simultaneousGesture(DragGesture(minimumDistance:16).onEnded { drag in
+                            guard mainArea, !store.pastePanel, !store.selecting, !store.sidebar,
+                                  drag.startLocation.x < 24, drag.translation.width > 48,
+                                  drag.translation.width > abs(drag.translation.height) * 1.5 else { return }
+                            store.sidebar = true
+                        })
+                        .accessibilityAction(named:"打开侧栏") { store.sidebar = true }
                         .offset(x:store.sidebar ? width : 0)
                 }.animation(reduceMotion ? nil : .snappy(duration:0.29),value:store.sidebar)
             }
@@ -238,40 +261,26 @@ struct Home:View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var type
-    @GestureState private var slide:CGFloat? = nil
-    private var slidingTabs:some View {
-        GeometryReader { geometry in
-            let width = max(1,geometry.size.width / CGFloat(Area.primary.count))
-            let position = CGFloat(Area.primary.firstIndex(of:store.area) ?? 0) * width
-            ZStack(alignment:.leading) {
-                Capsule().fill(accent.opacity(0.16))
-                    .frame(width:width,height:50)
-                    .scaleEffect(x:slide == nil ? 1 : 1.10,y:slide == nil ? 1 : 1.04)
-                    .animation(reduceMotion ? nil : .spring(duration:0.32,bounce:0.30),value:slide != nil)
-                    .offset(x:slide ?? position)
-                    .animation(reduceMotion || slide != nil ? nil : .spring(duration:0.42,bounce:0.20),value:slide ?? position)
-                HStack(spacing:0) {
-                    ForEach(Area.primary) { choice in tab(choice).frame(width:width) }
-                }
-            }.contentShape(Capsule())
-            .simultaneousGesture(DragGesture(minimumDistance:6,coordinateSpace:.local)
-                .updating($slide) { value,state,_ in
-                    state = min(2 * width,max(0,value.location.x - width / 2))
-                }.onEnded { value in
-                    let target = Area.primary[max(0,min(2,Int(value.location.x / width)))]
-                    selectTab(target)
-                })
-        }.frame(height:50)
-    }
     private var mainArea:Bool { Area.primary.contains(store.area) && store.group == nil && store.definition == nil }
-    private var compactPage:some View {
-        page
-            .transition(reduceMotion ? .identity : .opacity.combined(with:.scale(scale:0.977)))
-            .animation(reduceMotion ? nil : .smooth(duration:0.29),value:store.area)
-            .magicOverlay(!store.pastePanel && mainArea && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
-            .safeAreaInset(edge:.bottom,spacing:0) {
-                if mainArea && !store.selecting && !store.pastePanel {
-                    VStack(spacing:4) {
+    @ViewBuilder private var compactPage:some View {
+        if mainArea {
+            TabView(selection:Binding(get:{ store.area },set:{ if store.area != $0 { store.go($0) } })) {
+                ForEach(Area.primary) { choice in
+                    Tab(choice.tabName,systemImage:choice.icon,value:choice) {
+                        primaryPage(choice)
+                    }
+                }
+            }
+            .tabViewStyle(.tabBarOnly)
+        } else { page }
+    }
+    private func primaryPage(_ choice:Area) -> some View {
+        stack(choice)
+            .toolbar(store.selecting || store.pastePanel ? .hidden : .automatic,for:.tabBar)
+            .magicOverlay(!store.pastePanel && magicPlacement != .bar && !store.selecting,size:magicSize,top:48) { magic }
+            .safeAreaInset(edge:.bottom,alignment:leading ? .leading : .trailing,spacing:0) {
+                if !store.selecting && !store.pastePanel && choice == store.area {
+                    VStack(alignment:leading ? .leading : .trailing,spacing:4) {
                         if let id = store.current ?? store.savingID, let input = store.queue.first(where:{ $0.id == id }) {
                             Button { store.go(.tasks) } label: {
                                 HStack(spacing:12) {
@@ -285,39 +294,10 @@ struct Home:View {
                                 }.padding(.horizontal,18).padding(.vertical,11).flowGlass()
                             }.buttonStyle(.plain).padding(.horizontal,18)
                         }
-                        HStack(spacing:10) {
-                            if magicPlacement == .bar && leading { magic }
-                            slidingTabs.padding(4).flowGlass()
-                            if magicPlacement == .bar && !leading { magic }
-                        }.padding(.horizontal,18).padding(.vertical,6)
+                        if magicPlacement == .bar { magic.padding(.horizontal,16).padding(.bottom,4) }
                     }
                 }
             }
-    }
-    private func selectTab(_ target:Area) {
-        guard store.area != target else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration:0.36,extraBounce:0.10)) {
-            store.go(target)
-        }
-    }
-    private func tab(_ choice:Area) -> some View {
-        let active = store.area == choice
-        return Button {
-            selectTab(choice)
-        } label: {
-            VStack(spacing:3) {
-                Group {
-                    Image(systemName:choice.icon).font(.system(size:21,weight:active ? .semibold : .regular))
-                        .scaleEffect(active && !reduceMotion ? 1.10 : 1)
-                        .symbolEffect(.bounce,value:active && !reduceMotion ? choice.icon : "")
-                }
-                if !type.isAccessibilitySize {
-                    Text(choice.tabName).font(.caption2.weight(.medium)).lineLimit(1)
-                }
-            }.frame(maxWidth:.infinity,minHeight:48).contentShape(Capsule())
-                .foregroundStyle(active ? accent : Color.primary)
-        }.buttonStyle(FlowPressStyle()).accessibilityLabel(choice.tabName).accessibilityIdentifier(choice.rawValue)
-            .accessibilityAddTraits(active ? .isSelected : [])
     }
     private var magic:some View {
         let group = store.group ?? store.area.filter
@@ -328,10 +308,11 @@ struct Home:View {
         if let clip = store.selection { Reader(initial:clip).id(clip.id) }
         else { ContentUnavailableView("选择一条收藏",systemImage:"text.book.closed",description:Text("从列表打开文章、照片或视频。")) }
     }
-    private var page:some View {
+    private var page:some View { stack(store.area).id(store.pathID) }
+    private func stack(_ choice:Area) -> some View {
         NavigationStack {
             Group {
-                switch store.area {
+                switch choice {
                 case .inbox: CaptureList()
                 case .categories: Categories()
                 case .review: ReviewPage()
@@ -339,7 +320,7 @@ struct Home:View {
                 case .rules: RulePage()
                 case .tasks: Jobs()
                 case .settings: Preferences()
-                default: Shelf(group:store.group ?? store.area.filter,area:store.area,definition:store.definition,theme:family)
+                default: Shelf(group:store.group ?? choice.filter,area:choice,definition:store.definition,theme:family)
                 }
             }
             .safeAreaInset(edge:.top) {
@@ -353,8 +334,8 @@ struct Home:View {
                 }
             }
             .flowPage()
-            .navigationTitle(store.definition?.name ?? store.group?.title ?? (store.area == .favorites ? "" : store.area.tabName))
-            .navigationBarTitleDisplayMode(mainArea && (store.area == .search || store.area == .categories) ? .large : .inline)
+            .navigationTitle(store.definition?.name ?? store.group?.title ?? (choice == .favorites ? "" : choice.tabName))
+            .navigationBarTitleDisplayMode(mainArea && (choice == .search || choice == .categories) ? .large : .inline)
             .toolbar {
                 if store.group != nil || store.definition != nil {
                     ToolbarItem(placement:.topBarLeading) {
@@ -364,15 +345,11 @@ struct Home:View {
                     ToolbarItem(placement:.topBarLeading) {
                         Button("返回",systemImage:"chevron.backward") { store.go(.favorites) }
                     }
-                } else if compact && mainArea && store.area != .favorites {
-                    ToolbarItem(placement:.topBarLeading) {
-                        Button("侧栏",systemImage:"line.3.horizontal") { store.sidebar = true }
-                    }
+
                 }
 
             }
         }
-        .id(store.pathID)
         .dropDestination(for:URL.self) { values,_ in
             let remote = values.filter { $0.web }
             if !remote.isEmpty { store.saveLinks(remote.map(\.absoluteString).joined(separator:"\n")) }
@@ -390,9 +367,9 @@ struct Sidebar:View {
     @EnvironmentObject var store:Store
     var body:some View {
         List {
-            Section { ForEach(Area.primary) { row($0) } }
+            if size == .regular { Section { ForEach(Area.primary) { row($0) } } }
             let folders = Set(store.items.map(\.personal.collection).filter { !$0.isEmpty && $0 != "默认收藏" })
-            if !folders.isEmpty {
+            if size == .regular && !folders.isEmpty {
                 Section("文件夹") {
                     ForEach(folders.sorted().prefix(6),id:\.self) { name in
                         Button(name,systemImage:"folder") { store.go(.favorites,group:.folder(name)) }
@@ -408,7 +385,10 @@ struct Sidebar:View {
                 row(.gallery)
             }
             Section { row(.archive); row(.trash); row(.settings).keyboardShortcut(",") }
-        }.navigationTitle("摘存")
+        }.listSectionSpacing(.compact)
+        .contentMargins(.top,8,for:.scrollContent)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("摘存")
         .toolbar {
             if size != .regular {
                 ToolbarItem(placement:.confirmationAction) { Button("关闭",systemImage:"xmark") { store.sidebar = false } }

@@ -360,7 +360,7 @@ private struct DockTouch:UIViewRepresentable {
         let two = UITapGestureRecognizer(target:view,action:#selector(TouchView.doubleTap))
         two.numberOfTapsRequired = 2
         let hold = UILongPressGestureRecognizer(target:view,action:#selector(TouchView.held(_:)))
-        hold.minimumPressDuration = 2
+        hold.minimumPressDuration = 1.2
         hold.allowableMovement = 24
         one.require(toFail:two)
         one.require(toFail:hold)
@@ -590,7 +590,7 @@ private struct MagicActionMenu: View {
         } header: {
             Text("显示位置")
         } footer: {
-            Text(placement == .bar ? "跟随导航和阅读工具栏。主页面双击显示导航，按住两秒显示快捷操作。" : "长按后拖动调整位置，直接轻扫执行手势。坐标随窗口和键盘高度调整。")
+            Text(placement == .bar ? "跟随导航和阅读工具栏。主页面双击显示导航，按住约 1.2 秒显示快捷操作。" : "长按后拖动调整位置，直接轻扫执行手势。坐标随窗口和键盘高度调整。")
         }
     }
 
