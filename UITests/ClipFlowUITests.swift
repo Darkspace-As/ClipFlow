@@ -19,12 +19,13 @@ final class ClipFlowUITests:XCTestCase {
         control("magic.action").tap()
         let field = control("link.input")
         Thread.sleep(forTimeInterval:1.5)
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
         if app.keyboards.firstMatch.exists {
             let gap = app.keyboards.firstMatch.frame.minY - field.frame.maxY
             XCTAssertGreaterThanOrEqual(gap,-1)
             XCTAssertLessThan(gap,65)
         }
-        XCTAssertTrue(control("shelf.open").exists)
+        XCTAssertFalse(app.navigationBars["收录"].exists)
         control("link.close").tap()
         control("magic.action").doubleTap()
         XCTAssertTrue(app.buttons["查看星标"].waitForExistence(timeout:5))

@@ -53,6 +53,6 @@ result=0
 xcodebuild -project ClipFlow.xcodeproj -scheme ClipFlow -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$b" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:ClipFlowUITests/ClipFlowUITests/testDockMotion test-without-building > "$RUNNER_TEMP/dock-test.log" 2>&1 || result=$?
 kill -INT "$recorder" || true
 wait "$recorder" || true
-tail -100 "$RUNNER_TEMP/dock-test.log" > Snapshots/dock-test.txt
+cp "$RUNNER_TEMP/dock-test.log" Snapshots/dock-test.txt
 echo "UI test status $result" >> Snapshots/dock-test.txt
 # Preserve diagnostic media even on failure. The workflow runs all tests again as a required step.

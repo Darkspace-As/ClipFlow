@@ -135,7 +135,7 @@ struct MagicEditorButton: ViewModifier {
     @State private var menu = false
     @State private var message: String?
     @State private var targeting = false
-    @GestureState private var pressing = false
+    @State private var pressing = false
     @GestureState private var drag: CGSize? = nil
     let context: MagicContext
     let clip: Clip?
@@ -152,15 +152,6 @@ struct MagicEditorButton: ViewModifier {
         navigationOnly = navigation
         run(.menu)
     }
-    private var inputGesture:AnyGesture<Void> {
-        if dock {
-            let hold = LongPressGesture(minimumDuration:2,maximumDistance:24).onEnded { _ in openDock(false) }
-            let taps = TapGesture(count:2).onEnded { openDock(true) }
-                .exclusively(before:TapGesture().onEnded { activateDock() })
-            return AnyGesture(hold.exclusively(before:taps).map { _ in () })
-        }
-        return AnyGesture(gestures.map { _ in () })
-    }
     private var title: String { name.isEmpty ? "快捷操作" : name }
     private var anchor: MagicAnchor { config.anchor(context,leading:leading).snapped(placement) }
 
@@ -176,7 +167,14 @@ struct MagicEditorButton: ViewModifier {
 
     @Environment(\.flowTheme) private var family
     private var frosted:Bool { !reduce }
-    private var touchTarget: some View {
+    @ViewBuilder private var touchTarget:some View {
+        if dock {
+            surface.overlay {
+                DockTouch(pressed:$pressing,tap:activateDock,twice:{ openDock(true) },hold:{ openDock(false) })
+            }
+        } else { surface.gesture(gestures) }
+    }
+    private var surface: some View {
         let diameter = min(70,max(44,size))
         return Image(systemName:primary.icon).font(.system(size:24,weight:.medium))
             .foregroundStyle(frosted ? (personalHue == nil && family == .glass ? Color.primary : buttonFill) : buttonInk)
@@ -190,8 +188,6 @@ struct MagicEditorButton: ViewModifier {
             .scaleEffect(!staticMotion && (targeting || drag != nil) ? 1.08 : 1)
             .scaleEffect(pressing && !staticMotion ? 0.90 : 1)
             .animation(staticMotion ? nil : .spring(duration:0.28,bounce:0.32),value:pressing)
-            .simultaneousGesture(DragGesture(minimumDistance:0).updating($pressing) { _,pressed,_ in pressed = true })
-            .gesture(inputGesture)
             .focusable()
             .onKeyPress(.space,phases:.down) { key in
                 guard key.modifiers.isEmpty || key.modifiers == .shift else { return .ignored }
@@ -336,6 +332,44 @@ struct MagicEditorButton: ViewModifier {
         case .none,.menu,.axis: break
         }
     }
+}
+
+private struct DockTouch:UIViewRepresentable {
+    @Binding var pressed:Bool
+    let tap:()->Void
+    let twice:()->Void
+    let hold:()->Void
+    @MainActor final class TouchView:UIView {
+        var owner:DockTouch?
+        override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?) { owner?.pressed = true }
+        override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) { owner?.pressed = false }
+        override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?) { owner?.pressed = false }
+        @objc func singleTap() { owner?.tap() }
+        @objc func doubleTap() { owner?.twice() }
+        @objc func held(_ gesture:UILongPressGestureRecognizer) {
+            if gesture.state == .began {
+                owner?.pressed = false
+                owner?.hold()
+            }
+        }
+    }
+    func makeUIView(context:Context) -> TouchView {
+        let view = TouchView(frame:.zero)
+        view.owner = self
+        let one = UITapGestureRecognizer(target:view,action:#selector(TouchView.singleTap))
+        let two = UITapGestureRecognizer(target:view,action:#selector(TouchView.doubleTap))
+        two.numberOfTapsRequired = 2
+        let hold = UILongPressGestureRecognizer(target:view,action:#selector(TouchView.held(_:)))
+        hold.minimumPressDuration = 2
+        hold.allowableMovement = 24
+        one.require(toFail:two)
+        one.require(toFail:hold)
+        view.addGestureRecognizer(one)
+        view.addGestureRecognizer(two)
+        view.addGestureRecognizer(hold)
+        return view
+    }
+    func updateUIView(_ view:TouchView,context:Context) { view.owner = self }
 }
 
 private struct DockCommands:View {
