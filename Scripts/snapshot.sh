@@ -11,7 +11,15 @@ trap 'cp "$RUNNER_TEMP/original.swift" App/ClipFlowApp.swift' EXIT
 python3 - <<'PY'
 from pathlib import Path
 p=Path("App/ClipFlowApp.swift")
-p.write_text(p.read_text().replace("func resume() {",'''func resume() {
+# Never place fixture image-only directories inside the live test library.
+source = p.read_text()
+needle = "if let shared = try? Inbox.shared() {"
+assert source.count(needle) == 1
+source = source.replace(needle, """if ProcessInfo.processInfo.environment["CF_PREVIEW"] != nil {
+            library = Library(inbox:Inbox(root:FileManager.default.temporaryDirectory.appending(path:"VisualFixtures")))
+            localOnly = true
+        } else if let shared = try? Inbox.shared() {""")
+p.write_text(source.replace("func resume() {",'''func resume() {
         if let page = ProcessInfo.processInfo.environment["CF_PREVIEW"] {
             if clips.isEmpty { do { try snapshot(page) } catch { alert = String(describing:error) } }
             loadingLibrary = false

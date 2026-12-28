@@ -75,7 +75,7 @@ final class ClipFlowUITests:XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout:20),app.debugDescription)
         XCTAssertFalse(find("capture.add").exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:20))
-        field.typeText("https://example.org/" + token)
+        field.typeText("https://example.org/?clip=" + token)
         func capture(_ name:String) {
             let attachment = XCTAttachment(screenshot:app.screenshot())
             attachment.name = name
